@@ -1,0 +1,2268 @@
+package in.sawaransh.lilacfiles;
+
+import static in.sawaransh.lilacfiles.R.drawable.*;
+
+import android.app.*;
+import android.content.*;
+import android.content.res.*;
+import android.database.Cursor;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.*;
+import android.text.*;
+import android.util.LruCache;
+import android.view.*;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.*;
+import java.io.*;
+import java.nio.file.Files;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.JSONArray;
+
+public class Main extends Activity {
+  static final int MATCH = -1, WRAP = -2;
+  final String[] kinds = {"Images", "Videos", "Audio", "Documents", "Archives", "Apps", "Other"};
+  final int[] symbols = {
+    ic_image_fill,
+    ic_movie_fill,
+    ic_music_note_fill,
+    ic_description_fill,
+    ic_archive_fill,
+    ic_android,
+    ic_article_fill
+  };
+  final ExecutorService scan = Executors.newSingleThreadExecutor(),
+      images = Executors.newFixedThreadPool(2);
+  static final ExecutorService writes = Executors.newSingleThreadExecutor();
+  final LruCache<String, Bitmap> cache =
+      new LruCache<String, Bitmap>(20 * 1024 * 1024) {
+        protected int sizeOf(String key, Bitmap b) {
+          return b.getAllocationByteCount();
+        }
+      };
+  final Handler ui = new Handler(Looper.getMainLooper());
+  final ArrayList<File> tabs = new ArrayList<>(), clip = new ArrayList<>();
+  final LinkedHashSet<File> selected = new LinkedHashSet<>();
+  SharedPreferences prefs;
+  File vault, phone, root, dir, importDir;
+  int page = 0, tab = 0, category, sort, epoch, prev, scrollAt, scrollY;
+  boolean grid, hidden, dark, all, move, busy, first = true;
+  int bg, panel, raised, fg, sub, accent, chip, onChip, onAccent, line;
+  int[] pastels, tints;
+  LinearLayout frame, body, header, selectionBar, footer, sortRow, rangeRow;
+  TextView selectionCount;
+  View moreSelection;
+  ImageView layoutToggle;
+  boolean selecting;
+  int slideDirection;
+  GridView listView;
+  String query = "";
+  Future<?> loading;
+  Dialog dialog;
+  int resumeAt;
+  boolean autoplay = true, paused, wasPlaying;
+
+  final Secure secure = new Secure(this);
+  final Preferences settingsUi = new Preferences(this);
+  float sectionX, sectionY;
+  boolean sectionSwipe;
+  final Undo undo = new Undo(this);
+  final Navigator navx = new Navigator(this);
+  final Builtins viewers = new Builtins(this);
+  final Tools tools = new Tools(this);
+  final Providers providers = new Providers(this);
+  static final String[] SORT = {
+    "Name A–Z",
+    "Newest first",
+    "Largest first",
+    "Type A–Z",
+    "Name Z–A",
+    "Oldest first",
+    "Smallest first",
+    "Type Z–A"
+  };
+
+  @Override
+  public boolean dispatchTouchEvent(MotionEvent e) {
+    if (sectionGesture(e) || navx.gesture(e)) {
+      MotionEvent cancel = MotionEvent.obtain(e);
+      cancel.setAction(MotionEvent.ACTION_CANCEL);
+      super.dispatchTouchEvent(cancel);
+      cancel.recycle();
+      return true;
+    }
+    return super.dispatchTouchEvent(e);
+  }
+
+  boolean sectionGesture(MotionEvent e) {
+    if (page == 1
+        || page == 5
+        || page == 4
+        || selecting
+        || dialog != null
+        || footer == null
+        || !navx.pref("dockSwipe", true)) return false;
+    int a = e.getActionMasked();
+    if (a == MotionEvent.ACTION_DOWN) {
+      sectionSwipe = e.getY() < footer.getTop();
+      sectionX = e.getX();
+      sectionY = e.getY();
+      return false;
+    }
+    if (!sectionSwipe) return false;
+    float dx = e.getX() - sectionX, dy = e.getY() - sectionY;
+    if (a == 3 || e.getPointerCount() > 1 || Math.abs(dy) > Math.max(dp(14), Math.abs(dx) * .7f)) {
+      sectionSwipe = false;
+      return false;
+    }
+    if (a == MotionEvent.ACTION_UP) {
+      sectionSwipe = false;
+      if (Math.abs(dx) > dp(64)) {
+        int target =
+            Dock.position(this)
+                + (dx < 0 ? 1 : -1)
+                    * (frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1);
+        frame.post(() -> Dock.navigate(this, target));
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @Override
+  protected void onPause() {
+    paused = true;
+    if (secure.unlocked) secure.lock();
+    if (dialog instanceof MediaStage) {
+      Movie movie = ((MediaStage) dialog).movie;
+      if (movie != null) {
+        wasPlaying = movie.video.isPlaying();
+        movie.video.pause();
+      }
+    }
+    viewers.pause();
+    super.onPause();
+  }
+
+  boolean hasFullAccess() {
+    try {
+      return phone != null && Environment.isExternalStorageManager();
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  @Override
+  public void onCreate(Bundle state) {
+    super.onCreate(state);
+    prefs = getSharedPreferences("lilac", 0);
+    vault = new File(getFilesDir(), "Workspace");
+    vault.mkdirs();
+    try {
+      vault = vault.getCanonicalFile();
+    } catch (IOException ignored) {
+    }
+    try {
+      phone = Environment.getExternalStorageDirectory().getCanonicalFile();
+    } catch (Exception e) {
+      phone = null;
+    }
+    all = hasFullAccess();
+    root = prefs.getBoolean("phone", true) && all ? phone : vault;
+    grid = prefs.getBoolean("grid", false);
+    hidden = prefs.getBoolean("hidden", false);
+    sort = prefs.getInt("sort", 0);
+    try {
+      JSONArray arr = new JSONArray(prefs.getString("tabs" + root, "[]"));
+      for (int i = 0; i < arr.length(); i++) {
+        File f = new File(arr.getString(i));
+        if (valid(f) && f.isDirectory()) tabs.add(f);
+      }
+    } catch (Exception ignore) {
+    }
+    if (tabs.isEmpty()) tabs.add(root);
+    tab = Math.min(tabs.size() - 1, prefs.getInt("index" + root, 0));
+    dir = tabs.get(tab);
+    navx.split = prefs.getBoolean("split", false);
+    page =
+        prefs.getBoolean("start", false) && (all || vault.list() != null && vault.list().length > 0)
+            ? 1
+            : 0;
+    if (state != null && state.containsKey("other")) {
+      navx.other = new File(state.getString("other"));
+      navx.secondActive = state.getBoolean("side");
+    }
+    if (state != null) {
+      page = state.getInt("page");
+      prev = state.getInt("prev");
+      category = state.getInt("cat");
+      query = state.getString("q", "");
+      move = state.getBoolean("move");
+      scrollAt = state.getInt("scroll");
+      scrollY = state.getInt("offset");
+      for (String path : state.getStringArrayList("clip"))
+        if (valid(new File(path))) clip.add(new File(path));
+      if (state.containsKey("export")) providers.exportFile = new File(state.getString("export"));
+      tools.recursive = prefs.getBoolean("recursive", true);
+      tools.kind = state.getInt("kind", -1);
+      tools.minBytes = state.getLong("minimum", 0);
+      if (state.containsKey("import")) importDir = new File(state.getString("import"));
+    }
+    if (Build.VERSION.SDK_INT >= 33)
+      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
+    frame = col();
+    getWindow().setDecorFitsSystemWindows(false);
+    frame.setOnApplyWindowInsetsListener(
+        (v, i) -> {
+          Insets b =
+              i.getInsets(
+                  WindowInsets.Type.systemBars()
+                      | WindowInsets.Type.displayCutout()
+                      | WindowInsets.Type.ime());
+          v.setPadding(b.left, b.top, b.right, b.bottom);
+          return i;
+        });
+    setContentView(frame);
+    colors();
+    render();
+    if (state != null && state.containsKey("media")) {
+      resumeAt = state.getInt("resumeAt");
+      autoplay = state.getBoolean("autoplay", true);
+      File media = new File(state.getString("media"));
+      if (valid(media) && media.isFile()) open(media);
+    }
+  }
+
+  boolean valid(File f) {
+    try {
+      return Disk.inside(root, f)
+          && !Disk.inside(new File(root, Disk.BIN), f)
+          && f.getAbsoluteFile().equals(f.getCanonicalFile());
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  void saveTabs() {
+    prefs
+        .edit()
+        .putString("tabs" + root, new JSONArray(tabs).toString())
+        .putInt("index" + root, tab)
+        .apply();
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle b) {
+    super.onSaveInstanceState(b);
+    if (dialog instanceof MediaStage) {
+      MediaStage stage = (MediaStage) dialog;
+      b.putString("media", stage.file.getPath());
+      if (stage.movie != null) {
+        b.putInt("resumeAt", stage.movie.video.getCurrentPosition());
+        b.putBoolean("autoplay", paused ? wasPlaying : stage.movie.video.isPlaying());
+      }
+    }
+    if (navx.other != null) b.putString("other", navx.other.getPath());
+    if (providers.exportFile != null) b.putString("export", providers.exportFile.getPath());
+    b.putInt("kind", tools.kind);
+    b.putLong("minimum", tools.minBytes);
+    b.putBoolean("side", navx.secondActive);
+    b.putInt("page", page);
+    b.putInt("cat", category);
+    b.putInt("prev", prev);
+    b.putString("q", query);
+    b.putBoolean("move", move);
+    ArrayList<String> p = new ArrayList<>();
+    for (File f : clip) p.add(f.getPath());
+    b.putStringArrayList("clip", p);
+    if (importDir != null) b.putString("import", importDir.getPath());
+    if (listView != null) {
+      b.putInt("scroll", listView.getFirstVisiblePosition());
+      if (listView.getChildCount() > 0) b.putInt("offset", listView.getChildAt(0).getTop());
+    }
+  }
+
+  @Override
+  public void onResume() {
+    super.onResume();
+    paused = false;
+    boolean access = hasFullAccess();
+    if (access != all) {
+      all = access;
+      switchRoot(access ? phone : vault);
+    } else if (!first && !busy && dialog == null && page != 5) refresh();
+    first = false;
+  }
+
+  @Override
+  public void onDestroy() {
+    close();
+    viewers.stop();
+    scan.shutdownNow();
+    images.shutdownNow();
+    ui.removeCallbacksAndMessages(null);
+    super.onDestroy();
+  }
+
+  void switchRoot(File r) {
+    navx.reset();
+    undo.last = null;
+    prefs.edit().putBoolean("phone", r.equals(phone)).apply();
+    clip.clear();
+    selected.clear();
+    root = r;
+    dir = r;
+    tabs.clear();
+    tabs.add(r);
+    tab = 0;
+    try {
+      JSONArray a = new JSONArray(prefs.getString("tabs" + r, "[]"));
+      for (int i = 0; i < a.length(); i++) {
+        File f = new File(a.getString(i));
+        if (!f.equals(root) && valid(f) && f.isDirectory()) tabs.add(f);
+      }
+    } catch (Exception ignored) {
+    }
+    saveTabs();
+    go(0);
+  }
+
+  int blend(int a, int b, float t) {
+    return Color.rgb(
+        (int) (Color.red(a) * (1 - t) + Color.red(b) * t),
+        (int) (Color.green(a) * (1 - t) + Color.green(b) * t),
+        (int) (Color.blue(a) * (1 - t) + Color.blue(b) * t));
+  }
+
+  void colors() {
+    int mode = prefs.getInt("mode", 0);
+    dark = mode == 0 ? (getResources().getConfiguration().uiMode & 48) == 32 : mode == 2;
+    boolean dyn = prefs.getBoolean("dyn", true);
+    bg = dark ? 0xff121116 : 0xfff8f6fc;
+    fg = dark ? 0xffedeaf3 : 0xff201c29;
+    sub = dark ? 0xffc9c3d2 : 0xff625d6b;
+    accent = dark ? 0xffceb8ff : 0xff64419b;
+    if (dyn) {
+      bg =
+          getColor(dark ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_10);
+      bg =
+          blend(
+              bg,
+              dark ? Color.BLACK : getColor(android.R.color.system_accent1_100),
+              dark ? .33f : .15f);
+      accent =
+          getColor(dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600);
+      fg =
+          getColor(
+              dark ? android.R.color.system_neutral1_100 : android.R.color.system_neutral1_900);
+      sub =
+          getColor(
+              dark ? android.R.color.system_neutral2_200 : android.R.color.system_neutral2_700);
+    }
+    panel = dark ? blend(bg, fg, .065f) : Color.WHITE;
+    raised = blend(bg, accent, dark ? .12f : .07f);
+    line = blend(bg, fg, .14f);
+    chip = blend(bg, accent, dark ? .25f : .19f);
+    onChip = blend(fg, accent, .38f);
+    onAccent = dark ? 0xff211931 : Color.WHITE;
+    pastels =
+        new int[] {
+          0xffd7e7ff, 0xffffdbe6, 0xfff8e7b6, 0xffd0efdc, 0xffeadfff, 0xfffddfc9, 0xffe4e5ed
+        };
+    tints =
+        new int[] {
+          0xff22558c, 0xff922d55, 0xff74510a, 0xff226145, 0xff64409a, 0xff8b4524, 0xff494e63
+        };
+    if (dark)
+      for (int i = 0; i < 7; i++) {
+        int c = pastels[i];
+        pastels[i] = blend(bg, tints[i], .48f);
+        tints[i] = c;
+      }
+    frame.setBackgroundColor(bg);
+    systemBars(getWindow());
+  }
+
+  void systemBars(Window window) {
+    int light =
+        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+    window.getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
+    window.setNavigationBarContrastEnforced(false);
+  }
+
+  int dp(float x) {
+    return Math.round(x * getResources().getDisplayMetrics().density);
+  }
+
+  LinearLayout col() {
+    LinearLayout l = new LinearLayout(this);
+    l.setOrientation(LinearLayout.VERTICAL);
+    return l;
+  }
+
+  LinearLayout row() {
+    LinearLayout l = new LinearLayout(this);
+    l.setGravity(Gravity.CENTER_VERTICAL);
+    return l;
+  }
+
+  <T extends View> T put(LinearLayout p, T v, int w, int h, float weight) {
+    p.addView(v, new LinearLayout.LayoutParams(w < 0 ? w : dp(w), h < 0 ? h : dp(h), weight));
+    return v;
+  }
+
+  <T extends View> T add(LinearLayout p, T v) {
+    return put(p, v, MATCH, WRAP, 0);
+  }
+
+  void gap(LinearLayout p, int n) {
+    put(p, new Space(this), n, n, 0);
+  }
+
+  void pad(View v, int x, int y) {
+    v.setPadding(dp(x), dp(y), dp(x), dp(y));
+  }
+
+  GradientDrawable shape(int color, int radius) {
+    GradientDrawable g = new GradientDrawable();
+    g.setColor(color);
+    g.setCornerRadius(dp(radius));
+    return g;
+  }
+
+  void touch(View v, int color, int r, Runnable run) {
+    v.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(dark ? 0x30ffffff : 0x20000000),
+            shape(color, r),
+            shape(Color.WHITE, r)));
+    v.setOnClickListener(x -> run.run());
+  }
+
+  TextView label(String s, int size, int color, boolean medium) {
+    TextView v = new TextView(this);
+    v.setText(s);
+    v.setTextSize(size);
+    v.setTextColor(color);
+    v.setGravity(Gravity.CENTER_VERTICAL);
+    v.setIncludeFontPadding(false);
+    v.setTypeface(Typeface.create(Typeface.SANS_SERIF, medium ? 550 : 400, false));
+    return v;
+  }
+
+  TextView one(String s, int size, int color, boolean medium) {
+    TextView v = label(s, size, color, medium);
+    v.setSingleLine(true);
+    v.setHorizontallyScrolling(false);
+    v.setEllipsize(TextUtils.TruncateAt.END);
+    return v;
+  }
+
+  ImageView icon(int id, int color) {
+    ImageView i = new ImageView(this);
+    i.setImageResource(id);
+    i.setColorFilter(color);
+    i.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    return i;
+  }
+
+  ImageView button(LinearLayout l, int id, String hint, Runnable r) {
+    ImageView i = put(l, icon(id, fg), 48, 48, 0);
+    i.setContentDescription(hint);
+    pad(i, 12, 12);
+    touch(i, 0, 24, r);
+    i.setTooltipText(hint);
+
+    return i;
+  }
+
+  LinearLayout pill(int id, String title, int color, int ink, Runnable r) {
+    LinearLayout l = row();
+    pad(l, 17, 12);
+    l.setMinimumHeight(dp(48));
+    l.setGravity(Gravity.CENTER);
+    if (id != 0) {
+      put(l, icon(id, ink), 21, 21, 0);
+      gap(l, 8);
+    }
+    put(l, one(title, 14, ink, true), WRAP, WRAP, 0);
+    touch(l, color, 30, r);
+
+    return l;
+  }
+
+  void toast(String text) {
+    Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+  }
+
+  void hideKeyboard() {
+    getSystemService(InputMethodManager.class).hideSoftInputFromWindow(frame.getWindowToken(), 0);
+  }
+
+  void go(int n) {
+    hideKeyboard();
+    selected.clear();
+    page = n;
+    scrollAt = 0;
+    scrollY = 0;
+    render();
+  }
+
+  void openDir(File f) {
+    navx.visit(f, true);
+  }
+
+  String title(File f) {
+    return f.equals(root) ? (root.equals(phone) ? "Internal storage" : "Workspace") : f.getName();
+  }
+
+  @Override
+  public void onBackPressed() {
+    back();
+  }
+
+  void back() {
+    if (!selected.isEmpty()) {
+      clearSelection();
+    } else if (page == 5) go(prev);
+    else if (page == 1 && navx.pref("lastFolder", false) && !navx.past.isEmpty())
+      navx.history(true);
+    else if (page == 1 && !dir.equals(root)) openDir(dir.getParentFile());
+    else if (page != 0) go(0);
+    else if (!clip.isEmpty()) {
+      clip.clear();
+      updateFooter(true);
+    } else moveTaskToBack(true);
+  }
+
+  void refresh() {
+    if (listView != null) {
+      scrollAt = listView.getFirstVisiblePosition();
+      scrollY = listView.getChildCount() > 0 ? listView.getChildAt(0).getTop() : 0;
+    }
+    render();
+  }
+
+  void render() {
+    if (navx.tracking) navx.releaseGesture();
+    epoch++;
+    if (loading != null) loading.cancel(true);
+    if (!dir.isDirectory() || !valid(dir)) {
+      dir = root;
+      tabs.set(tab, root);
+      saveTabs();
+    }
+    if (gallery()) {
+      grid = prefs.getBoolean("mediaGrid", true);
+      sort = prefs.getInt("mediaSort", 1);
+    } else if (leavingGallery || navx.pref("folderView", false)) {
+      String key = page == 1 && navx.pref("folderView", false) ? ":" + dir : "";
+      grid = prefs.getBoolean("grid" + key, prefs.getBoolean("grid", false));
+      sort = prefs.getInt("sort" + key, prefs.getInt("sort", 0));
+    }
+    leavingGallery = gallery();
+    frame.removeAllViews();
+    listView = navx.second = null;
+    header = selectionBar = sortRow = rangeRow = null;
+    selecting = !selected.isEmpty();
+    if (page != 6) secure.unlocked = false;
+    if (secure.unlocked) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    if (page == 6) secure.show();
+    else if (page == 0) home();
+    else explorer();
+    footer = add(frame, col());
+    updateFooter(false);
+  }
+
+  void updateFooter(boolean animate) {
+    footer.removeAllViews();
+    if (busy) {
+      ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+      bar.setIndeterminate(true);
+      put(footer, bar, MATCH, 6, 0);
+    }
+    if (selecting) actions();
+    else if (!clip.isEmpty()) {
+      LinearLayout tray = add(footer, row());
+      pad(tray, 12, 11);
+      tray.setBackgroundColor(raised);
+      button(
+          tray,
+          ic_close,
+          "Clear clipboard",
+          () -> {
+            clip.clear();
+            updateFooter(true);
+          });
+      put(tray, one(clip.size() + " selected", 14, fg, true), 0, WRAP, 1);
+      put(
+          tray,
+          pill(
+              ic_content_paste,
+              page == 1 ? (move ? "Move here" : "Copy here") : "Choose folder",
+              accent,
+              onAccent,
+              () -> {
+                if (page != 1) go(1);
+                else paste();
+              }),
+          WRAP,
+          WRAP,
+          0);
+    }
+    if (!selecting && page != 5) {
+      LinearLayout holder = add(footer, row());
+      pad(holder, 12, 6);
+      put(holder, new Dock(this), MATCH, WRAP, 0);
+    }
+    if (animate) Motion.enter(footer, 0, dp(8));
+    navx.updateHeaders();
+  }
+
+  void section(LinearLayout l, String s) {
+    gap(l, 21);
+    TextView v = add(l, label(s, 17, fg, true));
+    pad(v, 4, 0);
+    gap(l, 11);
+  }
+
+  class Bloom extends View {
+    final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final float used;
+    float progress;
+
+    Bloom(float u) {
+      super(Main.this);
+      used = u;
+      progress = u;
+      setContentDescription(Math.round(100 * u) + "% of storage used");
+      if (Motion.enabled()) {
+        android.animation.ValueAnimator fill = android.animation.ValueAnimator.ofFloat(0f, u);
+        fill.setDuration(520);
+        fill.setInterpolator(Motion.EASE);
+        fill.addUpdateListener(
+            a -> {
+              progress = (float) a.getAnimatedValue();
+              invalidate();
+            });
+        fill.start();
+      }
+    }
+
+    protected void onDraw(Canvas c) {
+      float r = getWidth() / 2f;
+      c.translate(r, getHeight() / 2f);
+      paint.setColor(accent);
+      c.drawCircle(0, 0, r * .83f, paint);
+      for (int i = 0; i < 10; i++) {
+        c.drawCircle(0, -r * .735f, r * .264f, paint);
+        c.rotate(36f);
+      }
+      paint.setColor(chip);
+      c.drawCircle(0, 0, r * .67f, paint);
+      paint.setColor(accent);
+      paint.setStyle(Paint.Style.STROKE);
+      paint.setStrokeCap(Paint.Cap.ROUND);
+      paint.setStrokeWidth(dp(4));
+      float k = r * .5f;
+      c.drawArc(-k, -k, k, k, -90, 360 * progress, false, paint);
+      paint.setStyle(Paint.Style.FILL);
+      paint.setTextSize(dp(11));
+      paint.setTextAlign(Paint.Align.CENTER);
+      paint.setTypeface(Typeface.DEFAULT_BOLD);
+      paint.setColor(onChip);
+      c.drawText(Math.round(used * 100) + "%", 0, -(paint.ascent() + paint.descent()) / 2, paint);
+    }
+  }
+
+  String size(long n) {
+    return android.text.format.Formatter.formatShortFileSize(this, n);
+  }
+
+  void home() {
+    ScrollView scroll = put(frame, new ScrollView(this), MATCH, 0, 1);
+    scroll.setVerticalScrollBarEnabled(false);
+    body = col();
+    scroll.addView(body);
+    pad(body, 18, 10);
+    LinearLayout h = add(body, row());
+    button(h, ic_menu, "Locations", navx::drawer);
+    gap(h, 4);
+    put(h, one("Files", 32, fg, true), 0, WRAP, 1);
+    button(h, ic_search, "Search files", this::search);
+    button(h, ic_settings, "Settings", this::settings);
+    gap(body, 17);
+    LinearLayout hero = add(body, row());
+    pad(hero, 20, 20);
+    touch(hero, chip, 30, () -> openDir(root));
+    Motion.enter(hero, 0, dp(8));
+    LinearLayout left = put(hero, col(), 0, WRAP, 1);
+    LinearLayout line1 = add(left, row());
+    put(line1, one(title(root), 16, onChip, true), WRAP, WRAP, 0);
+    gap(line1, 3);
+    put(line1, icon(ic_chevron_right, onChip), 19, 19, 0);
+    gap(left, 12);
+    long free = root.getUsableSpace(), total = Math.max(1, root.getTotalSpace());
+    add(left, one(size(free) + " free", 25, fg, true));
+    gap(left, 4);
+    add(left, one("of " + size(total) + " on device", 13, onChip, false));
+    gap(hero, 8);
+    put(hero, new Bloom(1f - free / (float) total), 90, 90, 0);
+    if (!all) {
+      gap(body, 9);
+      LinearLayout access = add(body, row());
+      pad(access, 16, 14);
+      touch(access, panel, 22, this::accessInfo);
+      put(access, icon(ic_lock_fill, accent), 22, 22, 0);
+      gap(access, 12);
+      put(access, label("Connect phone storage", 15, fg, true), 0, WRAP, 1);
+      put(access, icon(ic_arrow_forward, accent), 20, 20, 0);
+    }
+    section(body, "Categories");
+    TextView[] counts = new TextView[6];
+    int columns = getResources().getConfiguration().screenWidthDp >= 700 ? 6 : 3;
+    LinearLayout row = null;
+    for (int i = 0; i < 6; i++) {
+      final int n = i;
+      if (i % columns == 0) {
+        if (i > 0) gap(body, 8);
+        row = add(body, row());
+      } else gap(row, 8);
+      LinearLayout tile = put(row, col(), 0, WRAP, 1);
+      int pad = getResources().getConfiguration().screenWidthDp < 380 ? 8 : 12;
+      pad(tile, pad, 13);
+      touch(
+          tile,
+          pastels[i],
+          23,
+          () -> {
+            category = n;
+            go(4);
+          });
+
+      put(tile, icon(symbols[i], tints[i]), 27, 27, 0);
+      gap(tile, 11);
+      TextView title = add(tile, one(kinds[i], 14, tints[i], true));
+      title.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, 2);
+      gap(tile, 4);
+      counts[i] = add(tile, one("…", 12, tints[i], false));
+    }
+    section(body, "Quick access");
+    LinearLayout quick = add(body, row());
+    put(quick, pill(ic_upload_file, "Import", raised, onChip, () -> pick(root)), 0, WRAP, 1);
+    gap(quick, 8);
+    boolean internal = root.equals(phone);
+    put(
+        quick,
+        pill(
+            internal ? ic_download : ic_create_new_folder,
+            internal ? "Downloads" : "New folder",
+            raised,
+            onChip,
+            () -> {
+              if (internal) openDir(new File(phone, "Download"));
+              else create(root);
+            }),
+        0,
+        WRAP,
+        1);
+    LinearLayout recentHead = add(body, row());
+    pad(recentHead, 4, 10);
+    put(recentHead, label("Recent files", 17, fg, true), 0, WRAP, 1);
+    button(
+        recentHead,
+        ic_arrow_forward,
+        "All recent files",
+        () -> {
+          category = -1;
+          go(4);
+        });
+    LinearLayout recent = add(body, col());
+    recent.setBackground(shape(panel, 24));
+    int ticket = epoch;
+    File base = root;
+    boolean showHidden = hidden;
+    loading =
+        scan.submit(
+            () -> {
+              ArrayList<File> files = new ArrayList<>();
+              int[] tally = new int[7];
+              boolean limited = walk(base, showHidden, files, "", -1, tally);
+              Map<File, Long> dates = new HashMap<>();
+              for (File f : files) {
+                if (Thread.currentThread().isInterrupted()) return;
+                dates.put(f, f.lastModified());
+              }
+              files.sort(Comparator.<File>comparingLong(dates::get).reversed());
+              ui.post(
+                  () -> {
+                    if (ticket != epoch || isDestroyed()) return;
+                    for (int i = 0; i < 6; i++)
+                      counts[i].setText(tally[i] + (tally[i] == 1 ? " file" : " files"));
+                    if (limited)
+                      add(
+                              recent,
+                              label("Showing readable files from a partial scan.", 13, sub, false))
+                          .setPadding(dp(16), dp(12), dp(16), 0);
+                    if (files.isEmpty()) {
+                      TextView v =
+                          add(
+                              recent,
+                              label(
+                                  "Import files or open a storage location to get started.",
+                                  15,
+                                  sub,
+                                  false));
+                      pad(v, 18, 18);
+                    }
+                    for (int i = 0; i < Math.min(6, files.size()); i++)
+                      add(recent, new FileCell(this, false, false).bind(files.get(i)));
+                    Motion.enter(recent, 0, dp(8));
+                  });
+            });
+  }
+
+  boolean walk(File start, boolean show, List<File> out, String text, int kind, int[] count) {
+    return walk(start, show, out, text, kind, count, true);
+  }
+
+  boolean walk(
+      File start,
+      boolean show,
+      List<File> out,
+      String text,
+      int kind,
+      int[] count,
+      boolean recursive) {
+    ArrayDeque<File> queue = new ArrayDeque<>();
+    queue.add(start);
+    int visited = 0;
+    while (!queue.isEmpty()) {
+      if (Thread.currentThread().isInterrupted()) return true;
+      File d = queue.remove();
+      File[] items = d.listFiles();
+      if (items == null) continue;
+      for (File f : items) {
+        if (++visited > 60000 || Thread.currentThread().isInterrupted()) return true;
+        if (f.getName().equalsIgnoreCase(Disk.BIN)
+            || (!show && f.isHidden())
+            || Files.isSymbolicLink(f.toPath())) continue;
+        if (f.isDirectory()) {
+          if (recursive) queue.add(f);
+          if (!text.isEmpty() && f.getName().toLowerCase(Locale.ROOT).contains(text)) out.add(f);
+        } else {
+          int k = Disk.kind(f);
+          if (count != null) count[k]++;
+          if ((kind == -1 || k == kind) && f.getName().toLowerCase(Locale.ROOT).contains(text))
+            out.add(f);
+        }
+      }
+    }
+    return false;
+  }
+
+  void search() {
+    tools.kind = -1;
+    tools.minBytes = 0;
+    tools.recursive = prefs.getBoolean("recursive", true);
+    prev = page;
+    query = "";
+    go(5);
+  }
+
+  void explorer() {
+    LinearLayout h = header = add(frame, row());
+    pad(h, 8, 4);
+    selectionBar = add(frame, row());
+    pad(selectionBar, 8, 4);
+    selectionBar.setBackgroundColor(raised);
+    selectionBar.setMinimumHeight(dp(page == 5 ? 58 : 56));
+    button(selectionBar, ic_close, "Cancel selection", this::clearSelection);
+    selectionCount = put(selectionBar, one("", 21, fg, true), 0, WRAP, 1);
+    selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    if (page != 3)
+      button(selectionBar, ic_star, "Star selection", () -> star(new ArrayList<>(selected)));
+    header.setVisibility(selecting ? View.GONE : View.VISIBLE);
+    selectionBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
+    if (selecting) selectionCount.setText(selected.size() + " selected");
+    if (page == 5) {
+      h.setBackgroundColor(raised);
+      button(h, ic_arrow_back, "Back", this::back);
+      EditText input = put(h, new EditText(this), 0, 50, 1);
+      input.setText(query);
+      input.setTextColor(fg);
+      input.setHintTextColor(sub);
+      input.setBackground(null);
+      input.setSingleLine();
+      input.setHint("Search " + title(prev == 1 ? dir : root));
+      input.setSelection(query.length());
+      input.setTextSize(17);
+      button(h, ic_tune, "Search filters", tools::filters);
+      button(h, ic_close, "Clear search", () -> input.setText(""));
+      input.addTextChangedListener(
+          new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+            public void afterTextChanged(Editable e) {
+              query = e.toString();
+              // Results for the previous query must not remain selectable during debounce.
+              body.removeAllViews();
+              listView = null;
+              int id = ++epoch;
+              if (loading != null) loading.cancel(true);
+              ui.postDelayed(
+                  () -> {
+                    if (epoch == id) load();
+                  },
+                  220);
+            }
+          });
+      if (query.isEmpty() && !selecting)
+        input.post(
+            () -> {
+              input.requestFocus();
+              getSystemService(InputMethodManager.class).showSoftInput(input, 0);
+            });
+    } else {
+      if (page == 1) button(h, ic_menu, "Locations", navx::drawer);
+      else button(h, ic_arrow_back, "Back", this::back);
+      String name =
+          page == 1
+              ? title(dir)
+              : page == 2
+                  ? "Starred"
+                  : page == 3 ? "Bin" : category < 0 ? "Recent files" : kinds[category];
+      TextView head = put(h, one(name, 21, fg, true), 0, WRAP, 1);
+      if (page == 1) {
+        touch(head, 0, 12, navx::path);
+        head.setOnLongClickListener(
+            v -> {
+              tools.copyPath(dir);
+              return true;
+            });
+      }
+      if (page != 3) button(h, ic_search, "Search", this::search);
+      if (page == 1) {
+        button(
+            h,
+            navx.dual() ? ic_close_fullscreen : ic_vertical_split,
+            "Dual panel",
+            navx::dualToggle);
+        button(h, ic_tab, tabs.size() + " tabs", this::tabsSheet);
+      }
+      button(h, ic_more_vert, "More options", this::options);
+    }
+    if (page == 1 && !navx.dual() && navx.pref("tabs", true)) navx.bars();
+    if (page == 1 && !dir.equals(root) && !navx.dual() && navx.pref("crumbs", true)) {
+      HorizontalScrollView sc = put(frame, new HorizontalScrollView(this), MATCH, WRAP, 0);
+      sc.setHorizontalScrollBarEnabled(false);
+      LinearLayout crumbs = row();
+      sc.addView(crumbs);
+      pad(crumbs, 12, 2);
+      ArrayDeque<File> path = new ArrayDeque<>();
+      for (File f = dir; f != null; f = f.getParentFile()) {
+        path.push(f);
+        if (f.equals(root)) break;
+      }
+      for (File f : path) {
+        if (crumbs.getChildCount() > 0) put(crumbs, icon(ic_chevron_right, sub), 16, 16, 0);
+        TextView crumb =
+            put(crumbs, one(title(f), 14, f.equals(dir) ? onChip : sub, true), WRAP, 40, 0);
+        pad(crumb, 12, 0);
+        crumb.setMaxWidth(dp(200));
+        touch(crumb, f.equals(dir) ? chip : 0, 22, () -> openDir(f));
+      }
+      sc.post(() -> sc.fullScroll(View.FOCUS_RIGHT));
+    }
+    if (page == 5 && (!tools.recursive || tools.kind >= 0 || tools.minBytes > 0))
+      hint(frame, tools.filterText());
+    if (page != 5) {
+      LinearLayout tools = sortRow = add(frame, row());
+      rangeRow = add(frame, row());
+      pad(rangeRow, 16, 1);
+      put(rangeRow, one("Hold to select a range", 13, sub, false), 0, WRAP, 1);
+      put(
+          rangeRow,
+          pill(ic_select_all, "Invert", raised, onChip, this.tools::invert),
+          WRAP,
+          WRAP,
+          0);
+      tools.setVisibility(selecting ? View.GONE : View.VISIBLE);
+      rangeRow.setVisibility(selecting ? View.VISIBLE : View.GONE);
+      pad(tools, 12, 1);
+      String txt =
+          page == 3 ? "Bin options" : page == 4 && category < 0 ? "Newest first" : SORT[sort];
+      put(
+          tools,
+          pill(ic_sort, txt, 0, sub, page == 3 ? this::options : this::sorting),
+          WRAP,
+          WRAP,
+          0);
+      put(tools, new Space(this), 0, 1, 1);
+      if (gallery()) button(tools, ic_folder_open, "Albums", this::albums);
+      layoutToggle =
+          button(
+              tools,
+              grid ? ic_view_list : ic_grid_view,
+              grid ? "List view" : "Grid view",
+              this::changeLayout);
+      if (page == 1) {
+        button(tools, hidden ? ic_visibility : ic_visibility_off, "Hidden files", navx::hidden);
+      }
+      button(tools, ic_refresh, "Refresh", this::refresh);
+    }
+    navx.setupBody();
+  }
+
+  void message(int symbol, String header, String detail) {
+    body.removeAllViews();
+    LinearLayout state = put(body, col(), MATCH, 0, 1);
+    state.setGravity(Gravity.CENTER);
+    pad(state, 18, 0);
+    ImageView im = put(state, icon(symbol, accent), 72, 72, 0);
+    im.setBackground(shape(chip, 28));
+    pad(im, 18, 18);
+    gap(state, 16);
+    TextView h = add(state, label(header, 21, fg, true));
+    h.setGravity(Gravity.CENTER);
+    gap(state, 7);
+    TextView v = add(state, label(detail, 14, sub, false));
+    v.setGravity(Gravity.CENTER);
+    Motion.enter(state, 0, dp(8));
+  }
+
+  Set<String> stars() {
+    return new HashSet<>(prefs.getStringSet("stars", Collections.emptySet()));
+  }
+
+  File bin(File base) {
+    return new File(base, Disk.BIN);
+  }
+
+  void load() {
+    int id = ++epoch, p = page, s = sort, k = category;
+    int direction = slideDirection;
+    slideDirection = 0;
+    File base = root, current = dir, scope = prev == 1 ? dir : root;
+    String q = query.trim().toLowerCase(Locale.ROOT);
+    boolean show = hidden;
+    boolean recursive = tools.recursive;
+    int kindFilter = tools.kind;
+    long minFilter = tools.minBytes;
+    body.removeAllViews();
+    listView = null;
+    if (p == 5 && q.isEmpty() && tools.kind < 0 && tools.minBytes == 0) {
+      message(
+          ic_search,
+          "Search by name",
+          (recursive ? "All subfolders of " : "Only in ") + title(scope) + ".");
+      return;
+    }
+    ui.postDelayed(
+        () -> {
+          if (id != epoch || body.getChildCount() != 0 || isDestroyed()) return;
+          ProgressBar progress = put(body, new ProgressBar(this), 36, 36, 0);
+          progress.setIndeterminateTintList(ColorStateList.valueOf(accent));
+          ((LinearLayout.LayoutParams) progress.getLayoutParams()).gravity =
+              Gravity.CENTER_HORIZONTAL;
+          Motion.enter(progress, 0, dp(-6));
+        },
+        180);
+    loading =
+        scan.submit(
+            () -> {
+              try {
+                ArrayList<File> data = new ArrayList<>();
+                boolean limited = false;
+                if (p == 1) {
+                  for (File f : Disk.list(current))
+                    if (!f.getName().equalsIgnoreCase(Disk.BIN)
+                        && (show || !f.isHidden())
+                        && !Files.isSymbolicLink(f.toPath())) data.add(f);
+                } else if (p == 2) {
+                  for (String path : stars()) {
+                    File f = new File(path);
+                    if (valid(f) && f.exists()) data.add(f);
+                  }
+                } else if (p == 3) {
+                  File b = bin(base);
+                  if (b.exists())
+                    for (File box : Disk.list(b)) {
+                      if (!box.isDirectory() || !prefs.contains("bin:" + box)) continue;
+                      for (File f : Disk.list(box))
+                        if (!Files.isSymbolicLink(f.toPath())) data.add(f);
+                    }
+                } else
+                  limited =
+                      walk(
+                          p == 5 ? scope : base,
+                          show,
+                          data,
+                          p == 5 ? q : "",
+                          p == 5 ? -1 : k,
+                          null,
+                          p != 5 || recursive);
+                if (Thread.currentThread().isInterrupted()) return;
+                if (p == 5)
+                  data.removeIf(
+                      f ->
+                          (kindFilter >= 0 && Disk.kind(f) != kindFilter)
+                              || f.length() < minFilter);
+                Map<File, Long> meta = new HashMap<>();
+                Set<File> dirs = new HashSet<>();
+                int mode = (p == 4 && k == -1) || p == 3 ? 1 : s;
+                for (File f : data) {
+                  if (Thread.currentThread().isInterrupted()) return;
+                  if (f.isDirectory()) dirs.add(f);
+                  if (mode % 4 == 1 || mode % 4 == 2)
+                    meta.put(
+                        f,
+                        mode % 4 == 2
+                            ? f.length()
+                            : p == 3 ? f.getParentFile().lastModified() : f.lastModified());
+                }
+                Comparator<File> name =
+                    Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER);
+                Comparator<File> order =
+                    mode % 4 == 0
+                        ? name
+                        : mode % 4 == 3
+                            ? Comparator.comparing(Disk::ext)
+                            : Comparator.<File>comparingLong(meta::get).reversed();
+                if (mode >= 4) order = order.reversed();
+                data.sort(
+                    Comparator.<File>comparingInt(f -> dirs.contains(f) ? 0 : 1)
+                        .thenComparing(order)
+                        .thenComparing(name));
+                boolean truncated = limited;
+                ui.post(
+                    () -> {
+                      if (id != epoch || isDestroyed()) return;
+                      body.removeAllViews();
+                      if (data.isEmpty()) {
+                        message(
+                            p == 2
+                                ? ic_star
+                                : p == 3 ? ic_delete : p == 5 ? ic_search : ic_folder_open,
+                            p == 2
+                                ? "No stars yet"
+                                : p == 3
+                                    ? "Your bin is empty"
+                                    : p == 5
+                                        ? "No matches"
+                                        : p == 1 ? "Empty folder" : "No files here",
+                            truncated
+                                ? "Search limit reached. Try a smaller folder."
+                                : p == 2
+                                    ? "Star a file or folder from its menu."
+                                    : p == 3
+                                        ? "Files stay here until you restore or permanently delete"
+                                            + " them."
+                                        : p == 5
+                                            ? "Try a shorter name."
+                                            : p == 1
+                                                ? "Use + to create a folder or import files."
+                                                : "Try another category or storage location.");
+                        return;
+                      }
+                      if (truncated)
+                        add(
+                            body,
+                            label(
+                                "Partial scan · Try a smaller folder for more results.",
+                                13,
+                                sub,
+                                false));
+                      GridView g = put(body, new GridView(this), MATCH, 0, 1);
+                      listView = g;
+                      configureGrid(g);
+                      g.setSelector(new ColorDrawable(0));
+                      g.setAdapter(
+                          new BaseAdapter() {
+                            public int getCount() {
+                              return data.size();
+                            }
+
+                            public File getItem(int pos) {
+                              return data.get(pos);
+                            }
+
+                            public long getItemId(int pos) {
+                              return pos;
+                            }
+
+                            public View getView(int pos, View old, ViewGroup group) {
+                              FileCell cell =
+                                  old instanceof FileCell && ((FileCell) old).tile == grid
+                                      ? (FileCell) old
+                                      : new FileCell(Main.this, grid, false);
+                              return cell.bind(getItem(pos));
+                            }
+                          });
+                      if (scrollAt > 0 || scrollY != 0)
+                        g.setSelectionFromTop(Math.min(scrollAt, data.size() - 1), scrollY);
+                      scrollAt = 0;
+                      scrollY = 0;
+                      Motion.enter(g, dp(26 * direction), direction == 0 ? dp(7) : 0);
+                    });
+              } catch (Exception e) {
+                ui.post(
+                    () -> {
+                      if (id == epoch) message(ic_lock_fill, "Can’t open location", error(e));
+                    });
+              }
+            });
+  }
+
+  boolean leavingGallery;
+
+  boolean gallery() {
+    return page == 4 && (category == 0 || category == 1);
+  }
+
+  void albums() {
+    if (listView == null) return;
+    Map<File, Integer> folders = new LinkedHashMap<>();
+    for (int i = 0; i < listView.getCount(); i++) {
+      File folder = ((File) listView.getItemAtPosition(i)).getParentFile();
+      folders.merge(folder, 1, Integer::sum);
+    }
+    LinearLayout sheet = sheet("Albums");
+    for (Map.Entry<File, Integer> item : folders.entrySet()) {
+      File f = item.getKey();
+      option(sheet, ic_folder_fill, title(f) + "  ·  " + item.getValue(), () -> openDir(f));
+    }
+  }
+
+  void configureGrid(GridView g) {
+    int width = getResources().getConfiguration().screenWidthDp;
+    if (navx.dual() && width >= 600) width /= 2;
+    g.setNumColumns(grid ? Math.max(2, width / 126) : 1);
+    g.setHorizontalSpacing(dp(gallery() ? 4 : 7));
+    g.setVerticalSpacing(dp(grid ? gallery() ? 4 : 7 : 3));
+  }
+
+  void changeLayout() {
+    grid = !grid;
+    prefs.edit().putBoolean(gallery() ? "mediaGrid" : navx.viewKey("grid"), grid).apply();
+    layoutToggle.setImageResource(grid ? ic_view_list : ic_grid_view);
+    layoutToggle.setContentDescription(grid ? "List view" : "Grid view");
+    layoutToggle.setTooltipText(layoutToggle.getContentDescription());
+    if (listView == null) return;
+    int first = listView.getFirstVisiblePosition();
+    configureGrid(listView);
+    ((BaseAdapter) listView.getAdapter()).notifyDataSetChanged();
+    listView.setSelection(first);
+    Motion.enter(listView, 0, dp(6));
+  }
+
+  Future<?> thumb(ImageView v, File f, boolean video, long modified, long length) {
+    String key = f.getPath() + ":" + modified + ":" + length;
+    v.setTag(key);
+    Runnable bind =
+        () -> {
+          if (!key.equals(v.getTag())) return;
+          Bitmap b = cache.get(key);
+          if (b != null) {
+            v.clearColorFilter();
+            pad(v, 0, 0);
+            v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            v.setImageBitmap(b);
+            v.setClipToOutline(true);
+          }
+        };
+    if (cache.get(key) != null) {
+      bind.run();
+      return null;
+    }
+    int ticket = epoch;
+    return images.submit(
+        () -> {
+          if (epoch != ticket || isDestroyed()) return;
+          try {
+            android.util.Size box = new android.util.Size(220, 220);
+            Bitmap b =
+                video
+                    ? android.media.ThumbnailUtils.createVideoThumbnail(f, box, null)
+                    : android.media.ThumbnailUtils.createImageThumbnail(f, box, null);
+            if (b != null) {
+              cache.put(key, b);
+              ui.post(
+                  () -> {
+                    if (ticket != epoch || !key.equals(v.getTag())) return;
+                    bind.run();
+                  });
+            }
+          } catch (Exception ignored) {
+          }
+        });
+  }
+
+  void toggle(File f) {
+    if (navx.pref("haptic", true)) frame.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    if (!selected.remove(f)) selected.add(f);
+    selectionChanged();
+  }
+
+  void clearSelection() {
+    selected.clear();
+    selectionChanged();
+  }
+
+  GridView selectionScope() {
+    if (navx.dual() && !selected.isEmpty()) {
+      File parent = selected.iterator().next().getParentFile();
+      if (!dir.equals(parent) && parent.equals(navx.other)) return navx.second;
+    }
+    return listView;
+  }
+
+  void selectAll() {
+    GridView scope = selectionScope();
+    if (scope == null) return;
+    for (int i = 0; i < scope.getCount(); i++) selected.add((File) scope.getItemAtPosition(i));
+    selectionChanged();
+  }
+
+  void selectionChanged() {
+    boolean active = !selected.isEmpty();
+    if (selecting != active) {
+      selecting = active;
+      if (active && page == 5) hideKeyboard();
+      header.setVisibility(active ? View.GONE : View.VISIBLE);
+      selectionBar.setVisibility(active ? View.VISIBLE : View.GONE);
+      Motion.enter(active ? selectionBar : header, 0, dp(-6));
+      if (sortRow != null) {
+        sortRow.setVisibility(active ? View.GONE : View.VISIBLE);
+        rangeRow.setVisibility(active ? View.VISIBLE : View.GONE);
+      }
+      updateFooter(true);
+    }
+    if (active) {
+      selectionCount.setText(selected.size() + " selected");
+      if (page != 3)
+        moreSelection.setContentDescription(
+            selected.size() == 1 ? "File options" : "Batch actions");
+    }
+    updateCells(listView);
+    updateCells(navx.second);
+  }
+
+  private void updateCells(GridView gridView) {
+    if (gridView == null) return;
+    for (int i = 0; i < gridView.getChildCount(); i++) {
+      View v = gridView.getChildAt(i);
+      if (v instanceof FileCell) ((FileCell) v).updateSelection(true);
+    }
+  }
+
+  // The action bar survives additional taps. Snapshot the current selection only on invocation.
+  void actions() {
+    LinearLayout row = add(footer, row());
+    row.setGravity(Gravity.CENTER);
+    row.setMinimumHeight(dp(70));
+    row.setBackgroundColor(raised);
+    pad(row, 6, 5);
+    if (page == 3) {
+      action(row, ic_close, "Cancel", this::clearSelection);
+      action(row, ic_select_all, "Select all", this::selectAll);
+      action(row, ic_sync, "Invert", tools::invert);
+      action(row, ic_history, "Restore", () -> restore(new ArrayList<>(selected)));
+      action(row, ic_delete_forever, "Delete", () -> remove(new ArrayList<>(selected), true));
+    } else {
+      action(row, ic_content_copy, "Copy", () -> clipboard(new ArrayList<>(selected), false));
+      action(row, ic_drive_file_move, "Move", () -> clipboard(new ArrayList<>(selected), true));
+      action(row, ic_select_all, "Select all", this::selectAll);
+      action(row, ic_delete, "Bin", () -> remove(new ArrayList<>(selected), false))
+          .setContentDescription("Move to bin");
+      moreSelection =
+          action(
+              row,
+              ic_more_horiz,
+              "More",
+              () -> {
+                if (selected.size() == 1) menu(selected.iterator().next());
+                else tools.batch(new ArrayList<>(selected));
+              });
+    }
+  }
+
+  View action(LinearLayout row, int symbol, String label, Runnable run) {
+    LinearLayout item = put(row, col(), 0, 60, 1);
+    item.setGravity(Gravity.CENTER);
+    put(item, icon(symbol, onChip), 24, 24, 0);
+    gap(item, 4);
+    put(item, one(label, 12, onChip, true), WRAP, WRAP, 0);
+    touch(item, 0, 20, run);
+
+    return item;
+  }
+
+  void close() {
+    if (dialog != null) {
+      Dialog old = dialog;
+      dialog = null;
+      old.dismiss();
+    }
+  }
+
+  LinearLayout sheet(String title) {
+    return sheet(title, false);
+  }
+
+  LinearLayout sheet(String title, boolean drawer) {
+    close();
+    ScrollView sc = new ScrollView(this);
+    dialog =
+        new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar) {
+          @Override
+          public void cancel() {
+            if (!Motion.enabled()) {
+              super.cancel();
+              return;
+            }
+            int side = frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1;
+            sc.animate()
+                .translationX(drawer ? side * sc.getWidth() : 0)
+                .translationY(drawer ? 0 : sc.getHeight())
+                .setDuration(180)
+                .setInterpolator(Motion.EASE)
+                .withEndAction(
+                    () -> {
+                      if (dialog == this) close();
+                    })
+                .start();
+          }
+        };
+    Dialog owner = dialog;
+    Window w = dialog.getWindow();
+    w.setBackgroundDrawable(new ColorDrawable(0));
+    w.setGravity(Gravity.BOTTOM);
+    w.setWindowAnimations(0);
+    w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+    WindowManager.LayoutParams attrs = w.getAttributes();
+    attrs.setBlurBehindRadius(dp(9));
+    w.setAttributes(attrs);
+    w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    FrameLayout scrim = new FrameLayout(this);
+    scrim.setBackgroundColor(0x66000000);
+    scrim.setOnClickListener(v -> owner.cancel());
+    GradientDrawable surface = shape(panel, 0);
+    float r = dp(30);
+    surface.setCornerRadii(
+        drawer ? new float[] {0, 0, r, r, r, r, 0, 0} : new float[] {r, r, r, r, 0, 0, 0, 0});
+    sc.setBackground(surface);
+    sc.setElevation(dp(10));
+    sc.setClipToOutline(true);
+    sc.setClickable(true);
+    LinearLayout b = col();
+    b.setPadding(dp(17), dp(drawer ? 15 : 4), dp(17), dp(15));
+    sc.addView(b);
+    FrameLayout.LayoutParams lp =
+        new FrameLayout.LayoutParams(
+            Math.min(dp(550), getResources().getDisplayMetrics().widthPixels),
+            WRAP,
+            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    lp.bottomMargin = 0;
+    lp.topMargin = dp(36);
+    scrim.addView(sc, lp);
+    scrim.setOnApplyWindowInsetsListener(
+        (v, i) -> {
+          Insets a =
+              i.getInsets(
+                  WindowInsets.Type.systemBars()
+                      | WindowInsets.Type.ime()
+                      | WindowInsets.Type.displayCutout());
+          v.setPadding(0, drawer ? 0 : a.top, 0, 0);
+          sc.setPadding(a.left, drawer ? a.top : 0, a.right, a.bottom);
+          return i;
+        });
+    if (!drawer) {
+      LinearLayout grip = put(b, row(), MATCH, 24, 0);
+      grip.setGravity(Gravity.CENTER);
+      put(grip, new View(this), 36, 4, 0).setBackground(shape(blend(panel, sub, .42f), 2));
+      dragSheet(grip, sc);
+    }
+    LinearLayout h = add(b, row());
+    gap(h, 7);
+    TextView name = put(h, label(title, 21, fg, true), 0, WRAP, 1);
+    name.setMaxLines(2);
+    name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+    button(h, ic_close, "Close", owner::cancel);
+    gap(b, 6);
+    dialog.setContentView(scrim);
+    w.setLayout(MATCH, MATCH);
+    w.setDecorFitsSystemWindows(false);
+    dialog.setOnDismissListener(
+        closed -> {
+          if (closed == dialog) dialog = null;
+        });
+    dialog.show();
+    systemBars(w);
+    int side = frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1;
+    sc.addOnLayoutChangeListener(
+        new View.OnLayoutChangeListener() {
+          public void onLayoutChange(
+              View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+            v.removeOnLayoutChangeListener(this);
+            Motion.enter(sc, drawer ? side * sc.getWidth() : 0, drawer ? 0 : sc.getHeight());
+          }
+        });
+    return b;
+  }
+
+  void dragSheet(View grip, ScrollView sheet) {
+    Dialog owner = dialog;
+    grip.setOnTouchListener(
+        new View.OnTouchListener() {
+          float start;
+
+          public boolean onTouch(View v, MotionEvent e) {
+            switch (e.getActionMasked()) {
+              case MotionEvent.ACTION_DOWN:
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+                sheet.animate().cancel();
+                sheet.setAlpha(1f);
+                start = e.getRawY() - sheet.getTranslationY();
+                break;
+              case MotionEvent.ACTION_MOVE:
+                sheet.setTranslationY(Math.max(0, e.getRawY() - start));
+                break;
+              case MotionEvent.ACTION_CANCEL:
+              case MotionEvent.ACTION_UP:
+                boolean dismiss =
+                    e.getActionMasked() == MotionEvent.ACTION_UP
+                        && sheet.getTranslationY() > Math.min(dp(84), sheet.getHeight() * .3f);
+                sheet
+                    .animate()
+                    .translationY(dismiss ? sheet.getHeight() + dp(20) : 0)
+                    .setDuration(160)
+                    .setInterpolator(Motion.EASE)
+                    .withEndAction(
+                        () -> {
+                          if (dismiss && dialog == owner) close();
+                        })
+                    .start();
+                break;
+            }
+            return true;
+          }
+        });
+  }
+
+  void option(LinearLayout box, int icon, String name, Runnable action) {
+    LinearLayout l = add(box, row());
+    pad(l, 13, 14);
+    put(l, icon(icon, accent), 23, 23, 0);
+    gap(l, 15);
+    put(l, one(name, 16, fg, false), 0, WRAP, 1);
+    touch(
+        l,
+        0,
+        20,
+        () -> {
+          close();
+          action.run();
+        });
+  }
+
+  void hint(LinearLayout box, String text) {
+    TextView t = add(box, label(text, 14, sub, false));
+    pad(t, 9, 9);
+    t.setLineSpacing(dp(3), 1);
+  }
+
+  void confirm(String title, String desc, String action, Runnable yes) {
+    LinearLayout l = sheet(title);
+    hint(l, desc);
+    gap(l, 10);
+    add(
+        l,
+        pill(
+            0,
+            action,
+            accent,
+            onAccent,
+            () -> {
+              close();
+              yes.run();
+            }));
+  }
+
+  void ask(String title, String initial, java.util.function.Consumer<String> accept) {
+    LinearLayout l = sheet(title);
+    EditText input = add(l, new EditText(this));
+    input.setSingleLine();
+    input.setText(initial);
+    input.setTextColor(fg);
+    input.setHintTextColor(sub);
+    input.setHint("Name");
+    input.setSelection(
+        0, initial.lastIndexOf('.') > 0 ? initial.lastIndexOf('.') : initial.length());
+    input.setBackground(shape(raised, 18));
+    pad(input, 15, 15);
+    gap(l, 14);
+    Runnable done =
+        () -> {
+          String value = input.getText().toString().trim();
+          if (value.isEmpty()) {
+            input.setError("Enter a name");
+            return;
+          }
+          close();
+          accept.accept(value);
+        };
+    add(l, pill(ic_check, "Save", accent, onAccent, done));
+    input.setOnEditorActionListener(
+        (v, a, e) -> {
+          done.run();
+          return true;
+        });
+    input.requestFocus();
+    input.post(() -> getSystemService(InputMethodManager.class).showSoftInput(input, 0));
+  }
+
+  void settings() {
+    settingsUi.open();
+  }
+
+  void accessInfo() {
+    confirm(
+        "Connect phone storage",
+        "Android’s All files access lets Lilac read and change shared files across your phone. The"
+            + " app has no internet permission. To keep access limited, close this sheet and import"
+            + " individual files into Workspace.",
+        "Open Android settings",
+        this::permission);
+  }
+
+  void permission() {
+    try {
+      startActivity(
+          new Intent(
+              Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+              Uri.parse("package:" + getPackageName())));
+    } catch (Exception e) {
+      try {
+        startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+      } catch (Exception ignored) {
+        toast("Open Special app access in Android settings");
+      }
+    }
+  }
+
+  void tabsSheet() {
+    LinearLayout l = sheet("Tabs");
+    for (int i = 0; i < tabs.size(); i++) {
+      int n = i;
+      File f = tabs.get(n);
+      LinearLayout item = add(l, row());
+      gap(item, 10);
+      put(item, icon(n == tab ? ic_folder_fill : ic_folder_open, accent), 23, 23, 0);
+      gap(item, 12);
+      TextView v = put(item, one(title(f), 16, fg, true), 0, 54, 1);
+      v.setContentDescription(f.getPath());
+      if (tabs.size() > 1)
+        button(
+            item,
+            ic_close,
+            "Close " + title(f),
+            () -> {
+              tabs.remove(n);
+              if (n < tab || tab == tabs.size()) tab--;
+              dir = tabs.get(tab);
+              saveTabs();
+              close();
+              go(1);
+            });
+      touch(
+          item,
+          n == tab ? chip : 0,
+          20,
+          () -> {
+            close();
+            tab = n;
+            dir = tabs.get(tab);
+            saveTabs();
+            go(1);
+          });
+    }
+    {
+      gap(l, 10);
+      add(
+          l,
+          pill(
+              ic_add,
+              "New tab",
+              accent,
+              onAccent,
+              () -> {
+                close();
+                tabs.add(root);
+                tab = tabs.size() - 1;
+                openDir(root);
+              }));
+    }
+  }
+
+  void sorting() {
+    if (page == 4 && category < 0) {
+      toast("Recent files are always sorted by date");
+      return;
+    }
+    LinearLayout l = sheet("Sort by");
+    for (int i = 0; i < SORT.length; i++) {
+      int n = i;
+      option(
+          l,
+          n == sort ? ic_check_circle_fill : ic_radio_button_unchecked,
+          SORT[i],
+          () -> {
+            sort = n;
+            prefs.edit().putInt(gallery() ? "mediaSort" : navx.viewKey("sort"), sort).apply();
+            render();
+          });
+    }
+  }
+
+  void options() {
+    LinearLayout l = sheet(page == 3 ? "Bin" : "Options");
+    if (page == 3)
+      hint(
+          l,
+          "Only items moved here by Lilac appear. They stay in .LilacBin in this storage location"
+              + " until you restore or delete them. Restore them before uninstalling.");
+    if (page == 1) {
+      undo.offer(l);
+      if (!dir.equals(root))
+        option(
+            l,
+            ic_star,
+            stars().contains(dir.getPath()) ? "Remove folder bookmark" : "Bookmark this folder",
+            () -> star(Collections.singletonList(dir)));
+      option(l, ic_tab, "Manage tabs", this::tabsSheet);
+      option(
+          l,
+          ic_vertical_split,
+          navx.dual() ? "Close second panel" : "Dual panel",
+          navx::dualToggle);
+      option(l, ic_difference, "Find duplicates", tools::duplicates);
+      option(l, ic_history, "Folder history", tools::history);
+      option(l, ic_open_in_new, "Other storage & cloud", providers::locations);
+      option(l, ic_content_copy, "Copy path", () -> tools.copyPath(dir));
+      option(l, ic_upload_file, "Import files", () -> pick(dir));
+    }
+
+    option(l, ic_settings, "Settings", this::settings);
+  }
+
+  void createMenu() {
+    LinearLayout l = sheet("Add to " + title(dir));
+    option(l, ic_create_new_folder, "New folder", () -> create(dir));
+    option(
+        l,
+        ic_note_add,
+        "New text file",
+        () ->
+            ask(
+                "New text file",
+                "Note.txt",
+                name -> {
+                  try {
+                    edit(Disk.child(dir, name), true);
+                  } catch (Exception e) {
+                    toast(error(e));
+                  }
+                }));
+    option(l, ic_upload_file, "Import files", () -> pick(dir));
+  }
+
+  void create(File parent) {
+    ask(
+        "New folder",
+        "New folder",
+        n ->
+            job(
+                () -> {
+                  Disk.check(
+                      Disk.child(parent, n).mkdir(),
+                      "Could not create folder. Check the name and access.");
+                  return "Folder created";
+                },
+                () -> openDir(parent)));
+  }
+
+  void renameFile(File f) {
+    ask(
+        "Rename",
+        f.getName(),
+        s ->
+            job(
+                () -> {
+                  File dest = Disk.child(f.getParentFile(), s);
+                  Disk.transfer(f, dest, true);
+                  relink(f, dest);
+                  undo.record("rename", Collections.singletonList(new Undo.Change(f, dest)));
+                  return "Renamed";
+                },
+                null));
+  }
+
+  void menu(File f) {
+    LinearLayout l = sheet(f.getName());
+    List<File> one = Collections.singletonList(f);
+    if (page == 3) {
+      hint(l, "Original location\n" + prefs.getString("bin:" + f.getParentFile(), "Unknown"));
+      option(l, ic_history, "Restore", () -> restore(one));
+      option(l, ic_delete_forever, "Delete permanently", () -> remove(one, true));
+      return;
+    }
+    if (f.isDirectory())
+      option(
+          l,
+          ic_tab,
+          "Open in new tab",
+          () -> {
+            tabs.add(f);
+            tab = tabs.size() - 1;
+            openDir(f);
+          });
+    if (!f.isDirectory()) {
+      option(l, ic_open_in_new, "Open with", () -> external(f, false));
+      option(l, ic_share, "Share", () -> external(f, true));
+      option(l, ic_file_save, "Save a copy to…", () -> providers.export(f));
+      option(l, ic_code, "Hex viewer", () -> viewers.hex(f, 0));
+      option(l, ic_fingerprint, "Checksums", () -> tools.hash(f));
+      if (Disk.ext(f).equals("zip"))
+        option(l, ic_folder_zip, "Browse archive", () -> viewers.archive(f, ""));
+      if (Disk.ext(f).equals("zip")) option(l, ic_unarchive, "Extract here", () -> extract(f));
+    }
+    option(l, ic_content_copy, "Copy path", () -> tools.copyPath(f));
+    if (f.isFile()) option(l, ic_lock_fill, "Copy to Secure", () -> secure.copy(f));
+    if (f.isFile() && f.length() <= 512000)
+      option(l, ic_article_fill, "Open as text", () -> edit(f, false));
+    if (f.isDirectory())
+      option(
+          l,
+          ic_vertical_split,
+          "Open in other panel",
+          () -> {
+            navx.other = f;
+            navx.split = true;
+            prefs.edit().putBoolean("split", true).apply();
+            go(1);
+          });
+    option(l, ic_star, stars().contains(f.getPath()) ? "Remove star" : "Star", () -> star(one));
+    option(l, ic_edit, "Rename", () -> renameFile(f));
+    option(l, ic_content_copy, "Copy to…", () -> clipboard(one, false));
+    option(l, ic_drive_file_move, "Move to…", () -> clipboard(one, true));
+    option(l, ic_folder_zip_fill, "Compress to ZIP", () -> compress(one));
+    if (f.isFile()) option(l, ic_compress, "Compress to GZIP", () -> viewers.gzip(f, false));
+    option(
+        l,
+        ic_info,
+        "Details",
+        () -> {
+          LinearLayout info = sheet(f.getName());
+          hint(
+              info,
+              (f.isDirectory() ? "Folder" : Reader.mime(f) + "   ·   " + size(f.length()))
+                  + "\n\n"
+                  + f.getPath()
+                  + "\n\nModified "
+                  + java.text.DateFormat.getDateTimeInstance().format(new Date(f.lastModified())));
+          option(info, ic_folder_open, "Show in folder", () -> openDir(f.getParentFile()));
+        });
+    option(l, ic_delete, "Move to bin", () -> remove(one, false));
+  }
+
+  void star(List<File> files) {
+    Set<String> values = stars();
+    boolean remove = true;
+    for (File f : files) if (!values.contains(f.getPath())) remove = false;
+    for (File f : files)
+      if (remove) values.remove(f.getPath());
+      else values.add(f.getPath());
+    prefs.edit().putStringSet("stars", values).apply();
+    clearSelection();
+    if (page == 2) refresh();
+    toast(remove ? "Removed from starred" : "Starred");
+  }
+
+  void relink(File old, File dest) {
+    Set<String> values = stars(), updated = new HashSet<>();
+    for (String s : values) {
+      if (s.equals(old.getPath()) || s.startsWith(old.getPath() + "/")) {
+        if (dest != null) updated.add(dest.getPath() + s.substring(old.getPath().length()));
+      } else updated.add(s);
+    }
+    prefs.edit().putStringSet("stars", updated).apply();
+  }
+
+  String error(Exception e) {
+    return e.getMessage() == null ? "Operation unavailable" : e.getMessage();
+  }
+
+  interface Work {
+    String run() throws Exception;
+  }
+
+  void job(Work task, Runnable success) {
+    if (busy) {
+      toast("Another operation is running");
+      return;
+    }
+    busy = true;
+    if (selecting) clearSelection();
+    else updateFooter(false);
+    writes.submit(
+        () -> {
+          try {
+            String msg = task.run();
+            ui.post(
+                () -> {
+                  if (isDestroyed()) return;
+                  busy = false;
+                  cache.evictAll();
+                  if (success != null) success.run();
+                  else refresh();
+                  navx.log(msg);
+                  if (msg != null) toast(msg);
+                });
+          } catch (Exception e) {
+            ui.post(
+                () -> {
+                  if (isDestroyed()) return;
+                  busy = false;
+                  refresh();
+                  navx.log(error(e));
+                  hint(
+                      sheet("Operation stopped"),
+                      error(e) + "\nAny completed items have been kept.");
+                });
+          }
+        });
+  }
+
+  void clipboard(List<File> files, boolean cut) {
+    clip.clear();
+    clip.addAll(files);
+    move = cut;
+    if (page != 1) go(1);
+    else if (selecting) clearSelection();
+    else updateFooter(true);
+  }
+
+  List<File> top(List<File> files) {
+    Set<File> set = new HashSet<>(files);
+    List<File> result = new ArrayList<>();
+    outer:
+    for (File file : files) {
+      for (File p = file.getParentFile(); p != null; p = p.getParentFile())
+        if (set.contains(p)) continue outer;
+      result.add(file);
+    }
+    return result;
+  }
+
+  void paste() {
+    pasteTo(dir);
+  }
+
+  void pasteTo(File dest) {
+    if (!valid(dest) || !dest.isDirectory()) {
+      toast("Destination is unavailable");
+      return;
+    }
+    boolean cut = move;
+    List<File> items = top(clip);
+    if (busy || items.isEmpty()) return;
+    clip.clear();
+    job(
+        () -> {
+          ArrayList<Undo.Change> changes = new ArrayList<>();
+          for (File f : items) {
+            if (cut && dest.equals(f.getParentFile())) continue;
+            File target = Disk.unique(dest, f.getName());
+            Disk.transfer(f, target, cut);
+            if (cut) {
+              relink(f, target);
+              changes.add(new Undo.Change(f, target));
+            }
+          }
+          if (cut) undo.record("move", changes);
+          return cut ? "Move complete" : "Copy complete";
+        },
+        null);
+  }
+
+  void compress(List<File> files) {
+    File folder = files.get(0).getParentFile();
+    List<File> items = top(files);
+    ask(
+        "Create ZIP",
+        files.size() == 1 ? files.get(0).getName() + ".zip" : "Archive.zip",
+        s ->
+            job(
+                () -> {
+                  File dest =
+                      Disk.unique(
+                          folder, s.toLowerCase(Locale.ROOT).endsWith(".zip") ? s : s + ".zip");
+                  Disk.zip(items, dest);
+                  return "Created " + dest.getName();
+                },
+                () -> openDir(folder)));
+  }
+
+  void extract(File f) {
+    File folder = f.getParentFile();
+    job(
+        () -> {
+          File dest = Disk.unique(folder, f.getName().substring(0, f.getName().lastIndexOf('.')));
+          Disk.unpack(f, dest);
+          return "Extracted to " + dest.getName();
+        },
+        () -> openDir(folder));
+  }
+
+  void remove(List<File> files, boolean forever) {
+    File b = bin(root);
+    List<File> items = top(files);
+    String n = items.size() == 1 ? items.get(0).getName() : items.size() + " items";
+    confirm(
+        forever ? "Permanently delete?" : "Move to bin?",
+        forever
+            ? n + " will be deleted. This cannot be undone."
+            : n + " can be restored from Lilac’s bin.",
+        forever ? "Delete permanently" : "Move to bin",
+        () ->
+            job(
+                () -> {
+                  Disk.safe(b);
+                  for (File f : items) {
+                    if (forever) {
+                      File box = f.getParentFile();
+                      Disk.check(
+                          b.equals(box.getParentFile()) && prefs.contains("bin:" + box),
+                          "Invalid bin entry");
+                      Disk.erase(f);
+                      box.delete();
+                      prefs.edit().remove("bin:" + box).apply();
+                    } else {
+                      Disk.check(
+                          Disk.inside(b.getParentFile(), f)
+                              && !Disk.inside(b, f)
+                              && !f.equals(b.getParentFile()),
+                          "Outside storage location");
+                      File box = new File(b, UUID.randomUUID().toString());
+                      Disk.check(box.mkdirs(), "Cannot create bin folder");
+                      Disk.check(
+                          prefs.edit().putString("bin:" + box, f.getPath()).commit(),
+                          "Cannot save original path");
+                      try {
+                        Disk.transfer(f, new File(box, f.getName()), true);
+                      } catch (Exception e) {
+                        box.delete();
+                        prefs.edit().remove("bin:" + box).apply();
+                        throw e;
+                      }
+                      relink(f, null);
+                    }
+                  }
+                  return forever ? "Deleted" : "Moved to bin";
+                },
+                null));
+  }
+
+  void restore(List<File> files) {
+    File b = bin(root);
+    job(
+        () -> {
+          for (File f : files) {
+            File box = f.getParentFile();
+            String path = prefs.getString("bin:" + box, null);
+            Disk.check(path != null && b.equals(box.getParentFile()), "Missing original path");
+            File orig = new File(path);
+            File parent = orig.getParentFile();
+            Disk.check(
+                Disk.inside(b.getParentFile(), orig) && !Disk.inside(b, orig), "Invalid path");
+            Disk.safe(parent);
+            Disk.check(parent.isDirectory() || parent.mkdirs(), "Original folder unavailable");
+            Disk.transfer(f, Disk.unique(parent, orig.getName()), true);
+            box.delete();
+            prefs.edit().remove("bin:" + box).apply();
+          }
+          return "Restored";
+        },
+        null);
+  }
+
+  void pick(File folder) {
+    importDir = folder;
+    try {
+      startActivityForResult(
+          new Intent(Intent.ACTION_OPEN_DOCUMENT)
+              .setType("*/*")
+              .addCategory(Intent.CATEGORY_OPENABLE)
+              .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
+          8);
+    } catch (Exception e) {
+      toast("No file picker is available");
+    }
+  }
+
+  @Override
+  protected void onActivityResult(int code, int result, Intent data) {
+    super.onActivityResult(code, result, data);
+    if (code == 46) {
+      if (page == 6 && result == RESULT_OK) {
+        secure.unlocked = true;
+        render();
+      }
+      return;
+    }
+    if (providers.result(code, result, data)) return;
+    if (code != 8 || result != RESULT_OK || data == null || importDir == null) return;
+    File target = importDir;
+    importDir = null;
+    if (!valid(target)) {
+      toast("Select the destination again");
+      return;
+    }
+    ArrayList<Uri> uris = new ArrayList<>();
+    if (data.getClipData() != null)
+      for (int i = 0; i < data.getClipData().getItemCount(); i++)
+        uris.add(data.getClipData().getItemAt(i).getUri());
+    else if (data.getData() != null) uris.add(data.getData());
+    job(
+        () -> {
+          for (Uri u : uris) {
+            Disk.check(u != null && "content".equals(u.getScheme()), "Unsupported file");
+            String n = "Imported file";
+            try (Cursor c =
+                getContentResolver()
+                    .query(u, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+              if (c != null && c.moveToFirst() && !c.isNull(0)) n = c.getString(0);
+            }
+            try (InputStream stream = getContentResolver().openInputStream(u)) {
+              Disk.check(stream != null, "Cannot open file");
+              Disk.write(stream, Disk.unique(target, n), Long.MAX_VALUE);
+            }
+          }
+          return "Imported " + uris.size();
+        },
+        () -> openDir(target));
+  }
+
+  void external(File f, boolean share) {
+    try {
+      Uri u = Reader.grant(this, f);
+      Intent i = new Intent(share ? Intent.ACTION_SEND : Intent.ACTION_VIEW);
+      if (share) i.setType(Reader.mime(f)).putExtra(Intent.EXTRA_STREAM, u);
+      else i.setDataAndType(u, Reader.mime(f));
+      i.setClipData(ClipData.newRawUri("File", u));
+      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      startActivity(Intent.createChooser(i, share ? "Share file" : "Open with"));
+    } catch (Exception e) {
+      toast(error(e));
+    }
+  }
+
+  void open(File f) {
+    open(f, null);
+  }
+
+  void open(File f, ImageView source) {
+    if (viewers.open(f, source)) return;
+    if (Disk.ext(f)
+            .matches(
+                "txt|md|json|csv|xml|log|html|css|js|kt|py|java|cpp|yaml|yml|ini|toml|gradle|c|sh|sql|ts|srt|vtt")
+        && f.length() <= 512000) edit(f, false);
+    else external(f, false);
+  }
+
+  void edit(File f, boolean fresh) {
+    try {
+      Disk.safe(f);
+      Disk.check(
+          valid(f) && f.equals(Disk.child(f.getParentFile(), f.getName())), "Invalid location");
+      Disk.check(
+          fresh ? !f.exists() : f.isFile() && f.length() <= 512000, "Choose another file name");
+      byte[] original = fresh ? new byte[0] : Files.readAllBytes(f.toPath());
+      String text = new String(original, java.nio.charset.StandardCharsets.UTF_8);
+      Disk.check(
+          Arrays.equals(text.getBytes(java.nio.charset.StandardCharsets.UTF_8), original),
+          "Use an external editor for this encoding");
+      LinearLayout l = sheet(f.getName());
+      EditText edit =
+          put(
+              l,
+              new EditText(this),
+              MATCH,
+              Math.min(380, getResources().getConfiguration().screenHeightDp / 2),
+              0);
+      edit.setBackground(shape(raised, 18));
+      pad(edit, 14, 12);
+      edit.setGravity(Gravity.TOP | Gravity.START);
+      edit.setTextColor(fg);
+      edit.setHintTextColor(sub);
+      edit.setHint("Start writing…");
+      edit.setTextSize(16);
+      edit.setText(text);
+      edit.setTypeface(Typeface.MONOSPACE);
+      gap(l, 10);
+      add(
+          l,
+          pill(
+              ic_check,
+              "Save",
+              accent,
+              onAccent,
+              () -> {
+                byte[] bytes =
+                    edit.getText().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                if (bytes.length > 512000) {
+                  toast("Text editor limit is 500 KB");
+                  return;
+                }
+                if (busy) return;
+                job(
+                    () -> {
+                      if (fresh) Disk.write(new ByteArrayInputStream(bytes), f, 512000);
+                      else {
+                        Disk.safe(f);
+                        File tmp = Disk.child(f.getParentFile(), ".lilac-" + UUID.randomUUID());
+                        Disk.write(new ByteArrayInputStream(bytes), tmp, 512000);
+                        try {
+                          Disk.check(
+                              f.length() == original.length
+                                  && Arrays.equals(Files.readAllBytes(f.toPath()), original),
+                              "File changed. Reopen it before saving.");
+                          Files.move(
+                              tmp.toPath(),
+                              f.toPath(),
+                              java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                              java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        } finally {
+                          tmp.delete();
+                        }
+                      }
+                      return "Saved";
+                    },
+                    () -> {
+                      close();
+                      refresh();
+                    });
+              }));
+    } catch (Exception e) {
+      toast(error(e));
+    }
+  }
+}

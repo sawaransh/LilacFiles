@@ -1,0 +1,581 @@
+package in.sawaransh.lilacfiles;
+
+import android.graphics.*;
+import android.os.*;
+import android.view.*;
+import java.io.*;
+import java.util.concurrent.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.*;
+import org.robolectric.annotation.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 37, qualifiers = "w412dp-h892dp-420dpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class RunTest {
+  org.robolectric.android.controller.ActivityController<Main> controller;
+
+  Main start() {
+    controller = Robolectric.buildActivity(Main.class).setup();
+    return controller.get();
+  }
+
+  @After
+  public void release() {
+    if (controller != null) {
+      controller.pause().stop().destroy();
+      idle();
+    }
+  }
+
+  View action(View v, String title) {
+    if (v instanceof android.widget.TextView
+        && ((android.widget.TextView) v).getText().toString().equals(title)
+        && v.getParent() instanceof View
+        && ((View) v.getParent()).isClickable()) return (View) v.getParent();
+    if (v instanceof ViewGroup) {
+      ViewGroup group = (ViewGroup) v;
+      for (int i = 0; i < group.getChildCount(); i++) {
+        View x = action(group.getChildAt(i), title);
+        if (x != null) return x;
+      }
+    }
+    return null;
+  }
+
+  void waitJob(Main m) throws Exception {
+    Main.writes.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS);
+  }
+
+  static final String[] panels = {"home", "browse", "split"};
+
+  void snap(Main m, String name) throws Exception {
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS);
+    View v = m.frame;
+    int w = name.equals("wide") ? 2260 : 1080, h = name.equals("wide") ? 1080 : 2260;
+    v.measure(
+        View.MeasureSpec.makeMeasureSpec(w, 1073741824),
+        View.MeasureSpec.makeMeasureSpec(h, 1073741824));
+    v.layout(0, 0, w, h);
+    if (m.listView != null) m.listView.setAlpha(1);
+    Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+    v.draw(new Canvas(b));
+    try (OutputStream out = new FileOutputStream(name + ".png")) {
+      b.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+    if ((name.equals("browse") || name.equals("split"))
+        && new File("home.png").exists()
+        && new File("browse.png").exists()
+        && new File("split.png").exists()) compose();
+  }
+
+  @Test
+  @Config(qualifiers = "w892dp-h412dp-land-420dpi", sdk = 37)
+  public void landscape() throws Exception {
+    Main m = start();
+    m.prefs.edit().putBoolean("dyn", false).putInt("mode", 2).apply();
+    m.colors();
+    File left = new File(m.root, "Documents"), right = new File(m.root, "Music");
+    left.mkdirs();
+    right.mkdirs();
+    for (String name : new String[] {"Lectures", "Receipts", "Work"}) new File(left, name).mkdirs();
+    for (String name : new String[] {"Albums", "Concerts", "Playlists"})
+      new File(right, name).mkdirs();
+    m.navx.other = right;
+    m.openDir(left);
+    snap(m, "wide");
+    Assert.assertTrue(m.navx.dual());
+    Assert.assertEquals(3, m.navx.second.getCount());
+    m.navx.dualToggle();
+    Assert.assertFalse(m.navx.dual());
+  }
+
+  @Test
+  public void test() throws Exception {
+    Main m = start();
+    System.out.println("ANDROID " + Build.VERSION.SDK_INT + " " + m.root);
+    snap(m, "system");
+    m.prefs.edit().putBoolean("dyn", false).putInt("mode", 1).apply();
+    m.colors();
+    for (String n : new String[] {"Music", "Documents", "Pictures", "Download"})
+      new File(m.vault, n).mkdirs();
+    int index = 0;
+    for (String n :
+        new String[] {
+          "Matchday.pdf",
+          "Design notes.txt",
+          "Project.zip",
+          "Voice memo.m4a",
+          "Travel guide.pdf",
+          "Highlights.mp4"
+        }) {
+      File sample = new File(m.vault, n);
+      try (RandomAccessFile data = new RandomAccessFile(sample, "rw")) {
+        data.setLength(new int[] {652188, 3850, 5043110, 923311, 2100000, 19808143}[index]);
+      }
+      sample.setLastModified(System.currentTimeMillis() - 86400000L * index++);
+    }
+    m.render();
+    snap(m, "home");
+    m.prefs.edit().putInt("mode", 2).apply();
+    m.colors();
+    m.render();
+    snap(m, "night");
+    m.openDir(m.root);
+    m.prefs.edit().putInt("mode", 2).apply();
+    m.colors();
+    m.render();
+    snap(m, "browse");
+    Assert.assertEquals(10, m.listView.getCount());
+    m.go(2);
+    snap(m, "star");
+    m.go(3);
+    snap(m, "bin");
+    m.settings();
+    Assert.assertTrue(m.dialog.isShowing());
+    m.close();
+    m.go(1);
+    m.grid = true;
+    m.render();
+    snap(m, "grid");
+    m.category = 3;
+    m.go(4);
+    snap(m, "category");
+    Assert.assertEquals(3, m.listView.getCount());
+    m.search();
+    m.query = "match";
+    m.render();
+    snap(m, "search");
+    Assert.assertEquals(1, m.listView.getCount());
+    File pdf = new File(m.root, "Matchday.pdf");
+    java.util.List<File> items = java.util.Collections.singletonList(pdf);
+    m.star(items);
+    m.go(2);
+    snap(m, "favorite");
+    Assert.assertEquals(1, m.listView.getCount());
+    m.remove(items, false);
+    Assert.assertTrue(action(m.dialog.getWindow().getDecorView(), "Move to bin").performClick());
+    waitJob(m);
+    Assert.assertFalse(pdf.exists());
+    m.go(3);
+    snap(m, "deleted");
+    Assert.assertEquals(1, m.listView.getCount());
+    m.restore(java.util.Collections.singletonList((File) m.listView.getItemAtPosition(0)));
+    waitJob(m);
+    Assert.assertTrue(pdf.exists());
+    m.openDir(m.root);
+    m.clipboard(items, false);
+    m.openDir(new File(m.root, "Pictures"));
+    m.paste();
+    waitJob(m);
+    Assert.assertTrue(new File(m.dir, "Matchday.pdf").exists());
+    m.openDir(m.root);
+    m.grid = false;
+    m.tabsSheet();
+    action(m.dialog.getWindow().getDecorView(), "New tab").performClick();
+    Assert.assertEquals(2, m.tabs.size());
+    m.openDir(new File(m.root, "Pictures"));
+    snap(m, "tabs");
+    File note = new File(m.dir, "memo.txt");
+    m.edit(note, true);
+    action(m.dialog.getWindow().getDecorView(), "Save").performClick();
+    waitJob(m);
+    Assert.assertTrue(note.isFile());
+    android.net.Uri u = Reader.grant(m, note);
+    Assert.assertEquals("text/plain", m.getContentResolver().getType(u));
+    try (InputStream stream = m.getContentResolver().openInputStream(u)) {
+      Assert.assertNotNull(stream);
+    }
+    m.go(1);
+    m.toggle(note);
+    snap(m, "select");
+    Assert.assertTrue(m.selected.contains(note));
+    m.back();
+    Assert.assertTrue(m.selected.isEmpty());
+    m.prefs.edit().putInt("mode", 1).apply();
+    m.colors();
+    m.openDir(m.root);
+    m.grid = true;
+    m.render();
+    snap(m, "lightgrid");
+  }
+
+  void idle() {
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(350, TimeUnit.MILLISECONDS);
+  }
+
+  void waitFor(Main m, String label) throws Exception {
+    for (int i = 0; i < 100; i++) {
+      idle();
+      if (m.dialog != null && action(m.dialog.getWindow().getDecorView(), label) != null) return;
+      Thread.sleep(30);
+    }
+    Assert.fail("Not found " + label);
+  }
+
+  void click(Main m, String label) throws Exception {
+    waitFor(m, label);
+    Assert.assertTrue(action(m.dialog.getWindow().getDecorView(), label).performClick());
+  }
+
+  @Test
+  public void navigationAndTransfers() throws Exception {
+    Main m = start();
+    m.prefs.edit().putBoolean("dyn", false).putInt("mode", 1).apply();
+    m.colors();
+    File docs = new File(m.root, "Documents"), downloads = new File(m.root, "Download");
+    docs.mkdirs();
+    downloads.mkdirs();
+    File a = new File(docs, "Budget.csv"), b = new File(docs, "Meeting notes.txt");
+    java.nio.file.Files.writeString(a.toPath(), "abc");
+    java.nio.file.Files.writeString(b.toPath(), "second");
+    new File(docs, "Receipts").mkdirs();
+    new File(downloads, "Images").mkdirs();
+    new File(downloads, "Archive.zip").createNewFile();
+    new File(downloads, "Matchday.pdf").createNewFile();
+    m.openDir(docs);
+    snap(m, "single");
+    long t = SystemClock.uptimeMillis();
+    int[] pos = new int[2];
+    m.body.getLocationOnScreen(pos);
+    float y = pos[1] + m.dp(30);
+    m.navx.gesture(MotionEvent.obtain(t, t, 0, 800, y, 0));
+    Assert.assertTrue(m.navx.gesture(MotionEvent.obtain(t, t + 90, 1, 150, y, 0)));
+    idle();
+    Assert.assertEquals(2, m.tabs.size());
+    Assert.assertEquals(m.root, m.dir);
+    m.navx.swipe(-1);
+    Assert.assertEquals(docs, m.dir);
+    m.navx.swipe(-1);
+    click(m, "Starred");
+    Assert.assertEquals(2, m.page);
+    m.navx.closeTab(1);
+    Assert.assertEquals(1, m.tabs.size());
+    m.openDir(docs);
+    m.navx.other = downloads;
+    m.navx.dualToggle();
+    snap(m, "split");
+    Assert.assertEquals(3, m.listView.getCount());
+    Assert.assertEquals(3, m.navx.second.getCount());
+    m.navx.activateOther();
+    Assert.assertEquals(downloads, m.dir);
+    Assert.assertEquals(docs, m.navx.other);
+    m.navx.chooseTransfer(java.util.List.of(a), downloads);
+    click(m, "Copy here");
+    waitJob(m);
+    Assert.assertEquals(
+        "abc", java.nio.file.Files.readString(new File(downloads, "Budget.csv").toPath()));
+    m.navx.chooseTransfer(java.util.List.of(a), downloads);
+    click(m, "Copy here");
+    waitJob(m);
+    Assert.assertTrue(new File(downloads, "Budget (1).csv").exists());
+    m.navx.chooseTransfer(java.util.List.of(b), downloads);
+    click(m, "Move here");
+    waitJob(m);
+    Assert.assertFalse(b.exists());
+    Assert.assertTrue(new File(downloads, b.getName()).isFile());
+    m.navx.dualToggle();
+    m.navx.history(true);
+    Assert.assertEquals(docs, m.dir);
+    m.openDir(m.root);
+    m.search();
+    m.tools.kind = 3;
+    m.tools.minBytes = 4;
+    m.render();
+    snap(m, "filtered");
+    Assert.assertEquals(1, m.listView.getCount());
+    m.tools.recursive = false;
+    m.render();
+    snap(m, "local");
+    Assert.assertTrue(m.listView == null || m.listView.getCount() == 0);
+    m.go(1);
+    m.tools.duplicates();
+    waitFor(m, "Budget.csv");
+    m.close();
+    m.tools.rename(java.util.List.of(a, new File(downloads, "Budget.csv")), "Table");
+    click(m, "Rename");
+    waitJob(m);
+    Assert.assertTrue(new File(docs, "Table 001.csv").isFile());
+    Assert.assertTrue(new File(downloads, "Table 002.csv").isFile());
+    m.navx.tasks();
+    click(m, "Undo rename");
+    click(m, "Undo");
+    waitJob(m);
+    Assert.assertTrue(a.exists());
+    Assert.assertFalse(new File(docs, "Table 001.csv").exists());
+    m.openDir(docs);
+    snap(m, "range");
+    File first = (File) m.listView.getItemAtPosition(0),
+        last = (File) m.listView.getItemAtPosition(m.listView.getCount() - 1);
+    m.toggle(first);
+    snap(m, "range_start");
+    Assert.assertTrue(m.tools.range(last));
+    Assert.assertTrue(m.selected.size() >= 2);
+    m.back();
+    m.navx.preferences();
+    click(m, "Show file extensions");
+    Assert.assertFalse(m.navx.pref("extension", true));
+    m.close();
+  }
+
+  Dock dock(Main m) {
+    return (Dock) ((ViewGroup) m.footer.getChildAt(m.footer.getChildCount() - 1)).getChildAt(0);
+  }
+
+  @Test
+  public void fiveDestinationsAndAppearance() throws Exception {
+    Main m = start();
+    Assert.assertEquals(0, m.page);
+    Assert.assertArrayEquals(new int[] {0, 1, 2, 3, 4}, dock(m).ids);
+    Assert.assertEquals(5, dock(m).getChildCount());
+    m.settings();
+    android.app.Dialog sheet = m.dialog;
+    int epoch = m.epoch;
+    View home = m.body;
+    click(m, "Look & Feel");
+    click(m, "Dark");
+    Assert.assertTrue(m.dark);
+    Assert.assertSame(sheet, m.dialog);
+    click(m, "Phone colours · On");
+    Assert.assertFalse(m.prefs.getBoolean("dyn", true));
+    Assert.assertSame(sheet, m.dialog);
+    Assert.assertSame(home, m.body);
+    Assert.assertEquals(epoch, m.epoch);
+    snap(m, "appearance14");
+    m.close();
+    new File(m.root, "one.txt").createNewFile();
+    dock(m).choose(1);
+    snap(m, "browse_tools14");
+    Assert.assertArrayEquals(new int[] {0, 5, 6, 7, 8}, dock(m).ids);
+    Assert.assertEquals(1, m.page);
+    m.options();
+    Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Select all"));
+    m.close();
+    dock(m).choose(3);
+    Assert.assertEquals(1, m.selected.size());
+    Assert.assertEquals(5, ((ViewGroup) m.footer.getChildAt(0)).getChildCount());
+    m.back();
+    dock(m).choose(0);
+    dock(m).choose(2);
+    Assert.assertEquals(6, m.page);
+    Assert.assertFalse(m.secure.unlocked);
+    m.back();
+    Assert.assertEquals(0, m.page);
+  }
+
+  @Test
+  public void selectionDoesNotReloadOrLoseScroll() throws Exception {
+    Main m = start();
+    for (int i = 0; i < 90; i++) new File(m.root, "Note " + i + ".txt").createNewFile();
+    m.openDir(m.root);
+    snap(m, "selection_list");
+    android.widget.GridView grid = m.listView;
+    grid.scrollListBy(m.dp(288));
+    idle();
+    int first = grid.getFirstVisiblePosition();
+    Assert.assertTrue(first > 0);
+    int offset = grid.getChildAt(0).getTop();
+    Assert.assertTrue(offset < 0);
+    int generation = m.epoch;
+    FileCell cell = (FileCell) grid.getChildAt(1);
+    File a = cell.file;
+    Assert.assertTrue(cell.image.performClick());
+    idle();
+    Assert.assertTrue(m.selected.contains(a));
+    Assert.assertTrue(cell.isActivated());
+    Assert.assertEquals("1 selected", m.selectionCount.getText().toString());
+    FileCell next = (FileCell) grid.getChildAt(2);
+    Assert.assertTrue(next.performClick());
+    Assert.assertEquals("2 selected", m.selectionCount.getText().toString());
+    Assert.assertTrue(grid.getChildAt(4).performLongClick());
+    Assert.assertEquals(4, m.selected.size());
+    m.tools.invert();
+    Assert.assertEquals(86, m.selected.size());
+    m.selectAll();
+    Assert.assertEquals(90, m.selected.size());
+    m.back();
+    idle();
+    Assert.assertFalse(m.selecting);
+    Assert.assertSame(grid, m.listView);
+    Assert.assertEquals(generation, m.epoch);
+    Assert.assertEquals(first, grid.getFirstVisiblePosition());
+    Assert.assertEquals(offset, grid.getChildAt(0).getTop());
+    m.changeLayout();
+    snap(m, "selection_tiles");
+    Assert.assertSame(grid, m.listView);
+    FileCell tile = (FileCell) grid.getChildAt(0);
+    Assert.assertTrue(tile.tile);
+    tile.image.performClick();
+    FileCell other = (FileCell) grid.getChildAt(1);
+    other.performClick();
+    tile.performClick();
+    Assert.assertTrue(action(m.footer, "Copy").performClick());
+    Assert.assertEquals(java.util.List.of(other.file), m.clip);
+    Assert.assertTrue(m.selected.isEmpty());
+    Assert.assertEquals(generation, m.epoch);
+  }
+
+  @Test
+  public void selectionPreservesSearchAndBothPanels() throws Exception {
+    Main m = start();
+    File right = new File(m.root, "Other");
+    right.mkdirs();
+    File a = new File(m.root, "Find me.txt"), b = new File(right, "Right.txt");
+    a.createNewFile();
+    b.createNewFile();
+    m.navx.other = right;
+    m.navx.split = true;
+    m.openDir(m.root);
+    snap(m, "selection_split");
+    android.widget.GridView leftGrid = m.listView, rightGrid = m.navx.second;
+    int generation = m.epoch;
+    ((FileCell) rightGrid.getChildAt(0)).image.performClick();
+    Assert.assertTrue(m.selected.contains(b));
+    m.selectAll();
+    Assert.assertEquals(java.util.Set.of(b), m.selected);
+    m.tools.invert();
+    Assert.assertTrue(m.selected.isEmpty());
+    m.toggle(b);
+    Assert.assertEquals("Send here", m.navx.activeActions.getChildAt(0).getContentDescription());
+    m.toggle(a);
+    idle();
+    Assert.assertSame(leftGrid, m.listView);
+    Assert.assertSame(rightGrid, m.navx.second);
+    Assert.assertTrue(rightGrid.getChildAt(0).isActivated());
+    m.back();
+    Assert.assertEquals(generation, m.epoch);
+    m.search();
+    android.widget.EditText input = (android.widget.EditText) m.header.getChildAt(1);
+    input.setText("Find");
+    idle();
+    snap(m, "selection_search");
+    android.widget.GridView results = m.listView;
+    Assert.assertEquals(1, results.getCount());
+    generation = m.epoch;
+    m.toggle(a);
+    m.toggle(a);
+    idle();
+    Assert.assertSame(results, m.listView);
+    Assert.assertSame(input, m.header.getChildAt(1));
+    Assert.assertEquals("Find", input.getText().toString());
+    Assert.assertEquals(generation, m.epoch);
+  }
+
+  @Test
+  public void viewersAndZip() throws Exception {
+    Main m = start();
+    File a = new File(m.root, "Test.txt");
+    java.nio.file.Files.writeString(a.toPath(), "abc");
+    Assert.assertEquals(
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        Tools.hashes(a, true)[0]);
+    m.viewers.hex(a, 0);
+    Assert.assertTrue(m.dialog.isShowing());
+    m.close();
+    File archive = new File(m.root, "Album.zip");
+    Disk.zip(java.util.List.of(a), archive);
+    m.open(archive);
+    click(m, "Test.txt");
+    click(m, "Extract");
+    waitJob(m);
+    Assert.assertEquals(
+        "abc", java.nio.file.Files.readString(new File(m.root, "Test (1).txt").toPath()));
+    File png = new File(m.root, "Sample.png");
+    try (FileOutputStream out = new FileOutputStream(png)) {
+      Bitmap.createBitmap(70, 50, Bitmap.Config.ARGB_8888)
+          .compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+    m.open(png);
+    awaitPreview(m);
+    MediaStage stage = (MediaStage) m.dialog;
+    Assert.assertTrue(stage.details.getText().toString().contains("70 × 50"));
+    stage.photo.scale(3, 200, 300);
+    Assert.assertEquals(3f, stage.photo.zoom, .001f);
+    stage.photo.scale(.25f, 200, 300);
+    Assert.assertEquals(1f, stage.photo.zoom, .001f);
+    stage.information();
+    idle();
+    Assert.assertEquals(View.VISIBLE, stage.info.getVisibility());
+    stage.back();
+    idle();
+    Assert.assertEquals(View.GONE, stage.info.getVisibility());
+    m.close();
+    File pdf = new File(m.root, "Sample.pdf");
+    StringBuilder document = new StringBuilder("%PDF-1.4\n"),
+        xref = new StringBuilder("xref\n0 5\n0000000000 65535 f \n");
+    int n = 0;
+    for (String obj :
+        new String[] {
+          "<< /Type /Catalog /Pages 2 0 R >>",
+          "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+          "<< /Type /Page /Parent 2 0 R /Resources << >> /MediaBox [0 0 500 700] /Contents 4 0 R"
+              + " >>",
+          "<< /Length 4 >>\nstream\nq Q\nendstream"
+        }) {
+      xref.append(String.format(java.util.Locale.ROOT, "%010d 00000 n \n", document.length()));
+      document.append(++n).append(" 0 obj\n").append(obj).append("\nendobj\n");
+    }
+    int start = document.length();
+    document
+        .append(xref)
+        .append("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n")
+        .append(start)
+        .append("\n%%EOF\n");
+    java.nio.file.Files.writeString(pdf.toPath(), document.toString());
+    // Robolectric 4.18.1 lacks the Android 17 FileDescriptor bridge for PdfRenderer.
+    // Exercise the fallback to an external viewer for unavailable platform rendering.
+    m.open(pdf);
+    waitFor(m, "Open with another app");
+    m.close();
+  }
+
+  boolean hasPreview(View v) {
+    if (v instanceof PhotoSurface) return ((PhotoSurface) v).getDrawable() != null;
+    if (v instanceof Builtins.Zoom) return ((Builtins.Zoom) v).getDrawable() != null;
+    if (v instanceof ViewGroup) {
+      ViewGroup g = (ViewGroup) v;
+      for (int i = 0; i < g.getChildCount(); i++) if (hasPreview(g.getChildAt(i))) return true;
+    }
+    return false;
+  }
+
+  @Test
+  public void databases() throws Exception {
+    Main m = start();
+    File dbFile = new File(m.root, "Test.db");
+    try (android.database.sqlite.SQLiteDatabase db =
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(dbFile, null)) {
+      db.execSQL("CREATE TABLE notes(title TEXT)");
+      db.execSQL("INSERT INTO notes VALUES ('hello')");
+    }
+    m.open(dbFile);
+    click(m, "notes");
+    waitFor(m, "All tables");
+    m.close();
+  }
+
+  void awaitPreview(Main m) throws Exception {
+    for (int i = 0; i < 75; i++) {
+      idle();
+      if (hasPreview(m.dialog.getWindow().getDecorView())) return;
+      Thread.sleep(35);
+    }
+    Assert.fail("No rendered bitmap");
+  }
+
+  static void compose() throws Exception {
+    Bitmap preview = Bitmap.createBitmap(3320, 2300, Bitmap.Config.ARGB_8888);
+    Canvas c = new Canvas(preview);
+    c.drawColor(0xffdad6e6);
+    for (int i = 0; i < 3; i++) {
+      Bitmap screen = BitmapFactory.decodeFile(panels[i] + ".png");
+      c.drawBitmap(screen, 20 + i * 1100, 20, null);
+    }
+    try (OutputStream out = new FileOutputStream("Lilac-Files-Preview.png")) {
+      preview.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+  }
+}

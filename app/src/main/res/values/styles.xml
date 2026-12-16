@@ -1,0 +1,8 @@
+<resources>
+ <style name="App" parent="android:style/Theme.Material.Light.NoActionBar">
+  <item name="android:windowBackground">@android:color/system_neutral1_10</item>
+  <item name="android:windowSplashScreenBackground">@android:color/system_accent1_100</item>
+  <item name="android:colorAccent">@android:color/system_accent1_600</item>
+  <item name="android:fontFamily">sans-serif</item>
+ </style>
+</resources>

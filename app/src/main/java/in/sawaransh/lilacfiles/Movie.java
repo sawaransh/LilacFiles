@@ -1,0 +1,389 @@
+package in.sawaransh.lilacfiles;
+
+import static in.sawaransh.lilacfiles.Main.*;
+import static in.sawaransh.lilacfiles.R.drawable.*;
+
+import android.graphics.*;
+import android.media.*;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.*;
+
+final class Movie {
+  final MediaStage s;
+  final Main m;
+  final VideoView video;
+  final SeekBar timeline;
+  final TextView time, end, speed, captions;
+  final LinearLayout transport;
+  ImageView mute, repeat;
+  float lastVolume = 1;
+  final ImageView play;
+  final Runnable hide;
+  MediaPlayer player;
+  int duration, track = -1;
+  boolean scrubbing, dead;
+  float volume = 1, rate = 1;
+  final List<Integer> tracks = new ArrayList<>();
+
+  Movie(MediaStage stage) {
+    s = stage;
+    m = s.m;
+    video = new VideoView(m);
+    s.root.addView(video, 0, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
+    hide =
+        () -> {
+          if (!dead && video.isPlaying() && !scrubbing && s.visible) s.controls(false);
+        };
+    LinearLayout clock = m.add(s.bottom, m.row());
+    clock.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+    captions = chip(clock, "CC", this::captions);
+    captions.setVisibility(View.GONE);
+    repeat =
+        control(
+            clock,
+            ic_repeat,
+            "Repeat",
+            () -> {
+              if (player == null) return;
+              player.setLooping(!player.isLooping());
+              repeat.setColorFilter(player.isLooping() ? 0xffa8c7ff : 0xffdce5fa);
+              s.notifyUser(player.isLooping() ? "Repeat on" : "Repeat off");
+              scheduleHide();
+            });
+    mute =
+        control(
+            clock,
+            ic_sound,
+            "Mute",
+            () -> {
+              if (player == null) return;
+              if (volume > 0) {
+                lastVolume = volume;
+                volume = 0;
+              } else volume = lastVolume;
+              player.setVolume(volume, volume);
+              soundIcon();
+              scheduleHide();
+            });
+    speed = chip(clock, "1.0×", this::speed);
+    LinearLayout track = m.add(s.bottom, m.row());
+    m.pad(track, 3, 0);
+    time = chip(track, "00:00", () -> seek(0));
+    timeline =
+        m.put(
+            track,
+            new SeekBar(m) {
+              final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+              @Override
+              protected synchronized void onDraw(Canvas c) {
+                float left = getPaddingLeft(),
+                    right = getWidth() - getPaddingRight(),
+                    cy = getHeight() / 2f;
+                float fraction = getProgress() / (float) Math.max(1, getMax());
+                if (getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
+                  c.translate(getWidth(), 0);
+                  c.scale(-1, 1);
+                }
+                float x = left + (right - left) * fraction, r = m.dp(8), gap = m.dp(5);
+                paint.setColor(0xff3d475c);
+                if (right > x + gap) c.drawRoundRect(x + gap, cy - r, right, cy + r, r, r, paint);
+                paint.setColor(0xffabc7ff);
+                if (x > left + gap) c.drawRoundRect(left, cy - r, x - gap, cy + r, r, r, paint);
+                c.drawRoundRect(
+                    x - m.dp(2.5f), cy - r - 3, x + m.dp(2.5f), cy + r + 3, 6, 6, paint);
+                if (fraction < .91f) c.drawCircle(right - r, cy, m.dp(1.6f), paint);
+              }
+            },
+            0,
+            42,
+            1);
+    end = chip(track, "00:00", () -> s.controls(false));
+    time.setContentDescription("Restart");
+    end.setContentDescription("Immersive playback");
+    timeline.setContentDescription("Seek");
+    timeline.setThumb(null);
+    timeline.setBackground(null);
+    m.pad(timeline, 7, 0);
+    timeline.setOnSeekBarChangeListener(
+        new SeekBar.OnSeekBarChangeListener() {
+          public void onStartTrackingTouch(SeekBar b) {
+            scrubbing = true;
+            s.root.removeCallbacks(hide);
+          }
+
+          public void onProgressChanged(SeekBar b, int value, boolean user) {
+            if (user) clock(value);
+          }
+
+          public void onStopTrackingTouch(SeekBar b) {
+            scrubbing = false;
+            seek(b.getProgress());
+            scheduleHide();
+          }
+        });
+    s.actions();
+    transport = m.row();
+    transport.setGravity(Gravity.CENTER);
+    s.root.addView(transport, 1, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
+    control(transport, ic_fast, "Back 10 seconds", () -> jump(-10000)).setRotation(180);
+    m.gap(transport, 42);
+    play = control(transport, ic_play_arrow, "Play", this::toggle);
+    m.gap(transport, 42);
+    control(transport, ic_fast, "Forward 10 seconds", () -> jump(10000));
+    gestures();
+    gestures();
+    video.setOnErrorListener(
+        (p, a, b) -> {
+          if (!dead) s.failed(s.file);
+          return true;
+        });
+    video.setOnCompletionListener(
+        p -> {
+          if (s.info.getVisibility() != View.VISIBLE) s.controls(true);
+          sync();
+        });
+    video.setOnPreparedListener(
+        p -> {
+          if (dead) return;
+          player = p;
+          duration = video.getDuration();
+          timeline.setMax(Math.max(1, duration));
+          String dims = p.getVideoWidth() + " × " + p.getVideoHeight();
+          s.update(
+              s.file,
+              dims + "   ·   " + m.size(s.file.length()),
+              Disk.ext(s.file).toUpperCase(Locale.ROOT)
+                  + "  ·  "
+                  + dims
+                  + "  ·  "
+                  + stamp(duration));
+          MediaPlayer.TrackInfo[] info = p.getTrackInfo();
+          for (int i = 0; i < info.length; i++)
+            if (info[i].getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE
+                || info[i].getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT)
+              tracks.add(i);
+          if (!tracks.isEmpty()) captions.setVisibility(View.VISIBLE);
+          if (m.resumeAt > 0 || !m.autoplay) seek(Math.max(1, m.resumeAt));
+          m.resumeAt = 0;
+          if (m.autoplay && s.isShowing() && !m.paused) video.start();
+          m.autoplay = true;
+          scheduleHide();
+          tick.run();
+        });
+    video.setVideoPath(s.file.getPath());
+    video.setOnInfoListener(
+        (mp, what, extra) -> {
+          if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) s.notifyUser("Buffering…");
+          return false;
+        });
+  }
+
+  void soundIcon() {
+    mute.setImageResource(volume > 0 ? ic_sound : ic_silent);
+    mute.setContentDescription(volume > 0 ? "Mute" : "Unmute");
+    mute.setTooltipText(mute.getContentDescription());
+  }
+
+  void rotate() {
+    m.setRequestedOrientation(
+        m.getResources().getConfiguration().orientation == 2
+            ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+  }
+
+  ImageView control(LinearLayout row, int id, String label, Runnable run) {
+    ImageView v = s.icon(row, id, label, run);
+    v.setColorFilter(0xffdce5fa);
+    v.setBackground(m.shape(0xff3d475c, 26));
+    if (row != transport) {
+      v.getLayoutParams().width = m.dp(36);
+      v.getLayoutParams().height = m.dp(36);
+      m.pad(v, 7, 7);
+      m.gap(row, 7);
+    }
+    return v;
+  }
+
+  TextView chip(LinearLayout parent, String label, Runnable r) {
+    TextView v = m.put(parent, m.one(label, 12, 0xffe1e7f6, true), 54, 35, 0);
+    v.setGravity(Gravity.CENTER);
+    m.touch(v, 0xff3d475c, 20, r);
+    m.gap(parent, 6);
+    return v;
+  }
+
+  void gestures() {
+    GestureDetector g =
+        new GestureDetector(
+            m,
+            new GestureDetector.SimpleOnGestureListener() {
+              int axis, position;
+              float start;
+
+              public boolean onDown(MotionEvent e) {
+                axis = 0;
+                position = video.getCurrentPosition();
+                return true;
+              }
+
+              public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (!dead) s.toggle();
+                return true;
+              }
+
+              public boolean onDoubleTap(MotionEvent e) {
+                jump(e.getX() < s.root.getWidth() / 2 ? -10000 : 10000);
+                return true;
+              }
+
+              public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
+                if (a == null || player == null) return false;
+                float tx = b.getX() - a.getX(), ty = a.getY() - b.getY();
+                WindowManager.LayoutParams lp = s.getWindow().getAttributes();
+                if (axis == 0) {
+                  axis = Math.abs(tx) > Math.abs(ty) ? 1 : a.getX() < s.root.getWidth() / 2 ? 2 : 3;
+                  start =
+                      axis == 2 ? (lp.screenBrightness < 0 ? .5f : lp.screenBrightness) : volume;
+                }
+                float level = Math.max(0, Math.min(1, start + ty * 1.45f / s.root.getHeight()));
+                if (axis == 1) {
+                  scrubbing = true;
+                  timeline.setProgress(
+                      position + (int) (tx / s.root.getWidth() * Math.min(120000, duration)));
+                  s.notifyUser(stamp(timeline.getProgress()));
+                } else {
+                  if (axis == 2) {
+                    lp.screenBrightness = Math.max(.02f, level);
+                    s.getWindow().setAttributes(lp);
+                  } else {
+                    volume = level;
+                    player.setVolume(level, level);
+                    soundIcon();
+                  }
+                  s.notifyUser(
+                      (axis == 2 ? "Brightness  " : "Volume  ") + Math.round(level * 100) + "%");
+                }
+                return true;
+              }
+            });
+    View touch = new View(m);
+    s.root.addView(touch, 1, new FrameLayout.LayoutParams(MATCH, MATCH));
+    touch.setOnTouchListener(
+        (v, e) -> {
+          if (s.info.getVisibility() == View.VISIBLE) {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) s.back();
+            return true;
+          }
+          g.onTouchEvent(e);
+          if (e.getActionMasked() == MotionEvent.ACTION_UP
+              || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            if (scrubbing && e.getActionMasked() == MotionEvent.ACTION_UP)
+              seek(timeline.getProgress());
+            scrubbing = false;
+            scheduleHide();
+          }
+          return true;
+        });
+  }
+
+  void captions() {
+    if (player == null) return;
+    try {
+      if (track >= 0) player.deselectTrack(tracks.get(track));
+      track = track + 1 == tracks.size() ? -1 : track + 1;
+      if (track >= 0) player.selectTrack(tracks.get(track));
+      captions.setText(track < 0 ? "CC" : "CC " + (track + 1));
+      s.notifyUser(
+          track < 0 ? "Captions off" : player.getTrackInfo()[tracks.get(track)].getLanguage());
+    } catch (RuntimeException e) {
+      track = -1;
+      s.notifyUser("Captions unavailable");
+    }
+  }
+
+  void speed() {
+    if (player == null) return;
+    float next = rate == 2 ? .5f : rate + .25f;
+    try {
+      boolean playing = video.isPlaying();
+      player.setPlaybackParams(player.getPlaybackParams().setSpeed(next));
+      if (!playing) player.pause();
+      rate = next;
+      speed.setText((rate == 1 ? "1" : rate == 2 ? "2" : Float.toString(rate)) + "×");
+      scheduleHide();
+    } catch (RuntimeException e) {
+      s.notifyUser("Speed unavailable");
+    }
+  }
+
+  void toggle() {
+    if (player == null) return;
+    if (video.isPlaying()) video.pause();
+    else video.start();
+    sync();
+    scheduleHide();
+  }
+
+  void jump(int by) {
+    if (player == null) return;
+    seek(video.getCurrentPosition() + by);
+    s.notifyUser(by > 0 ? "+10 s" : "−10 s");
+    scheduleHide();
+  }
+
+  void seek(int ms) {
+    if (player != null)
+      player.seekTo(Math.max(0, Math.min(duration, ms)), MediaPlayer.SEEK_CLOSEST);
+  }
+
+  String stamp(int ms) {
+    return android.text.format.DateUtils.formatElapsedTime(Math.max(0, ms) / 1000);
+  }
+
+  void clock(int t) {
+    time.setText(stamp(t));
+    end.setText(stamp(duration));
+  }
+
+  void sync() {
+    boolean running = video.isPlaying();
+    if (play.isActivated() != running) {
+      play.setActivated(running);
+      play.setImageResource(running ? ic_pause : ic_play_arrow);
+      play.setContentDescription(running ? "Pause" : "Play");
+      play.setTooltipText(play.getContentDescription());
+    }
+    if (!scrubbing) {
+      int t = video.getCurrentPosition();
+      timeline.setProgress(t);
+      clock(t);
+    }
+  }
+
+  final Runnable tick =
+      new Runnable() {
+        public void run() {
+          if (dead) return;
+          if (s.visible) sync();
+          s.root.postDelayed(this, s.visible ? 100 : 500);
+        }
+      };
+
+  void scheduleHide() {
+    s.root.removeCallbacks(hide);
+    if (s.visible) s.root.postDelayed(hide, 3500);
+  }
+
+  void release() {
+    dead = true;
+    s.root.removeCallbacks(tick);
+    s.root.removeCallbacks(hide);
+    video.stopPlayback();
+    player = null;
+    if (!m.isChangingConfigurations() && !m.isFinishing())
+      m.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+  }
+}

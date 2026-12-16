@@ -1,0 +1,63 @@
+<div align="center">
+  <img src="docs/icon.svg" width="90" alt="">
+  <h1>Lilac Files</h1>
+  <p>A native Android file manager with folder tabs, split view and built-in media playback.</p>
+  <p><strong>Android 12+</strong> · Works offline · No internet permission</p>
+  <p>
+    <a href="https://github.com/sawaransh/LilacFiles/releases/latest"><strong>Download the latest APK</strong></a>
+    &nbsp; · &nbsp; <a href="docs/guide.md">User guide</a>
+    &nbsp; · &nbsp; <a href="CHANGELOG.md">Release notes</a>
+  </p>
+</div>
+
+| Home | Browse | Split view |
+| :---: | :---: | :---: |
+| ![Home with storage, file categories and recent documents](docs/screenshots/home.png) | ![Workspace in dark mode with the five Browse actions](docs/screenshots/browse.png) | ![Documents and Download open in separate panels](docs/screenshots/split.png) |
+
+## Try it in a minute
+
+1. Install the APK from [Releases](https://github.com/sawaransh/LilacFiles/releases/latest). Open **Workspace** and tap **Import** to try it with copies of a few files.
+2. Open **Browse** and tap **+** beside the folder tab. Swipe across the file list to switch tabs, or tap the split icon to see two folders at once.
+3. Hold a file icon and drag it to the other panel’s header. Choose **Copy here** or **Move here**. Open **Tasks** to review the operation or undo the last move.
+
+## Everyday shortcuts
+
+| To do this | Try this |
+| --- | --- |
+| Select a range | Hold the first row, then hold the last. Use **Select all** in the bottom bar for the whole folder. |
+| Organize a batch | Select several files and open **More** to rename them in sequence or create a ZIP. |
+| Review photos | Swipe between images, pinch to zoom or swipe up at normal zoom for details. |
+| Skim a video | Drag horizontally to scrub. Swipe vertically on the left for brightness or on the right for volume. |
+| Make the controls yours | Open **Settings → Navigation bars** to reorder sections, assign Browse tools and change labels or gestures. |
+
+<details>
+<summary><strong>More screenshots</strong> · Grid, dark mode and settings</summary>
+
+| Folder tabs | Dark mode | Settings |
+| :---: | :---: | :---: |
+| ![Workspace in grid view with two tabs](docs/screenshots/lightgrid.png) | ![Home with the dark lavender palette](docs/screenshots/night.png) | ![Settings with navigation and appearance options](docs/screenshots/settings.png) |
+
+</details>
+
+## Where your files live
+
+**Workspace** is private to the app. For direct access to shared folders, choose **Connect phone storage**. Android’s broad *All files access* permission is optional.
+
+**Secure** saves a separate copy behind the device credential. The original stays in place. Secure locks when the app pauses.
+
+> [!IMPORTANT]
+> Before uninstalling or clearing app data, copy anything you need out of Secure, export your Workspace files and restore any Bin items you want to keep. Clearing data removes private copies and the Bin’s record of original paths.
+
+## Build and test
+
+Use Android Studio or a JDK with Android SDK 37 and Build Tools 37.0.0. The project includes the Gradle wrapper.
+
+```sh
+./gradlew :app:assembleDebug :app:testDebugUnitTest
+```
+
+The debug APK is in `app/build/outputs/apk/debug/`. The [build guide](docs/guide.md#building-and-testing) covers the standalone signed build, filesystem tests and signing keys. Both build paths read [version.properties](version.properties).
+
+## Credits
+
+[Material Symbols Rounded](https://fonts.google.com/icons) vectors are distributed under the [Apache 2.0 license](Material-Symbols-LICENSE.txt). The Gradle wrapper is distributed under [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0).
