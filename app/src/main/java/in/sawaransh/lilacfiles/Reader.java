@@ -11,7 +11,10 @@ import java.util.*;
 
 // Opaque, short-lived, read-only capabilities. No user-supplied filesystem paths.
 public final class Reader extends ContentProvider {
+  static final String APK_MIME = "application/vnd.android.package-archive";
+
   static String mime(File f) {
+    if (Disk.ext(f).equals("apk")) return APK_MIME;
     String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(Disk.ext(f));
     return type == null ? "application/octet-stream" : type;
   }

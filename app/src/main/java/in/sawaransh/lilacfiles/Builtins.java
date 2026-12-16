@@ -40,7 +40,7 @@ final class Builtins {
             f.getName() + " will be expanded next to the original file.",
             "Decompress",
             () -> gzip(f, true));
-      else if (x.equals("apk")) apk(f);
+      else if (x.equals("apk")) m.installApk(f);
       else if (Disk.kind(f) == 0 || Disk.kind(f) == 1) new MediaStage(m, f, source).launch();
       else if (Disk.kind(f) == 2) media(f);
       else return false;
@@ -92,6 +92,7 @@ final class Builtins {
   void apk(File f) {
     LinearLayout box = m.sheet(f.getName());
     Dialog owner = m.dialog;
+    m.option(box, ic_android, "Install app", () -> m.installApk(f));
     external(box, f);
     m.option(box, ic_folder_zip, "Browse package contents", () -> archive(f, ""));
     m.option(box, ic_fingerprint, "Checksums", () -> m.tools.hash(f));
@@ -184,8 +185,10 @@ final class Builtins {
           "Parent folder",
           () -> archive(f, prefix.substring(0, prefix.lastIndexOf('/', prefix.length() - 2) + 1)));
     else {
-      external(b, f);
       m.option(b, ic_unarchive, "Extract all", () -> m.extract(f));
+      if (!f.getParentFile().equals(m.vault))
+        m.option(b, ic_folder_open, "Extract to Workspace", () -> m.extractTo(f, m.vault));
+      external(b, f);
     }
     TextView status = m.add(b, m.label("Reading archive…", 14, m.sub, false));
     m.pad(status, 10, 10);
@@ -222,48 +225,88 @@ final class Builtins {
                     }
                     if (name.endsWith("/"))
                       m.option(b, ic_folder_fill, name, () -> archive(f, prefix + name));
-                    else
+                    else {
+                      long bytes = names.get(name);
+                      boolean pdf = name.toLowerCase(Locale.ROOT).endsWith(".pdf");
                       m.option(
                           b,
-                          ic_description_fill,
+                          pdf ? ic_picture_as_pdf_fill : ic_description_fill,
                           name,
-                          () ->
-                              m.confirm(
-                                  "Extract file?",
-                                  name
-                                      + "\n"
-                                      + m.size(names.get(name))
-                                      + "  ·  To "
-                                      + m.title(f.getParentFile()),
-                                  "Extract",
-                                  () ->
-                                      m.job(
-                                          () -> {
-                                            try (ZipFile zip = new ZipFile(f)) {
-                                              ZipEntry entry = zip.getEntry(prefix + name);
-                                              Disk.check(entry != null, "Entry is unavailable");
-                                              File out = Disk.unique(f.getParentFile(), name);
-                                              try (CheckedInputStream in =
-                                                  new CheckedInputStream(
-                                                      zip.getInputStream(entry), new CRC32())) {
-                                                Disk.write(in, out, 2147483648L);
-                                                if (out.length() != entry.getSize()
-                                                    || in.getChecksum().getValue()
-                                                        != entry.getCrc()) {
-                                                  out.delete();
-                                                  throw new IOException("Corrupt ZIP entry");
-                                                }
-                                              }
-                                              return "Extracted " + out.getName();
-                                            }
-                                          },
-                                          () -> m.openDir(f.getParentFile()))));
+                          () -> entry(f, prefix, name, bytes, pdf));
+                    }
                   }
                 });
           } catch (Exception e) {
             error(owner, b, e);
           }
         });
+  }
+
+  void entry(File archive, String prefix, String name, long bytes, boolean pdf) {
+    LinearLayout b = m.sheet(name);
+    m.hint(b, m.size(bytes) + "  ·  " + archive.getName());
+    if (pdf)
+      m.option(
+          b,
+          ic_picture_as_pdf_fill,
+          "Read PDF",
+          () -> {
+            LinearLayout opening = m.sheet("Opening PDF…");
+            Dialog owner = m.dialog;
+            m.images.submit(
+                () -> {
+                  File temp = null;
+                  try {
+                    temp =
+                        java.nio.file.Files.createTempDirectory(m.getCacheDir().toPath(), "reader-")
+                            .toFile()
+                            .getCanonicalFile();
+                    File file = Disk.extractEntry(archive, prefix, name, temp, 268435456L);
+                    File directory = temp;
+                    Runnable clean =
+                        () -> {
+                          file.delete();
+                          directory.delete();
+                        };
+                    m.ui.post(
+                        () -> {
+                          if (m.dialog != owner || m.isDestroyed()) {
+                            clean.run();
+                            return;
+                          }
+                          new Book(file, 0, clean);
+                        });
+                  } catch (Exception error) {
+                    if (temp != null) temp.delete();
+                    error(owner, opening, error);
+                  }
+                });
+          });
+    m.option(
+        b,
+        ic_unarchive,
+        "Extract",
+        () ->
+            m.job(
+                () ->
+                    "Extracted "
+                        + Disk.extractEntry(
+                                archive, prefix, name, archive.getParentFile(), 2147483648L)
+                            .getName(),
+                () -> m.openDir(archive.getParentFile())));
+    if (!archive.getParentFile().equals(m.vault))
+      m.option(
+          b,
+          ic_folder_open,
+          "Extract to Workspace",
+          () ->
+              m.job(
+                  () ->
+                      "Extracted "
+                          + Disk.extractEntry(archive, prefix, name, m.vault, 2147483648L)
+                              .getName(),
+                  () -> m.reveal(m.vault)));
+    m.option(b, ic_arrow_back, "Back to archive", () -> archive(archive, prefix));
   }
 
   LinearLayout fullscreen(File f) {
@@ -394,102 +437,198 @@ final class Builtins {
     player.setVideoURI(uri);
   }
 
-  void preview(File f, int page) {
-    LinearLayout box = fullscreen(f);
-    Dialog owner = m.dialog;
-    Zoom canvas = m.put(box, new Zoom(), MATCH, 0, 1);
-    canvas.setBackgroundColor(m.navx.pref("wideMedia", true) ? Color.BLACK : m.bg);
-    LinearLayout bar = m.add(box, m.row());
-    bar.setGravity(Gravity.CENTER);
-    bar.setMinimumHeight(m.dp(52));
-    m.pad(bar, 8, 0);
-    TextView status = m.put(bar, m.one("Loading…", 14, m.sub, false), 0, WRAP, 1);
-    status.setGravity(Gravity.CENTER);
-    owner.setOnDismissListener(
-        d -> {
-          if (canvas.task != null) canvas.task.cancel(true);
-          if (m.dialog == owner) m.dialog = null;
-        });
-    showPage(f, page, owner, canvas, bar, status, 0);
+  void preview(File file, int initial) {
+    new Book(file, initial, null);
   }
 
-  void showPage(
-      File f,
-      int page,
-      Dialog owner,
-      Zoom canvas,
-      LinearLayout bar,
-      TextView status,
-      int direction) {
-    if (canvas.task != null) canvas.task.cancel(true);
-    int ticket = ++canvas.request;
-    status.setText("Loading…");
-    canvas.task =
-        m.images.submit(
-            () -> {
-              try {
-                Bitmap image;
+  final class Book {
+    final File file;
+    final Dialog owner;
+    final Zoom canvas;
+    final SeekBar seek;
+    final TextView counter;
+    final ImageView previous, next;
+    final String key;
+    final java.util.concurrent.ExecutorService worker =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
+    final android.util.LruCache<Integer, Bitmap> cache =
+        new android.util.LruCache<Integer, Bitmap>(32 * 1024 * 1024) {
+          protected int sizeOf(Integer page, Bitmap image) {
+            return image.getAllocationByteCount();
+          }
+        };
+    PdfRenderer renderer;
+    int index = -1, count;
+    boolean closed;
 
-                int index, count;
-                {
-                  try (ParcelFileDescriptor fd =
-                          ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
-                      PdfRenderer renderer = new PdfRenderer(fd);
-                      PdfRenderer.Page p = renderer.openPage(page)) {
-                    index = page;
-                    count = renderer.getPageCount();
-                    float scale = 2500f / Math.max(p.getWidth(), p.getHeight());
-                    image =
-                        Bitmap.createBitmap(
-                            Math.max(1, Math.round(p.getWidth() * scale)),
-                            Math.max(1, Math.round(p.getHeight() * scale)),
-                            Bitmap.Config.ARGB_8888);
-                    image.eraseColor(Color.WHITE);
-                    p.render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                  }
-                }
-                m.ui.post(
-                    () -> {
-                      if (m.dialog != owner || ticket != canvas.request) return;
-                      LinearLayout box = (LinearLayout) canvas.getParent();
-                      previewHeader((LinearLayout) box.getChildAt(0), f);
-                      bar.removeViews(1, bar.getChildCount() - 1);
-                      canvas.reset();
-                      canvas.setImageBitmap(image);
-                      Motion.enter(canvas, m.dp(28 * direction), 0);
-                      status.setText((index + 1) + " / " + count + "   ");
-                      canvas.prev =
-                          () -> {
-                            if (index > 0) showPage(f, index - 1, owner, canvas, bar, status, -1);
-                          };
-                      canvas.next =
-                          () -> {
-                            if (index + 1 < count)
-                              showPage(f, index + 1, owner, canvas, bar, status, +1);
-                          };
-                      pageButton(bar, ic_chevron_left, "Previous", canvas.prev, index > 0);
-                      m.button(bar, ic_zoom_out, "Zoom out", () -> canvas.smoothZoom(.66f));
-                      m.button(bar, ic_zoom_in, "Zoom in", () -> canvas.smoothZoom(1.5f));
-                      m.button(bar, ic_rotate_right, "Rotate", canvas::rotate);
-                      pageButton(bar, ic_chevron_right, "Next", canvas.next, index + 1 < count);
-                    });
-              } catch (Exception | LinkageError | OutOfMemoryError e) {
-                m.ui.post(
-                    () -> {
-                      if (owner == m.dialog && ticket == canvas.request) {
-                        LinearLayout b = m.sheet("Preview unavailable");
-                        m.hint(b, "Try opening this file with another app.");
-                        external(b, f);
-                      }
-                    });
+    Book(File f, int initial, Runnable cleanup) {
+      file = f;
+      key =
+          "pdf."
+              + UUID.nameUUIDFromBytes(
+                  (f.getPath() + ":" + f.lastModified() + ":" + f.length())
+                      .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      LinearLayout box = fullscreen(f);
+      owner = m.dialog;
+      canvas = m.put(box, new Zoom(), MATCH, 0, 1);
+      canvas.setBackgroundColor(m.dark ? m.bg : m.raised);
+      LinearLayout controls = m.add(box, m.col());
+      m.pad(controls, 12, 6);
+      LinearLayout track = m.add(controls, m.row());
+      counter = m.put(track, m.one("Opening…", 13, m.onChip, true), 96, 42, 0);
+      counter.setGravity(Gravity.CENTER);
+      m.touch(counter, m.chip, 22, this::jump);
+      counter.setContentDescription("Go to page");
+      seek = m.put(track, new SeekBar(m), 0, 48, 1);
+      seek.setContentDescription("Page");
+      seek.setEnabled(false);
+      seek.setProgressTintList(android.content.res.ColorStateList.valueOf(m.accent));
+      seek.setThumbTintList(android.content.res.ColorStateList.valueOf(m.accent));
+      seek.setOnSeekBarChangeListener(
+          new SeekBar.OnSeekBarChangeListener() {
+            boolean dragging;
+
+            public void onStartTrackingTouch(SeekBar v) {
+              dragging = true;
+            }
+
+            public void onProgressChanged(SeekBar v, int page, boolean user) {
+              if (user) {
+                if (dragging) counter.setText((page + 1) + " / " + count);
+                else show(page);
               }
-            });
-  }
+            }
 
-  void pageButton(LinearLayout bar, int icon, String label, Runnable run, boolean enabled) {
-    ImageView button = m.button(bar, icon, label, run);
-    button.setEnabled(enabled);
-    button.setAlpha(enabled ? 1f : .32f);
+            public void onStopTrackingTouch(SeekBar v) {
+              dragging = false;
+              show(v.getProgress());
+            }
+          });
+      LinearLayout bar = m.put(controls, m.row(), MATCH, 52, 0);
+      bar.setGravity(Gravity.CENTER);
+      bar.setBackground(m.shape(m.raised, 28));
+      canvas.prev = () -> show(index - 1);
+      canvas.next = () -> show(index + 1);
+      previous = m.button(bar, ic_chevron_left, "Previous", canvas.prev);
+      m.button(bar, ic_zoom_out, "Zoom out", () -> canvas.smoothZoom(.67f));
+      m.button(bar, ic_zoom_in, "Zoom in", () -> canvas.smoothZoom(1.5f));
+      m.button(bar, ic_rotate_right, "Rotate", canvas::rotate);
+      next = m.button(bar, ic_chevron_right, "Next", canvas.next);
+      owner.setOnDismissListener(
+          dialog -> {
+            closed = true;
+            if (canvas.task != null) canvas.task.cancel(false);
+            worker.execute(
+                () -> {
+                  cache.evictAll();
+                  if (renderer != null) renderer.close();
+                  if (cleanup != null) cleanup.run();
+                });
+            worker.shutdown();
+            if (m.dialog == owner) m.dialog = null;
+          });
+      show(cleanup == null ? m.prefs.getInt(key, initial) : initial);
+    }
+
+    void jump() {
+      if (count < 2) return;
+      EditText input = new EditText(m);
+      input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+      input.setText(Integer.toString(index + 1));
+      input.selectAll();
+      android.app.AlertDialog popup =
+          new android.app.AlertDialog.Builder(m)
+              .setTitle("Page 1 – " + count)
+              .setView(input)
+              .setNegativeButton("Cancel", null)
+              .setPositiveButton("Go", null)
+              .show();
+      popup
+          .getButton(-1)
+          .setOnClickListener(
+              v -> {
+                int page = 0;
+                try {
+                  page = Integer.parseInt(input.getText().toString());
+                } catch (NumberFormatException ignored) {
+                }
+                if (page < 1 || page > count) {
+                  input.setError("Choose a page from 1 to " + count);
+                  return;
+                }
+                popup.dismiss();
+                show(page - 1);
+              });
+    }
+
+    void show(int requested) {
+      if (closed || requested < 0 || (count > 0 && requested >= count)) return;
+      if (canvas.task != null) canvas.task.cancel(false);
+      int ticket = ++canvas.request;
+      canvas.task =
+          worker.submit(
+              () -> {
+                try {
+                  if (renderer == null) {
+                    ParcelFileDescriptor fd =
+                        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                    try {
+                      renderer = new PdfRenderer(fd);
+                    } catch (Throwable failure) {
+                      fd.close();
+                      throw failure;
+                    }
+                  }
+                  int pages = renderer.getPageCount();
+                  Disk.check(pages > 0, "Empty PDF");
+                  int page = Math.min(requested, pages - 1);
+                  Bitmap found = cache.get(page);
+                  if (found == null) {
+                    try (PdfRenderer.Page p = renderer.openPage(page)) {
+                      float scale = 2400f / Math.max(p.getWidth(), p.getHeight());
+                      found =
+                          Bitmap.createBitmap(
+                              Math.max(1, Math.round(p.getWidth() * scale)),
+                              Math.max(1, Math.round(p.getHeight() * scale)),
+                              Bitmap.Config.ARGB_8888);
+                      found.eraseColor(Color.WHITE);
+                      p.render(found, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                      cache.put(page, found);
+                    }
+                  }
+                  Bitmap image = found;
+                  m.ui.post(
+                      () -> {
+                        if (closed || owner != m.dialog || ticket != canvas.request) return;
+                        int direction = index < 0 ? 0 : Integer.compare(page, index);
+                        index = page;
+                        count = pages;
+                        seek.setMax(count - 1);
+                        seek.setEnabled(count > 1);
+                        seek.setProgress(index);
+                        counter.setText((index + 1) + " / " + count);
+                        previous.setEnabled(index > 0);
+                        previous.setAlpha(index > 0 ? 1f : .35f);
+                        next.setEnabled(index + 1 < count);
+                        next.setAlpha(index + 1 < count ? 1f : .35f);
+                        canvas.reset();
+                        canvas.setImageBitmap(image);
+                        canvas.setContentDescription("Page " + (index + 1) + " of " + count);
+                        if (direction != 0) Motion.enter(canvas, m.dp(24 * direction), 0);
+                        if (!file.toPath().startsWith(m.getCacheDir().toPath()))
+                          m.prefs.edit().putInt(key, index).apply();
+                      });
+                } catch (Exception | LinkageError | OutOfMemoryError error) {
+                  m.ui.post(
+                      () -> {
+                        if (closed || owner != m.dialog || ticket != canvas.request) return;
+                        LinearLayout b = m.sheet("Preview unavailable");
+                        m.hint(b, "Check that the PDF is readable and not password protected.");
+                        if (m.valid(file)) external(b, file);
+                      });
+                }
+              });
+    }
   }
 
   final class Zoom extends ImageView {

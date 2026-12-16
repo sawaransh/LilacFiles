@@ -54,7 +54,6 @@ public class Main extends Activity {
   int[] pastels, tints;
   LinearLayout frame, body, header, selectionBar, footer, sortRow, rangeRow;
   TextView selectionCount;
-  View moreSelection;
   ImageView layoutToggle;
   boolean selecting;
   int slideDirection;
@@ -68,12 +67,15 @@ public class Main extends Activity {
   final Secure secure = new Secure(this);
   final Preferences settingsUi = new Preferences(this);
   float sectionX, sectionY;
-  boolean sectionSwipe;
+  boolean sectionSwipe, sectionDragging;
   Dock dock;
+  LinearLayout browseExtras;
   final Undo undo = new Undo(this);
   final Navigator navx = new Navigator(this);
   final Builtins viewers = new Builtins(this);
   final Tools tools = new Tools(this);
+  final DriveBackup drive = new DriveBackup(this);
+  final Updates updates = new Updates(this);
   final Providers providers = new Providers(this);
   static final String[] SORT = {
     "Name A–Z",
@@ -99,45 +101,50 @@ public class Main extends Activity {
   }
 
   boolean sectionGesture(MotionEvent e) {
-    if (page == 1
-        || page == 5
-        || page == 4
-        || selecting
-        || dialog != null
-        || footer == null
-        || !navx.pref("dockSwipe", true)) return false;
-    int a = e.getActionMasked();
-    if (a == MotionEvent.ACTION_DOWN) {
-      sectionSwipe = e.getY() < footer.getTop();
+    int action = e.getActionMasked();
+    if (action == MotionEvent.ACTION_DOWN) {
+      sectionDragging = false;
+      sectionSwipe =
+          page != 5
+              && !selecting
+              && dialog == null
+              && dock != null
+              && e.getY() < footer.getTop()
+              && navx.pref("dockSwipe", true);
       sectionX = e.getX();
       sectionY = e.getY();
       return false;
     }
     if (!sectionSwipe) return false;
     float dx = e.getX() - sectionX, dy = e.getY() - sectionY;
-    if (a == 3 || e.getPointerCount() > 1 || Math.abs(dy) > Math.max(dp(14), Math.abs(dx) * .7f)) {
+    if (action == MotionEvent.ACTION_CANCEL
+        || e.getPointerCount() > 1
+        || selecting
+        || dialog != null
+        || (!sectionDragging && Math.abs(dy) > Math.max(dp(12), Math.abs(dx) * .7f))) {
       sectionSwipe = false;
-      if (dock != null) dock.settle();
+      if (dock != null && sectionDragging) dock.settle();
       return false;
     }
-    if (a == MotionEvent.ACTION_MOVE && dock != null && Math.abs(dx) > dp(8)) {
-      dock.preview(
-          dx / dp(128) * (frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1));
+    if (!sectionDragging && Math.abs(dx) > dp(14) && Math.abs(dx) > Math.abs(dy) * 1.55f) {
+      sectionDragging = true;
+      if (navx.tracking) navx.releaseGesture();
     }
-    if (a == MotionEvent.ACTION_UP) {
+    float distance = dx * (frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1);
+    boolean drawer = page == 0 && distance < 0 && Dock.position(this) == 0;
+    if (action == MotionEvent.ACTION_MOVE && sectionDragging && dock != null)
+      dock.preview(drawer ? 0 : distance / dp(128));
+    if (action == MotionEvent.ACTION_UP) {
       sectionSwipe = false;
-      if (Math.abs(dx) > dp(64)) {
-        int target =
-            Dock.position(this)
-                + (dx < 0 ? 1 : -1)
-                    * (frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1);
-        if (target >= 0 && target < 5) frame.post(() -> Dock.navigate(this, target));
+      if (sectionDragging && Math.abs(distance) > dp(60)) {
+        int target = Dock.position(this) + (distance > 0 ? 1 : -1);
+        if (drawer) frame.post(navx::drawer);
+        else if (target >= 0 && target < dock.destinations.length)
+          frame.post(() -> Dock.navigate(this, target));
         else if (dock != null) dock.settle();
-        return true;
-      }
-      if (dock != null) dock.settle();
+      } else if (dock != null && sectionDragging) dock.settle();
     }
-    return false;
+    return sectionDragging;
   }
 
   @Override
@@ -301,7 +308,12 @@ public class Main extends Activity {
     if (access != all) {
       all = access;
       switchRoot(access ? phone : vault);
-    } else if (!first && !busy && dialog == null && page != 5) refresh();
+    } else if (!first && !busy && dialog == null && page != 5) {
+      homeIndex.invalidate();
+      if (page == 0 && hidden == homeIndex.hidden) homeIndex.request(this);
+      else refresh();
+    }
+    if (first) updates.check(false);
     first = false;
   }
 
@@ -309,6 +321,8 @@ public class Main extends Activity {
   public void onDestroy() {
     close();
     viewers.stop();
+    homeIndex.invalidate();
+    homeIndex.worker.shutdownNow();
     scan.shutdownNow();
     images.shutdownNow();
     ui.removeCallbacksAndMessages(null);
@@ -316,6 +330,10 @@ public class Main extends Activity {
   }
 
   void switchRoot(File r) {
+    homeIndex.invalidate();
+    homeScroll = null;
+    homeIndex.result = displayedHome = null;
+    homeRecent = null;
     navx.reset();
     undo.last = null;
     prefs.edit().putBoolean("phone", r.equals(phone)).apply();
@@ -583,20 +601,32 @@ public class Main extends Activity {
     if (page == 6) secure.show();
     else if (page == 0) home();
     else explorer();
+    browseExtras = null;
     footer = add(frame, col());
     updateFooter(false);
   }
 
   void updateFooter(boolean animate) {
-    footer.removeAllViews();
+    if (animate && footer.isLaidOut() && Motion.enabled()) {
+      android.transition.Fade fade = new android.transition.Fade();
+      fade.setDuration(165);
+      fade.setInterpolator(Motion.EASE);
+      android.transition.TransitionManager.beginDelayedTransition(footer, fade);
+    }
+    // Keep the pill mounted while the clipboard or transfer indicator changes above it.
+    boolean reuse = page == 1 && animate && browseExtras != null && dock != null;
+    if (!reuse) {
+      footer.removeAllViews();
+      browseExtras = page == 1 ? add(footer, col()) : null;
+    } else browseExtras.removeAllViews();
+    LinearLayout extras = page == 1 ? browseExtras : footer;
     if (busy) {
       ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
       bar.setIndeterminate(true);
-      put(footer, bar, MATCH, 6, 0);
+      put(extras, bar, MATCH, 6, 0);
     }
-    if (selecting) actions();
-    else if (!clip.isEmpty()) {
-      LinearLayout tray = add(footer, row());
+    if (!clip.isEmpty()) {
+      LinearLayout tray = add(extras, row());
       pad(tray, 12, 11);
       tray.setBackgroundColor(raised);
       button(
@@ -623,14 +653,14 @@ public class Main extends Activity {
           WRAP,
           0);
     }
-    if (!selecting && page != 5) {
+    if (!reuse && (page != 5 || selecting)) {
       LinearLayout holder = add(footer, row());
       holder.setGravity(Gravity.CENTER);
       holder.setPadding(dp(10), dp(7), dp(10), dp(14));
       dock = new Dock(this, dock);
       put(holder, dock, WRAP, WRAP, 0);
-    } else dock = null;
-    if (animate) Motion.enter(footer, 0, dp(8));
+    } else if (!reuse) dock = null;
+    if (page == 1 && dock != null) dock.selectionState();
     navx.updateHeaders();
   }
 
@@ -643,16 +673,15 @@ public class Main extends Activity {
 
   class Bloom extends View {
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    final Drawable petals = getDrawable(mark).mutate();
-    final float used;
+    float used;
     float progress;
 
-    Bloom(float u) {
+    Bloom(float u, boolean animate) {
       super(Main.this);
       used = u;
       progress = u;
       setContentDescription(Math.round(100 * u) + "% of storage used");
-      if (Motion.enabled()) {
+      if (animate && Motion.enabled()) {
         android.animation.ValueAnimator fill = android.animation.ValueAnimator.ofFloat(0f, u);
         fill.setDuration(520);
         fill.setInterpolator(Motion.EASE);
@@ -668,10 +697,12 @@ public class Main extends Activity {
     protected void onDraw(Canvas c) {
       float r = getWidth() / 2f;
       c.translate(r, getHeight() / 2f);
-      int bound = Math.round(r * 1.88f);
-      petals.setTint(accent);
-      petals.setBounds(-bound, -bound, bound, bound);
-      petals.draw(c);
+      paint.setColor(accent);
+      c.drawCircle(0, 0, r * .83f, paint);
+      for (int i = 0; i < 10; i++) {
+        c.drawCircle(0, -r * .735f, r * .264f, paint);
+        c.rotate(36f);
+      }
       paint.setColor(chip);
       c.drawCircle(0, 0, r * .67f, paint);
       paint.setColor(accent);
@@ -693,8 +724,45 @@ public class Main extends Activity {
     return android.text.format.Formatter.formatShortFileSize(this, n);
   }
 
+  final HomeIndex homeIndex = new HomeIndex();
+  HomeIndex.Result displayedHome;
+  ScrollView homeScroll;
+  LinearLayout homeRecent;
+  TextView[] homeCounts;
+  TextView homeFree;
+  Bloom gauge;
+  int homeTheme;
+  int homeOptions;
+
+  int homePalette() {
+    return Objects.hash(bg, accent, fg);
+  }
+
   void home() {
-    ScrollView scroll = put(frame, new ScrollView(this), MATCH, 0, 1);
+    boolean sameScope = root.equals(homeIndex.root) && hidden == homeIndex.hidden;
+    int options =
+        Objects.hash(
+            all,
+            navx.pref("thumb", true),
+            navx.pref("extension", true),
+            navx.pref("fullName", false),
+            navx.pref("round", true));
+    int theme = homePalette();
+    homeIndex.request(this);
+    if (sameScope && homeScroll != null && homeTheme == theme && homeOptions == options) {
+      homeScroll.animate().cancel();
+      homeScroll.setTranslationX(0);
+      homeRecent.animate().cancel();
+      homeRecent.setAlpha(1);
+      put(frame, homeScroll, MATCH, 0, 1);
+      body = (LinearLayout) homeScroll.getChildAt(0);
+      if (homeIndex.result != null) bindHome(homeIndex.result);
+      return;
+    }
+    homeTheme = theme;
+    homeOptions = options;
+    displayedHome = null;
+    ScrollView scroll = homeScroll = put(frame, new ScrollView(this), MATCH, 0, 1);
     scroll.setVerticalScrollBarEnabled(false);
     body = col();
     scroll.addView(body);
@@ -710,7 +778,7 @@ public class Main extends Activity {
     LinearLayout hero = add(body, row());
     pad(hero, 20, 20);
     touch(hero, chip, 30, () -> openDir(root));
-    Motion.enter(hero, 0, dp(8));
+
     LinearLayout left = put(hero, col(), 0, WRAP, 1);
     LinearLayout line1 = add(left, row());
     put(line1, one(title(root), 16, onChip, true), WRAP, WRAP, 0);
@@ -718,11 +786,11 @@ public class Main extends Activity {
     put(line1, icon(ic_chevron_right, onChip), 19, 19, 0);
     gap(left, 12);
     long free = root.getUsableSpace(), total = Math.max(1, root.getTotalSpace());
-    add(left, one(size(free) + " free", 25, fg, true));
+    homeFree = add(left, one(size(free) + " free", 25, fg, true));
     gap(left, 4);
     add(left, one("of " + size(total) + " on device", 13, onChip, false));
     gap(hero, 8);
-    put(hero, new Bloom(1f - free / (float) total), 90, 90, 0);
+    gauge = put(hero, new Bloom(1f - free / (float) total, !sameScope), 90, 90, 0);
     if (!all) {
       gap(body, 9);
       LinearLayout access = add(body, row());
@@ -734,7 +802,7 @@ public class Main extends Activity {
       put(access, icon(ic_arrow_forward, accent), 20, 20, 0);
     }
     section(body, "Categories");
-    TextView[] counts = new TextView[6];
+    TextView[] counts = homeCounts = new TextView[6];
     int columns = getResources().getConfiguration().screenWidthDp >= 700 ? 6 : 3;
     LinearLayout row = null;
     for (int i = 0; i < 6; i++) {
@@ -792,49 +860,44 @@ public class Main extends Activity {
           category = -1;
           go(4);
         });
-    LinearLayout recent = add(body, col());
-    recent.setBackground(shape(panel, 24));
-    int ticket = epoch;
-    File base = root;
-    boolean showHidden = hidden;
-    loading =
-        scan.submit(
-            () -> {
-              ArrayList<File> files = new ArrayList<>();
-              int[] tally = new int[7];
-              boolean limited = walk(base, showHidden, files, "", -1, tally);
-              Map<File, Long> dates = new HashMap<>();
-              for (File f : files) {
-                if (Thread.currentThread().isInterrupted()) return;
-                dates.put(f, f.lastModified());
-              }
-              files.sort(Comparator.<File>comparingLong(dates::get).reversed());
-              ui.post(
-                  () -> {
-                    if (ticket != epoch || isDestroyed()) return;
-                    for (int i = 0; i < 6; i++)
-                      counts[i].setText(tally[i] + (tally[i] == 1 ? " file" : " files"));
-                    if (limited)
-                      add(
-                              recent,
-                              label("Showing readable files from a partial scan.", 13, sub, false))
-                          .setPadding(dp(16), dp(12), dp(16), 0);
-                    if (files.isEmpty()) {
-                      TextView v =
-                          add(
-                              recent,
-                              label(
-                                  "Import files or open a storage location to get started.",
-                                  15,
-                                  sub,
-                                  false));
-                      pad(v, 18, 18);
-                    }
-                    for (int i = 0; i < Math.min(6, files.size()); i++)
-                      add(recent, new FileCell(this, false, false).bind(files.get(i)));
-                    Motion.enter(recent, 0, dp(8));
-                  });
-            });
+    homeRecent = add(body, col());
+    homeRecent.setBackground(shape(panel, 24));
+    if (homeIndex.result != null) bindHome(homeIndex.result);
+  }
+
+  void bindHome(HomeIndex.Result data) {
+    if (data == displayedHome) return;
+    HomeIndex.Result prior = displayedHome;
+    displayedHome = data;
+    if (prior == null || prior.free != data.free) {
+      homeFree.setText(size(data.free) + " free");
+      float used = 1f - data.free / (float) data.total;
+      if (Math.round(used * 100) != Math.round(gauge.used * 100)) {
+        gauge.used = gauge.progress = used;
+        gauge.setContentDescription(Math.round(100 * used) + "% of storage used");
+        gauge.invalidate();
+      }
+    }
+    for (int i = 0; i < 6; i++) {
+      int n = data.counts[i];
+      if (prior == null || prior.counts[i] != n)
+        homeCounts[i].setText(n + (n == 1 ? " file" : " files"));
+    }
+    if (data.sameRows(prior)) return;
+    homeRecent.removeAllViews();
+    if (data.limited)
+      add(homeRecent, label("Showing readable files from a partial scan.", 13, sub, false))
+          .setPadding(dp(16), dp(12), dp(16), 0);
+    if (data.recent.isEmpty())
+      pad(
+          add(
+              homeRecent,
+              label("Import files or open a storage location to get started.", 15, sub, false)),
+          18,
+          18);
+    for (HomeIndex.Entry entry : data.recent)
+      add(homeRecent, new FileCell(this, false, false).bind(entry.file, entry));
+    if (prior == null && homeRecent.isAttachedToWindow()) Motion.fade(homeRecent);
   }
 
   boolean walk(File start, boolean show, List<File> out, String text, int kind, int[] count) {
@@ -897,6 +960,17 @@ public class Main extends Activity {
     selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     if (page != 3)
       button(selectionBar, ic_star, "Star selection", () -> star(new ArrayList<>(selected)));
+    if (page == 1) {
+      button(
+          selectionBar,
+          ic_drive_file_move,
+          "Move",
+          () -> clipboard(new ArrayList<>(selected), true));
+      // Preserve access to batch operations if More was customized away.
+      boolean hasMore = false;
+      for (int id : Dock.order(this, true)) if (id == 14) hasMore = true;
+      if (!hasMore) button(selectionBar, ic_more_vert, "Selection options", this::selectionOptions);
+    }
     header.setVisibility(selecting ? View.GONE : View.VISIBLE);
     selectionBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
     if (selecting) selectionCount.setText(selected.size() + " selected");
@@ -941,7 +1015,15 @@ public class Main extends Activity {
               getSystemService(InputMethodManager.class).showSoftInput(input, 0);
             });
     } else {
-      if (page == 1) button(h, ic_menu, "Locations", navx::drawer);
+      if (page == 1)
+        button(
+            h,
+            ic_arrow_upward,
+            "Up",
+            () -> {
+              if (dir.equals(root)) go(0);
+              else openDir(dir.getParentFile());
+            });
       else button(h, ic_arrow_back, "Back", this::back);
       String name =
           page == 1
@@ -997,6 +1079,7 @@ public class Main extends Activity {
       LinearLayout tools = sortRow = add(frame, row());
       rangeRow = add(frame, row());
       pad(rangeRow, 16, 1);
+      rangeRow.setMinimumHeight(dp(50));
       put(rangeRow, one("Hold to select a range", 13, sub, false), 0, WRAP, 1);
       put(
           rangeRow,
@@ -1220,7 +1303,7 @@ public class Main extends Activity {
                         g.setSelectionFromTop(Math.min(scrollAt, data.size() - 1), scrollY);
                       scrollAt = 0;
                       scrollY = 0;
-                      Motion.enter(g, dp(26 * direction), direction == 0 ? dp(7) : 0);
+                      if (direction != 0) Motion.enter(g, dp(26 * direction), 0);
                     });
               } catch (Exception e) {
                 ui.post(
@@ -1270,7 +1353,7 @@ public class Main extends Activity {
     configureGrid(listView);
     ((BaseAdapter) listView.getAdapter()).notifyDataSetChanged();
     listView.setSelection(first);
-    Motion.enter(listView, 0, dp(6));
+    Motion.fade(listView);
   }
 
   Future<?> thumb(ImageView v, File f, boolean video, long modified, long length) {
@@ -1293,9 +1376,10 @@ public class Main extends Activity {
       return null;
     }
     int ticket = epoch;
+    boolean homeThumbnail = page == 0;
     return images.submit(
         () -> {
-          if (epoch != ticket || isDestroyed()) return;
+          if ((!homeThumbnail && epoch != ticket) || isDestroyed()) return;
           try {
             android.util.Size box = new android.util.Size(220, 220);
             Bitmap b =
@@ -1306,7 +1390,9 @@ public class Main extends Activity {
               cache.put(key, b);
               ui.post(
                   () -> {
-                    if (ticket != epoch || !key.equals(v.getTag())) return;
+                    if ((!homeThumbnail && ticket != epoch)
+                        || isDestroyed()
+                        || !key.equals(v.getTag())) return;
                     bind.run();
                   });
             }
@@ -1359,30 +1445,26 @@ public class Main extends Activity {
       if (active && page == 5) hideKeyboard();
       header.setVisibility(active ? View.GONE : View.VISIBLE);
       selectionBar.setVisibility(active ? View.VISIBLE : View.GONE);
-      Motion.enter(active ? selectionBar : header, 0, dp(-6));
+      Motion.fade(active ? selectionBar : header);
       if (sortRow != null) {
         sortRow.setVisibility(active ? View.GONE : View.VISIBLE);
         rangeRow.setVisibility(active ? View.VISIBLE : View.GONE);
+        Motion.fade(active ? rangeRow : sortRow);
       }
-      updateFooter(true);
+      if (page == 5 || dock == null || busy) updateFooter(true);
+      else if (page != 1) dock.selectionState();
+    }
+    if (page == 1 && dock != null) {
+      dock.selectionState();
+      if (!active || selected.size() <= 1) navx.updateHeaders();
     }
     if (active) {
       boolean empty = selected.isEmpty();
       selectionCount.setText(empty ? "Select items to copy" : selected.size() + " selected");
       if (page == 1) {
-        View star = selectionBar.getChildAt(2);
-        star.setVisibility(empty ? View.INVISIBLE : View.VISIBLE);
-        ViewGroup row = (ViewGroup) footer.getChildAt(footer.getChildCount() - 1);
-        for (int i = 0; i < row.getChildCount(); i++) {
-          View action = row.getChildAt(i);
-          boolean enabled = !empty || i == 2;
-          action.setEnabled(enabled);
-          action.setAlpha(enabled ? 1f : .38f);
-        }
+        for (int i = 2; i < selectionBar.getChildCount(); i++)
+          selectionBar.getChildAt(i).setVisibility(empty ? View.GONE : View.VISIBLE);
       }
-      if (page != 3)
-        moreSelection.setContentDescription(
-            selected.size() == 1 ? "File options" : "Batch actions");
     }
     updateCells(listView);
     updateCells(navx.second);
@@ -1396,57 +1478,10 @@ public class Main extends Activity {
     }
   }
 
-  // The action bar survives additional taps. Snapshot the current selection only on invocation.
-  void actions() {
-    LinearLayout row = add(footer, row());
-    row.setGravity(Gravity.CENTER);
-    row.setMinimumHeight(dp(70));
-    row.setBackgroundColor(raised);
-    pad(row, 6, 5);
-    if (page == 1) {
-      row.setMinimumHeight(dp(58));
-      row.setBackground(shape(raised, 32));
-      LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) row.getLayoutParams();
-      params.width = Math.min(dp(282), getResources().getDisplayMetrics().widthPixels - dp(24));
-      params.gravity = Gravity.CENTER_HORIZONTAL;
-      params.setMargins(0, dp(7), 0, dp(14));
-    }
-    if (page == 3) {
-      action(row, ic_close, "Cancel", this::clearSelection);
-      action(row, ic_select_all, "Select all", this::selectAll);
-      action(row, ic_sync, "Invert", tools::invert);
-      action(row, ic_history, "Restore", () -> restore(new ArrayList<>(selected)));
-      action(row, ic_delete_forever, "Delete", () -> remove(new ArrayList<>(selected), true));
-    } else {
-      action(row, ic_content_copy, "Copy", () -> clipboard(new ArrayList<>(selected), false));
-      action(row, ic_drive_file_move, "Move", () -> clipboard(new ArrayList<>(selected), true));
-      action(row, ic_select_all, "Select all", this::selectAll);
-      action(row, ic_delete, "Bin", () -> remove(new ArrayList<>(selected), false))
-          .setContentDescription("Move to bin");
-      moreSelection =
-          action(
-              row,
-              ic_more_horiz,
-              "More",
-              () -> {
-                if (selected.size() == 1) menu(selected.iterator().next());
-                else tools.batch(new ArrayList<>(selected));
-              });
-    }
-  }
-
-  View action(LinearLayout row, int symbol, String label, Runnable run) {
-    LinearLayout item = put(row, col(), 0, page == 1 ? 48 : 60, 1);
-    item.setGravity(Gravity.CENTER);
-    put(item, icon(symbol, onChip), 24, 24, 0);
-    if (page == 1) item.setContentDescription(label);
-    else {
-      gap(item, 4);
-      put(item, one(label, 12, onChip, true), WRAP, WRAP, 0);
-    }
-    touch(item, 0, 20, run);
-
-    return item;
+  void selectionOptions() {
+    if (selected.isEmpty()) return;
+    if (selected.size() == 1) menu(selected.iterator().next());
+    else tools.batch(new ArrayList<>(selected));
   }
 
   void close() {
@@ -1464,6 +1499,7 @@ public class Main extends Activity {
   LinearLayout sheet(String title, boolean drawer) {
     close();
     ScrollView sc = new ScrollView(this);
+    View shade = new View(this);
     dialog =
         new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar) {
           @Override
@@ -1473,6 +1509,7 @@ public class Main extends Activity {
               return;
             }
             int side = frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1;
+            shade.animate().alpha(0).setDuration(180).setInterpolator(Motion.EASE).start();
             sc.animate()
                 .translationX(drawer ? side * sc.getWidth() : 0)
                 .translationY(drawer ? 0 : sc.getHeight())
@@ -1490,13 +1527,33 @@ public class Main extends Activity {
     w.setBackgroundDrawable(new ColorDrawable(0));
     w.setGravity(Gravity.BOTTOM);
     w.setWindowAnimations(0);
-    w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-    WindowManager.LayoutParams attrs = w.getAttributes();
-    attrs.setBlurBehindRadius(dp(9));
-    w.setAttributes(attrs);
+    // Only blur the window behind the sheet. Keep text and controls at native resolution.
+    w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
     w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     FrameLayout scrim = new FrameLayout(this);
-    scrim.setBackgroundColor(0x66000000);
+    scrim.addView(shade, new FrameLayout.LayoutParams(MATCH, MATCH));
+    if (Motion.enabled()) shade.setAlpha(0f);
+    WindowManager manager = getWindowManager();
+    java.util.function.Consumer<Boolean> backdrop =
+        enabled -> {
+          WindowManager.LayoutParams attrs = w.getAttributes();
+          if (enabled) attrs.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+          else attrs.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+          attrs.setBlurBehindRadius(enabled ? Math.min(48, dp(14)) : 0);
+          w.setAttributes(attrs);
+          shade.setBackgroundColor(enabled ? 0x450e0917 : 0x800e0917);
+        };
+    scrim.addOnAttachStateChangeListener(
+        new View.OnAttachStateChangeListener() {
+          public void onViewAttachedToWindow(View v) {
+            manager.addCrossWindowBlurEnabledListener(getMainExecutor(), backdrop);
+          }
+
+          public void onViewDetachedFromWindow(View v) {
+            manager.removeCrossWindowBlurEnabledListener(backdrop);
+          }
+        });
+    backdrop.accept(manager.isCrossWindowBlurEnabled());
     scrim.setOnClickListener(v -> owner.cancel());
     GradientDrawable surface = shape(panel, 0);
     float r = dp(30);
@@ -1532,7 +1589,7 @@ public class Main extends Activity {
       LinearLayout grip = put(b, row(), MATCH, 24, 0);
       grip.setGravity(Gravity.CENTER);
       put(grip, new View(this), 36, 4, 0).setBackground(shape(blend(panel, sub, .42f), 2));
-      dragSheet(grip, sc);
+      dragSheet(grip, sc, shade);
     }
     LinearLayout h = add(b, row());
     gap(h, 7);
@@ -1549,6 +1606,8 @@ public class Main extends Activity {
           if (closed == dialog) dialog = null;
         });
     dialog.show();
+    if (Motion.enabled())
+      shade.animate().alpha(1).setDuration(190).setInterpolator(Motion.EASE).start();
     systemBars(w);
     int side = frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1;
     sc.addOnLayoutChangeListener(
@@ -1562,7 +1621,7 @@ public class Main extends Activity {
     return b;
   }
 
-  void dragSheet(View grip, ScrollView sheet) {
+  void dragSheet(View grip, ScrollView sheet, View shade) {
     Dialog owner = dialog;
     grip.setOnTouchListener(
         new View.OnTouchListener() {
@@ -1572,18 +1631,27 @@ public class Main extends Activity {
             switch (e.getActionMasked()) {
               case MotionEvent.ACTION_DOWN:
                 v.getParent().requestDisallowInterceptTouchEvent(true);
+                shade.animate().cancel();
                 sheet.animate().cancel();
                 sheet.setAlpha(1f);
                 start = e.getRawY() - sheet.getTranslationY();
                 break;
               case MotionEvent.ACTION_MOVE:
                 sheet.setTranslationY(Math.max(0, e.getRawY() - start));
+                shade.setAlpha(
+                    Math.max(0, 1 - sheet.getTranslationY() / Math.max(1, sheet.getHeight())));
                 break;
               case MotionEvent.ACTION_CANCEL:
               case MotionEvent.ACTION_UP:
                 boolean dismiss =
                     e.getActionMasked() == MotionEvent.ACTION_UP
                         && sheet.getTranslationY() > Math.min(dp(84), sheet.getHeight() * .3f);
+                shade
+                    .animate()
+                    .alpha(dismiss ? 0 : 1)
+                    .setDuration(160)
+                    .setInterpolator(Motion.EASE)
+                    .start();
                 sheet
                     .animate()
                     .translationY(dismiss ? sheet.getHeight() + dp(20) : 0)
@@ -1681,8 +1749,8 @@ public class Main extends Activity {
     confirm(
         "Connect phone storage",
         "Android’s All files access lets Lilac read and change shared files across your phone. The"
-            + " app has no internet permission. To keep access limited, close this sheet and import"
-            + " individual files into Workspace.",
+            + " optional GitHub checker never sends your files. To limit access, close this sheet"
+            + " and import individual files into Workspace.",
         "Open Android settings",
         this::permission);
   }
@@ -1784,6 +1852,7 @@ public class Main extends Activity {
           "Only items moved here by Lilac appear. They stay in .LilacBin in this storage location"
               + " until you restore or delete them. Restore them before uninstalling.");
     if (page == 1) {
+      if (!Dock.contains(Dock.order(this, true), 6)) option(l, ic_add, "New", this::createMenu);
       option(l, ic_content_paste, "Tasks & clipboard", navx::tasks);
       undo.offer(l);
       if (!dir.equals(root))
@@ -1880,6 +1949,10 @@ public class Main extends Activity {
             openDir(f);
           });
     if (!f.isDirectory()) {
+      if (Disk.ext(f).equals("apk")) {
+        option(l, ic_android, "Install app", () -> installApk(f));
+        option(l, ic_info, "Package details", () -> viewers.apk(f));
+      }
       option(l, ic_open_in_new, "Open with", () -> external(f, false));
       option(l, ic_share, "Share", () -> external(f, true));
       option(l, ic_file_save, "Save a copy to…", () -> providers.export(f));
@@ -1975,6 +2048,7 @@ public class Main extends Activity {
                 () -> {
                   if (isDestroyed()) return;
                   busy = false;
+                  homeIndex.invalidate();
                   cache.evictAll();
                   if (success != null) success.run();
                   else refresh();
@@ -1986,6 +2060,7 @@ public class Main extends Activity {
                 () -> {
                   if (isDestroyed()) return;
                   busy = false;
+                  homeIndex.invalidate();
                   refresh();
                   navx.log(error(e));
                   hint(
@@ -2001,8 +2076,10 @@ public class Main extends Activity {
     clip.addAll(files);
     move = cut;
     if (page != 1) go(1);
-    else if (selecting) clearSelection();
-    else updateFooter(true);
+    else {
+      if (selecting) clearSelection();
+      updateFooter(true);
+    }
   }
 
   List<File> top(List<File> files) {
@@ -2049,32 +2126,97 @@ public class Main extends Activity {
   }
 
   void compress(List<File> files) {
-    File folder = files.get(0).getParentFile();
+    if (files.isEmpty()) return;
+    File source = files.get(0).getParentFile();
     List<File> items = top(files);
-    ask(
-        "Create ZIP",
-        files.size() == 1 ? files.get(0).getName() + ".zip" : "Archive.zip",
-        s ->
-            job(
-                () -> {
-                  File dest =
-                      Disk.unique(
-                          folder, s.toLowerCase(Locale.ROOT).endsWith(".zip") ? s : s + ".zip");
-                  Disk.zip(items, dest);
-                  return "Created " + dest.getName();
-                },
-                () -> openDir(folder)));
+    LinearLayout b = sheet("Create ZIP");
+    hint(
+        b,
+        items.size() + (items.size() == 1 ? " item" : " items") + "  ·  Originals stay in place");
+    EditText name = add(b, new EditText(this));
+    name.setSingleLine(true);
+    name.setTextColor(fg);
+    name.setBackground(shape(raised, 18));
+    pad(name, 14, 12);
+    name.setHint("Archive name");
+    name.setContentDescription("Archive name");
+    name.setText((items.size() == 1 ? items.get(0).getName() : "Archive") + ".zip");
+    name.setSelection(0, name.length() - 4);
+    gap(b, 12);
+    RadioGroup destinations = add(b, new RadioGroup(this));
+    ArrayList<File> folders = new ArrayList<>();
+    for (File folder : new File[] {source, dir, vault}) {
+      if (folders.contains(folder) || items.contains(folder)) continue;
+      folders.add(folder);
+      RadioButton option = new RadioButton(this);
+      option.setId(View.generateViewId());
+      option.setTextColor(fg);
+      option.setText(
+          folder.equals(vault)
+              ? "Workspace"
+              : title(folder) + (folder.equals(source) ? " · Source folder" : " · Browse"));
+      option.setMinimumHeight(dp(48));
+      add(destinations, option);
+    }
+    destinations.check(destinations.getChildAt(0).getId());
+    gap(b, 12);
+    add(
+        b,
+        pill(
+            ic_folder_zip_fill,
+            "Create archive",
+            accent,
+            onAccent,
+            () -> {
+              String base = name.getText().toString().trim();
+              if (base.isEmpty()
+                  || base.equalsIgnoreCase(".zip")
+                  || base.contains("/")
+                  || base.contains("\\")) {
+                name.setError("Enter a file name");
+                return;
+              }
+              File folder =
+                  folders.get(
+                      destinations.indexOfChild(
+                          destinations.findViewById(destinations.getCheckedRadioButtonId())));
+              String filename =
+                  base.toLowerCase(Locale.ROOT).endsWith(".zip") ? base : base + ".zip";
+              File[] output = new File[1];
+              close();
+              job(
+                  () -> {
+                    output[0] = Disk.unique(folder, filename);
+                    Disk.zip(items, output[0]);
+                    return "Created " + output[0].getName();
+                  },
+                  () -> {
+                    reveal(folder);
+                    viewers.archive(output[0], "");
+                  });
+            }));
   }
 
   void extract(File f) {
-    File folder = f.getParentFile();
+    extractTo(f, f.getParentFile());
+  }
+
+  void reveal(File folder) {
+    if (!valid(folder)) switchRoot(vault);
+    openDir(folder);
+  }
+
+  void extractTo(File f, File folder) {
+    File[] output = new File[1];
     job(
         () -> {
-          File dest = Disk.unique(folder, f.getName().substring(0, f.getName().lastIndexOf('.')));
+          File dest =
+              output[0] =
+                  Disk.unique(folder, f.getName().substring(0, f.getName().lastIndexOf('.')));
           Disk.unpack(f, dest);
           return "Extracted to " + dest.getName();
         },
-        () -> openDir(folder));
+        () -> reveal(output[0]));
   }
 
   void remove(List<File> files, boolean forever) {
@@ -2173,11 +2315,12 @@ public class Main extends Activity {
       }
       return;
     }
+    if (drive.result(code, result, data)) return;
     if (providers.result(code, result, data)) return;
     if (code != 8 || result != RESULT_OK || data == null || importDir == null) return;
     File target = importDir;
     importDir = null;
-    if (!valid(target)) {
+    if (!valid(target) && !target.equals(vault)) {
       toast("Select the destination again");
       return;
     }
@@ -2203,7 +2346,53 @@ public class Main extends Activity {
           }
           return "Imported " + uris.size();
         },
-        () -> openDir(target));
+        () -> {
+          if (target.equals(vault) && !root.equals(vault)) switchRoot(vault);
+          openDir(target);
+        });
+  }
+
+  void installApk(File file) {
+    try {
+      Disk.check(
+          valid(file) && file.isFile() && file.canRead() && Disk.ext(file).equals("apk"),
+          "APK unavailable");
+      Disk.safe(file);
+      // The system installer handles per-install approval as well as trusted sources.
+      Uri uri = Reader.grant(this, file);
+      Intent install =
+          new Intent(Intent.ACTION_VIEW)
+              .setDataAndType(uri, Reader.APK_MIME)
+              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      install.setClipData(ClipData.newRawUri("APK", uri));
+      startActivity(install);
+    } catch (ActivityNotFoundException e) {
+      hint(
+          sheet("Installer unavailable"),
+          "No Android package installer is available on this device.");
+    } catch (SecurityException denied) {
+      LinearLayout box = sheet("Installation blocked");
+      hint(
+          box,
+          "Check whether Android allows Lilac Files to request installations. Your device"
+              + " administrator may restrict this.");
+      option(
+          box,
+          ic_settings,
+          "Installation settings",
+          () -> {
+            try {
+              startActivity(
+                  new Intent(
+                      Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                      Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException | SecurityException unavailable) {
+              toast("Installation settings unavailable");
+            }
+          });
+    } catch (Exception e) {
+      hint(sheet("Couldn’t open APK"), error(e));
+    }
   }
 
   void external(File f, boolean share) {

@@ -30,7 +30,11 @@ final class Disk {
   }
 
   static int kind(File f) {
-    return f.isDirectory() ? -1 : KINDS.getOrDefault(ext(f), 6);
+    return f.isDirectory() ? -1 : fileKind(f);
+  }
+
+  static int fileKind(File f) {
+    return KINDS.getOrDefault(ext(f), 6);
   }
 
   static boolean inside(File base, File f) throws IOException {
@@ -145,7 +149,7 @@ final class Disk {
     if (f.isDirectory()) {
       z.putNextEntry(new ZipEntry(key + "/"));
       z.closeEntry();
-      for (File file : list(f)) if (!file.getName().equals(BIN)) add(z, file, key + "/");
+      for (File file : list(f)) if (!file.getName().equalsIgnoreCase(BIN)) add(z, file, key + "/");
     } else {
       z.putNextEntry(new ZipEntry(key));
       try (InputStream in = new FileInputStream(f)) {
@@ -196,6 +200,25 @@ final class Disk {
       }
     }
     return target;
+  }
+
+  static File extractEntry(File archive, String prefix, String name, File folder, long limit)
+      throws IOException {
+    safe(archive);
+    File out = unique(folder, name);
+    try (ZipFile zip = new ZipFile(archive)) {
+      ZipEntry entry = zip.getEntry(prefix + name);
+      check(entry != null && !entry.isDirectory(), "Entry unavailable");
+      check(entry.getSize() <= limit, "Entry exceeds the size limit");
+      try (CheckedInputStream in = new CheckedInputStream(zip.getInputStream(entry), new CRC32())) {
+        write(in, out, limit);
+        if (out.length() != entry.getSize() || in.getChecksum().getValue() != entry.getCrc()) {
+          out.delete();
+          throw new IOException("Corrupt ZIP entry");
+        }
+      }
+    }
+    return out;
   }
 
   static void unpack(File archive, File dest) throws IOException {

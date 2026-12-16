@@ -144,6 +144,7 @@ final class Tools {
   }
 
   boolean range(File end) {
+    if (m.selected.isEmpty()) return false;
     File anchor = m.selected.iterator().next();
     if (anchor.equals(end)) return false;
     for (GridView grid : new GridView[] {m.listView, m.page == 1 ? m.navx.second : null}) {
@@ -165,6 +166,10 @@ final class Tools {
 
   void batch(List<File> files) {
     LinearLayout l = m.sheet("Selection");
+    if (m.page == 1) {
+      m.option(l, ic_content_copy, "Copy", () -> m.clipboard(files, false));
+      m.option(l, ic_delete, "Move to bin", () -> m.remove(files, false));
+    }
     m.option(l, ic_folder_zip_fill, "Compress to ZIP", () -> m.compress(files));
     m.option(
         l,

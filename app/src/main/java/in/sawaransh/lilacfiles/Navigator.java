@@ -107,27 +107,16 @@ final class Navigator {
     switchTab(m.tab);
   }
 
-  void swipe(int delta) {
-    if (m.page != 1 || !m.selected.isEmpty()) return;
-    int n = m.tab + delta;
-    if (n >= 0 && n < m.tabs.size()) switchTab(n);
-    else if (pref("cycle", false) && m.tabs.size() > 1) switchTab(n < 0 ? m.tabs.size() - 1 : 0);
-    else if (n < 0) drawer();
-    else newTab(m.root);
-  }
-
   float sx, sy;
-  boolean tracking, atTop, horizontal, pulling;
+  boolean tracking, atTop, pulling;
   ImageView pullIcon;
 
   void releaseGesture() {
-    tracking = horizontal = pulling = false;
+    tracking = pulling = false;
     if (pullIcon != null) {
       m.body.getOverlay().remove(pullIcon);
       pullIcon = null;
     }
-    if (m.body != null && m.body.getTranslationX() != 0)
-      m.body.animate().translationX(0).setDuration(155).setInterpolator(Motion.EASE).start();
   }
 
   void pull(float dy) {
@@ -166,20 +155,13 @@ final class Navigator {
     }
     if (!tracking) return false;
     float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
-    if (!horizontal && !pulling && Math.max(Math.abs(dx), Math.abs(dy)) > m.dp(12)) {
-      horizontal = Math.abs(dx) > Math.abs(dy) * 1.65f && pref("swipe", true);
+    if (!pulling && Math.max(Math.abs(dx), Math.abs(dy)) > m.dp(12)) {
       pulling = atTop && dy > Math.abs(dx) * 2;
-      if (!horizontal && !pulling) tracking = false;
+      if (!pulling) tracking = false;
     }
-    boolean consumed = horizontal || pulling;
-    if (action == MotionEvent.ACTION_MOVE && consumed && Motion.enabled()) {
-      if (horizontal) {
-        m.body.animate().cancel();
-        m.body.setTranslationX(Math.max(-m.dp(42), Math.min(m.dp(42), dx * .22f)));
-      } else pull(dy);
-    }
+    boolean consumed = pulling;
+    if (action == MotionEvent.ACTION_MOVE && pulling && Motion.enabled()) pull(dy);
     if (action == MotionEvent.ACTION_UP) {
-      if (horizontal && Math.abs(dx) > m.dp(78)) m.frame.post(() -> swipe(dx < 0 ? 1 : -1));
       if (pulling && dy > m.dp(108))
         m.frame.post(
             () -> {
@@ -261,8 +243,6 @@ final class Navigator {
 
   void preferences(LinearLayout b) {
     toggle(b, "start", "Start in last folder", false);
-    toggle(b, "swipe", "Swipe between tabs", true);
-    toggle(b, "cycle", "Loop through open tabs", false);
     toggle(b, "pullHidden", "Pull down to toggle hidden files", false);
     toggle(b, "lastFolder", "Back visits previous folder", false);
     toggle(b, "tabs", "Show tab bar", true);

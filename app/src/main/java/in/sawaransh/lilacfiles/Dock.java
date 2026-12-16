@@ -7,6 +7,7 @@ import android.graphics.*;
 import android.graphics.drawable.Drawable;
 import android.view.*;
 import android.widget.*;
+import java.util.ArrayList;
 import java.util.Arrays;
 
 /** A continuous page coordinate drives the indicator, label reveal and icon positions. */
@@ -27,7 +28,12 @@ final class Dock extends LinearLayout {
     ic_tab,
     ic_vertical_split,
     ic_content_copy,
-    ic_more_horiz
+    ic_more_horiz,
+    ic_drive_file_move,
+    ic_close,
+    ic_sync,
+    ic_history,
+    ic_delete_forever
   };
   static final String[] labels = {
     "Home",
@@ -44,32 +50,72 @@ final class Dock extends LinearLayout {
     "Tabs",
     "Split",
     "Copy",
-    "More"
+    "More",
+    "Move",
+    "Cancel selection",
+    "Invert",
+    "Restore",
+    "Delete permanently"
   };
+  static final int[] fileActions = {13, 15, 7, 4, 14};
+  static final int[] binActions = {16, 7, 17, 18, 19};
   static final int[] browse = {0, 13, 6, 7, 4, 14};
   static final String TOOL_KEY = "browseSlot";
 
+  static final int[] allTools = {0, 13, 6, 7, 4, 14, 5, 8, 9, 10, 11, 12};
+
+  static String key(boolean tools) {
+    return tools ? "browseLayout" : "mainLayout";
+  }
+
   static int[] order(Main m, boolean tools) {
-    int[] ids = tools ? browse.clone() : new int[] {0, 1, 2, 3, 4};
-    for (int i = 0; i < ids.length; i++)
-      ids[i] = m.prefs.getInt((tools ? TOOL_KEY : "dest") + i, ids[i]);
-    return ids;
+    int[] defaults = tools ? browse : new int[] {0, 1, 2, 3, 4};
+    String saved = m.prefs.getString(key(tools), null);
+    if (saved == null) {
+      int[] previous = defaults.clone();
+      for (int i = 0; i < previous.length; i++)
+        previous[i] = m.prefs.getInt((tools ? TOOL_KEY : "dest") + i, previous[i]);
+      return previous;
+    }
+    try {
+      int[] result =
+          Arrays.stream(saved.split(",")).mapToInt(Integer::parseInt).distinct().toArray();
+      if (result.length < (tools ? 1 : 2) || result.length > defaults.length)
+        return defaults.clone();
+      for (int id : result)
+        if (tools ? !contains(allTools, id) : id < 0 || id >= pages.length) return defaults.clone();
+      if (!tools && (!contains(result, 0) || !contains(result, 1))) return defaults.clone();
+      return result;
+    } catch (NumberFormatException e) {
+      return defaults.clone();
+    }
+  }
+
+  static boolean contains(int[] ids, int id) {
+    for (int value : ids) if (value == id) return true;
+    return false;
   }
 
   static int position(Main m) {
     int[] order = order(m, false);
-    for (int i = 0; i < 5; i++) if (pages[order[i]] == m.page) return i;
+    for (int i = 0; i < order.length; i++) if (pages[order[i]] == m.page) return i;
     return 0;
   }
 
   static void navigate(Main m, int index) {
-    if (index < 0 || index >= 5) return;
-    int page = pages[order(m, false)[index]];
+    int[] visible = order(m, false);
+    if (index < 0 || index >= visible.length) return;
+    int page = pages[visible[index]];
     if (page == m.page) return;
     int direction = Integer.compare(index, position(m));
     m.navx.remember();
     m.go(page);
-    Motion.enter(m.frame.getChildAt(0), m.dp(24 * direction), 0);
+    if (m.frame.getLayoutDirection() == LAYOUT_DIRECTION_RTL) direction = -direction;
+    for (int i = 0; i < m.frame.getChildCount(); i++) {
+      View part = m.frame.getChildAt(i);
+      if (part != m.footer && part.getVisibility() == VISIBLE)
+        Motion.enter(part, m.dp(16 * direction), 0);
+    }
   }
 
   final Main m;
@@ -79,7 +125,9 @@ final class Dock extends LinearLayout {
   final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
   final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
   final Drawable[] glyphs = new Drawable[icons.length];
-  float start, slide, toolMix;
+  float start, slide, toolMix, actionMix;
+  final int[] actions;
+  boolean picking;
   boolean fromActive;
   boolean dragging;
   ValueAnimator animator;
@@ -88,6 +136,9 @@ final class Dock extends LinearLayout {
     super(m);
     this.m = m;
     tools = m.page == 1;
+    actions = m.page == 3 ? binActions : fileActions;
+    picking = !tools && m.selecting;
+    actionMix = picking ? 1 : 0;
     destinations = order(m, false);
     toolIds = order(m, true);
     ids = tools ? toolIds : destinations;
@@ -99,27 +150,34 @@ final class Dock extends LinearLayout {
     setClipChildren(false);
     text.setTypeface(Typeface.create(Typeface.SANS_SERIF, 600, false));
     text.setTextSize(m.dp(13));
-    for (int i = 0; i < ids.length; i++) {
-      final int slot = i;
-      View item = new View(m);
-      addView(item, new LayoutParams(0, m.dp(48), 1));
-      item.setContentDescription(labels[ids[i]]);
-      item.setTooltipText(labels[ids[i]]);
-      item.setSelected(!tools && i == active);
-      m.touch(item, 0, 25, () -> choose(slot));
-    }
+    buildTargets();
     slide = active;
     toolMix = tools ? 1 : 0;
-    if (previous != null && Arrays.equals(previous.destinations, destinations)) {
+    if (!picking && previous != null && Arrays.equals(previous.destinations, destinations)) {
       slide = previous.slide;
       toolMix = previous.toolMix;
       settle();
     }
   }
 
+  void buildTargets() {
+    removeAllViews();
+    for (int i = 0; i < (picking ? actions.length : ids.length); i++) {
+      final int slot = i;
+      View item = new View(m);
+      addView(item, new LayoutParams(0, m.dp(48), 1));
+      describe(i);
+      m.touch(item, 0, 25, () -> choose(slot));
+    }
+  }
+
   @Override
   protected void onMeasure(int w, int h) {
-    int preferred = m.dp(tools ? 310 : captions ? 318 : 270);
+    int preferred =
+        m.dp(
+            tools
+                ? Math.max(10 + 50 * toolIds.length, 10 + 32 * destinations.length)
+                : Math.max(260, 10 + 50 * ids.length + (captions ? 58 : 0)));
     super.onMeasure(
         MeasureSpec.makeMeasureSpec(
             Math.min(preferred, MeasureSpec.getSize(w)), MeasureSpec.EXACTLY),
@@ -131,11 +189,13 @@ final class Dock extends LinearLayout {
   }
 
   float extra() {
-    return captions ? Math.min(m.dp(58), Math.max(0, getWidth() - m.dp(250))) : 0;
+    return captions
+        ? Math.min(m.dp(58), Math.max(0, getWidth() - m.dp(10 + 48 * destinations.length)))
+        : 0;
   }
 
   float step() {
-    return (getWidth() - 2 * getPaddingLeft() - extra()) / 5;
+    return (getWidth() - 2 * getPaddingLeft() - extra()) / destinations.length;
   }
 
   float center(float page) {
@@ -150,10 +210,12 @@ final class Dock extends LinearLayout {
   protected void onLayout(boolean changed, int l, int t, int r, int b) {
     // Set hit regions to the settled geometry. Animation only invalidates this small view.
     int x = getPaddingLeft();
-    for (int i = 0; i < ids.length; i++) {
+    for (int i = 0; i < getChildCount(); i++) {
       int next =
-          tools
-              ? getPaddingLeft() + Math.round((getWidth() - 2 * getPaddingLeft()) * (i + 1) / 6f)
+          tools || picking
+              ? getPaddingLeft()
+                  + Math.round(
+                      (getWidth() - 2 * getPaddingLeft()) * (i + 1) / (float) getChildCount())
               : getPaddingLeft() + Math.round(step() * (i + 1) + (i >= active ? extra() : 0));
       getChildAt(i)
           .layout(
@@ -179,16 +241,22 @@ final class Dock extends LinearLayout {
   @Override
   protected void dispatchDraw(Canvas c) {
     float width = getWidth(), mid = getHeight() / 2f, pad = getPaddingLeft();
-    float toolStep = (width - 2 * pad) / 6;
-    float end = pad + toolStep * 2.5f;
+    float toolStep = (width - 2 * pad) / toolIds.length;
+    int plus = -1;
+    for (int i = 0; i < toolIds.length; i++) if (toolIds[i] == 6) plus = i;
+    float end = pad + toolStep * (Math.max(0, plus) + .5f);
     float x = center(slide) * (1 - toolMix) + end * toolMix;
+    x += (width / 2 - x) * actionMix;
     if (rtl()) x = width - x;
     float half = ((step() + extra()) * (1 - toolMix) + m.dp(46) * toolMix) / 2;
+    half += (m.dp(23) - half) * actionMix;
     paint.setColor(m.accent);
+    if (plus < 0) paint.setAlpha(Math.round(255 * (1 - toolMix)));
     c.drawRoundRect(x - half, pad, x + half, getHeight() - pad, mid, mid, paint);
-    if (toolMix < 1) {
+    float navAlpha = (1 - toolMix) * (1 - actionMix);
+    if (navAlpha > 0) {
       float left = pad;
-      for (int i = 0; i < 5; i++) {
+      for (int i = 0; i < destinations.length; i++) {
         int id = destinations[i];
         float k = emphasis(i), w = step() + extra() * k;
         float cx = rtl() ? width - left - w / 2 : left + w / 2;
@@ -206,7 +274,7 @@ final class Dock extends LinearLayout {
           float offset = (labelWidth + m.dp(6)) * k * k / 2 * (rtl() ? -1 : 1);
           cx -= offset;
           text.setColor(m.onAccent);
-          text.setAlpha(Math.round(255 * (1 - toolMix) * Math.max(0, 2 * k - 1)));
+          text.setAlpha(Math.round(255 * navAlpha * Math.max(0, 2 * k - 1)));
           c.drawText(
               labels[id],
               cx + (rtl() ? -m.dp(17) - labelWidth : m.dp(17)),
@@ -214,27 +282,45 @@ final class Dock extends LinearLayout {
               text);
           text.setTextSize(m.dp(13));
         }
-        glyph(c, id, cx, m.blend(m.sub, m.onAccent, k), 1 - toolMix);
+        glyph(c, id, cx, m.blend(m.sub, m.onAccent, k), navAlpha);
       }
     }
     if (toolMix > 0)
-      for (int i = 0; i < 6; i++) {
+      for (int i = 0; i < toolIds.length; i++) {
         float cx = pad + toolStep * (i + .5f);
-        glyph(c, toolIds[i], rtl() ? width - cx : cx, i == 2 ? m.onAccent : m.fg, toolMix);
+        glyph(
+            c,
+            toolIds[i],
+            rtl() ? width - cx : cx,
+            i == plus ? m.onAccent : m.fg,
+            toolMix * (tools && !getChildAt(i).isEnabled() ? .38f : 1f));
       }
+    if (actionMix > 0) {
+      float spacing = (width - 2 * pad) / 5;
+      for (int i = 0; i < actions.length; i++) {
+        float cx = pad + spacing * (i + .5f);
+        cx += (width / 2 - cx) * .15f * (1 - actionMix);
+        glyph(c, actions[i], rtl() ? width - cx : cx, i == 2 ? m.onAccent : m.fg, actionMix);
+      }
+    }
     super.dispatchDraw(c);
   }
 
   void preview(float distance) {
     if (animator != null) animator.cancel();
-    slide = Math.max(0, Math.min(4, active + Math.max(-1, Math.min(1, distance))));
+    slide =
+        Math.max(
+            0, Math.min(destinations.length - 1, active + Math.max(-1, Math.min(1, distance))));
+    if (tools) toolMix = Math.max(0, 1 - Math.abs(distance) * 2);
     invalidate();
   }
 
   void settle() {
     if (animator != null) animator.cancel();
     float from = slide, mix = toolMix, target = tools ? 1 : 0;
-    if (!Motion.enabled() || (from == active && mix == target)) {
+    float oldActions = actionMix, newActions = picking ? 1 : 0;
+    if (!Motion.enabled() || (from == active && mix == target && oldActions == newActions)) {
+      actionMix = newActions;
       slide = active;
       toolMix = target;
       invalidate();
@@ -248,6 +334,7 @@ final class Dock extends LinearLayout {
           float f = (float) a.getAnimatedValue();
           slide = from + (active - from) * f;
           toolMix = mix + (target - mix) * f;
+          actionMix = oldActions + (newActions - oldActions) * f;
           invalidate();
         });
     animator.start();
@@ -259,17 +346,71 @@ final class Dock extends LinearLayout {
     super.onDetachedFromWindow();
   }
 
-  void choose(int i) {
+  void describe(int i) {
+    View item = getChildAt(i);
+    int id = picking ? actions[i] : ids[i];
+    String title = picking && id == 4 ? "Move to bin" : labels[id];
+    item.setContentDescription(title);
+    item.setTooltipText(title);
+    item.setSelected(!picking && !tools && i == active);
+  }
+
+  void selectionState() {
     if (!tools) {
+      if (picking == m.selecting) return;
+      picking = m.selecting;
+      if (actions.length != ids.length) buildTargets();
+      else for (int i = 0; i < ids.length; i++) describe(i);
+      requestLayout();
+      settle();
+      return;
+    }
+    boolean empty = m.selected.isEmpty();
+    for (int i = 0; i < ids.length; i++) {
+      View item = getChildAt(i);
+      boolean enabled = !(m.selecting && empty && ids[i] == 13);
+      if (item.isEnabled() != enabled) {
+        item.setEnabled(enabled);
+        invalidate();
+      }
+      String hint =
+          ids[i] == 4 && !empty
+              ? "Move to bin"
+              : ids[i] == 14 && !empty ? "Selection options" : labels[ids[i]];
+      if (!hint.equals(item.getContentDescription())) {
+        item.setContentDescription(hint);
+        item.setTooltipText(hint);
+      }
+    }
+  }
+
+  void choose(int i) {
+    if (!tools && !picking) {
       navigate(m, i);
       return;
     }
-    switch (ids[i]) {
+    switch (picking ? actions[i] : ids[i]) {
+      case 15:
+        m.clipboard(new ArrayList<>(m.selected), true);
+        break;
+      case 16:
+        m.clearSelection();
+        break;
+      case 17:
+        m.tools.invert();
+        break;
+      case 18:
+        m.restore(new ArrayList<>(m.selected));
+        break;
+      case 19:
+        m.remove(new ArrayList<>(m.selected), true);
+        break;
       case 0:
         m.go(0);
         break;
       case 4:
-        m.go(3);
+        if (!m.selected.isEmpty()) m.remove(new ArrayList<>(m.selected), false);
+        else m.go(3);
         break;
       case 5:
         if (!m.root.equals(m.dir)) m.openDir(m.dir.getParentFile());
@@ -298,21 +439,24 @@ final class Dock extends LinearLayout {
         m.navx.dualToggle();
         break;
       case 13:
-        m.beginCopy();
+        if (!m.selected.isEmpty()) m.clipboard(new ArrayList<>(m.selected), false);
+        else m.beginCopy();
         break;
       case 14:
-        m.options();
+        if (!m.selected.isEmpty()) m.selectionOptions();
+        else m.options();
         break;
     }
   }
 
   @Override
   public boolean onInterceptTouchEvent(MotionEvent e) {
+    if (m.selecting) return false;
     if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
       start = e.getX();
       dragging = false;
-      View selected = getChildAt(active);
-      fromActive = start >= selected.getLeft() && start <= selected.getRight();
+      View selected = tools ? null : getChildAt(active);
+      fromActive = selected != null && start >= selected.getLeft() && start <= selected.getRight();
     }
     if (e.getActionMasked() == MotionEvent.ACTION_MOVE
         && Math.abs(e.getX() - start) > m.dp(7)
@@ -336,12 +480,12 @@ final class Dock extends LinearLayout {
   void track(float x) {
     if (tools) {
       float dx = (x - start) * (rtl() ? -1 : 1);
-      slide = Math.max(0, Math.min(4, active + dx / step()));
+      slide = Math.max(0, Math.min(destinations.length - 1, active + dx / step()));
       toolMix = Math.max(0, 1 - Math.abs(dx) / m.dp(44));
     } else {
       float finger = rtl() ? getWidth() - x : x;
       int i = 0;
-      while (i < 3 && finger > anchor(i + 1)) i++;
+      while (i < destinations.length - 2 && finger > anchor(i + 1)) i++;
       float left = anchor(i);
       slide = i + Math.max(0, Math.min(1, (finger - left) / (anchor(i + 1) - left)));
       toolMix = 0;

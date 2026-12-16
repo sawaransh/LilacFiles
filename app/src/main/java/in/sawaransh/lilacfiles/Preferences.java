@@ -134,7 +134,7 @@ final class Preferences {
       link(ic_tune, "Behaviour", 0, 10);
       link(ic_storage, "Memory & Storage", 2, 6);
       group("About & Updates");
-      link(ic_info, "About", 3, 7);
+      link(ic_info, "About & GitHub updates", 3, 7);
     } else {
       LinearLayout h = m.add(box, m.row());
       m.button(h, ic_arrow_back, "Settings", this::back);
@@ -165,8 +165,41 @@ final class Preferences {
       m.gap(box, 12);
       switch (page) {
         case 1:
-          item(ic_upload_file, "Import to Workspace", 1, () -> done(() -> m.pick(m.vault)));
-          item(ic_cloud, "Other storage & cloud", 2, m.providers::locations);
+          group("Google Drive");
+          m.hint(
+              box,
+              "Choose Drive and your account in the Android file picker. If Drive is missing,"
+                  + " install it and sign in first.");
+          item(
+              ic_cloud,
+              "Back up Workspace",
+              1,
+              () ->
+                  done(
+                      () ->
+                          m.confirm(
+                              "Back up Workspace?",
+                              "This unencrypted ZIP includes hidden Workspace files. Secure, Bin"
+                                  + " and phone storage are excluded. Maximum 2 GiB and 10,000"
+                                  + " entries. Choose Drive in the picker.",
+                              "Choose destination",
+                              () -> m.drive.pick(true))));
+          item(
+              ic_history,
+              "Restore a ZIP backup",
+              0,
+              () ->
+                  done(
+                      () ->
+                          m.confirm(
+                              "Restore to Workspace?",
+                              "Pick a ZIP in Drive. Files go into a new folder without overwriting"
+                                  + " your originals.",
+                              "Choose ZIP",
+                              () -> m.drive.pick(false))));
+          item(ic_download, "Import files from Drive", 2, () -> done(() -> m.pick(m.vault)));
+          group("Other providers");
+          item(ic_cloud, "Other storage & cloud", 3, m.providers::locations);
           m.hint(
               box,
               "To back up a file, choose Save a copy to… from its menu. Export important files"
@@ -262,8 +295,15 @@ final class Preferences {
               box,
               appTitle()
                   + "\n"
-                  + "Offline file manager for Android\n\n"
+                  + "File manager for Android\n\n"
                   + "Material Symbols Rounded · Apache 2.0");
+          group("GitHub updates");
+          m.navx.toggle(box, "githubCheck", "Check on launch, once a day", false);
+          m.hint(box, "Checks release information only. You decide when to download and install.");
+          String latest = m.prefs.getString("lastRelease", "");
+          if (!latest.isEmpty()) m.hint(box, "Last release found · " + latest);
+          item(ic_sync, "Check now", 1, () -> m.updates.check(true));
+          item(ic_open_in_new, "View release on GitHub", 2, m.updates::releases);
           break;
         case 10:
           m.navx.preferences(box);
@@ -298,60 +338,7 @@ final class Preferences {
   }
 
   void configure(boolean tools) {
-    int[] ids = Dock.order(m, tools);
-    String key = tools ? Dock.TOOL_KEY : "dest";
-    m.hint(
-        box,
-        tools
-            ? "Choose a tool for each slot. New stays in slot three."
-            : "Tap a section to move it one position earlier.");
-    for (int i = 0; i < ids.length; i++) {
-      int pos = i;
-      item(
-          Dock.icons[ids[i]],
-          (i + 1) + "   " + Dock.labels[ids[i]],
-          i == 0 ? 1 : i == ids.length - 1 ? 2 : 0,
-          () -> {
-            if (!tools) {
-              int to = (pos + 4) % 5;
-              m.prefs.edit().putInt(key + pos, ids[to]).putInt(key + to, ids[pos]).apply();
-              changed(false);
-            } else if (pos == 2) m.toast("New stays in slot three");
-            else {
-              box.removeViews(2, box.getChildCount() - 2);
-              sc.scrollTo(0, 0);
-              group("Choose tool " + (pos + 1));
-              for (int j : new int[] {0, 13, 7, 4, 14, 5, 8, 9, 10, 11, 12}) {
-                item(
-                    Dock.icons[j],
-                    Dock.labels[j],
-                    3,
-                    () -> {
-                      SharedPreferences.Editor edit = m.prefs.edit();
-                      for (int k = 0; k < ids.length; k++)
-                        if (ids[k] == j) edit.putInt(key + k, ids[pos]);
-                      edit.putInt(key + pos, j).apply();
-                      changed(true);
-                    });
-              }
-            }
-          });
-    }
-    item(
-        ic_reset_settings,
-        "Reset to default",
-        3,
-        () -> {
-          SharedPreferences.Editor edit = m.prefs.edit();
-          for (int i = 0; i < ids.length; i++) edit.remove(key + i);
-          edit.apply();
-          changed(tools);
-        });
-  }
-
-  void changed(boolean tools) {
-    m.updateFooter(false);
-    show(tools ? 9 : 8);
+    new BarEditor(this, tools).show();
   }
 
   int[] palette() {
@@ -373,6 +360,7 @@ final class Preferences {
     }
     colors.put(old[1], m.panel);
     tint(m.frame, colors);
+    if (m.page == 0) m.homeTheme = m.homePalette();
     m.frame.setBackgroundColor(m.bg);
     m.updateFooter(false);
     show(4);

@@ -12,6 +12,13 @@ final class Motion {
     return ValueAnimator.areAnimatorsEnabled();
   }
 
+  static void fade(View view) {
+    if (!enabled()) return;
+    view.animate().cancel();
+    view.setAlpha(.55f);
+    view.animate().alpha(1).setDuration(155).setInterpolator(EASE).start();
+  }
+
   static void enter(View v, float x, float y) {
     v.animate().cancel();
     v.setTranslationX(enabled() ? x : 0);

@@ -53,6 +53,7 @@ public class RunTest {
   static final String[] panels = {"home", "browse", "split"};
 
   void snap(Main m, String name) throws Exception {
+    m.homeIndex.worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
     m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS);
     View v = name.equals("settings") ? m.settingsUi.sc : m.frame;
@@ -222,6 +223,83 @@ public class RunTest {
     Assert.assertTrue(action(m.dialog.getWindow().getDecorView(), label).performClick());
   }
 
+  void swipePage(Main m, boolean right) {
+    idle();
+    long t = SystemClock.uptimeMillis();
+    for (int action : new int[] {0, 2, 1}) {
+      int delta = action == 0 ? 0 : action == 2 ? 90 : 180;
+      MotionEvent e =
+          MotionEvent.obtain(
+              t, t + delta, action, m.dp(right ? 70 + delta : 300 - delta), m.dp(240), 0);
+      m.dispatchTouchEvent(e);
+      e.recycle();
+    }
+    idle();
+  }
+
+  @Test
+  public void swipeDestinationsAndFloatingSelection() throws Exception {
+    Main m = start();
+    snap(m, "swipeHome");
+    for (int target : new int[] {1, 6, 2, 3}) {
+      swipePage(m, false);
+      Assert.assertEquals(target, m.page);
+      Assert.assertNull(m.dialog);
+    }
+    for (int target : new int[] {2, 6, 1, 0}) {
+      swipePage(m, true);
+      Assert.assertEquals(target, m.page);
+      Assert.assertNull(m.dialog);
+    }
+    Assert.assertEquals(1, m.tabs.size());
+    File file = new File(m.root, "Petal.png");
+    file.createNewFile();
+    m.category = 0;
+    m.go(4);
+    snap(m, "galleryNormal");
+    Dock original = dock(m);
+    int y = original.getTop();
+    m.toggle(file);
+    idle();
+    Assert.assertSame(original, dock(m));
+    Assert.assertTrue(original.picking);
+    Assert.assertEquals("Copy", original.getChildAt(0).getContentDescription());
+    Assert.assertEquals("Move to bin", original.getChildAt(3).getContentDescription());
+    Assert.assertEquals(1, original.actionMix, .001f);
+    Assert.assertEquals(y, original.getTop());
+    snap(m, "gallerySelection");
+    m.back();
+    idle();
+    Assert.assertSame(original, dock(m));
+    Assert.assertFalse(original.picking);
+    Assert.assertEquals(0, original.actionMix, .001f);
+    m.go(3);
+    Dock bin = dock(m);
+    m.toggle(file);
+    Assert.assertSame(bin, dock(m));
+    Assert.assertEquals("Restore", bin.getChildAt(3).getContentDescription());
+    bin.choose(0);
+    Assert.assertTrue(m.selected.isEmpty());
+  }
+
+  @Test
+  public void apkPermissionAndInstaller() throws Exception {
+    Main m = start();
+    File apk = new File(m.root, "Demo.APK");
+    java.nio.file.Files.writeString(apk.toPath(), "intent test");
+    Shadows.shadowOf(m.getPackageManager()).setCanRequestPackageInstalls(false);
+    m.open(apk);
+    android.content.Intent request = Shadows.shadowOf(m).getNextStartedActivity();
+    Assert.assertEquals(android.content.Intent.ACTION_VIEW, request.getAction());
+    Assert.assertEquals(Reader.APK_MIME, request.getType());
+    Assert.assertEquals("content", request.getData().getScheme());
+    Assert.assertEquals(
+        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, request.getFlags() & 3);
+    Shadows.shadowOf(m.getPackageManager()).setCanRequestPackageInstalls(true);
+    m.open(apk);
+    Assert.assertEquals(Reader.APK_MIME, Shadows.shadowOf(m).getNextStartedActivity().getType());
+  }
+
   @Test
   public void navigationAndTransfers() throws Exception {
     Main m = start();
@@ -239,18 +317,20 @@ public class RunTest {
     new File(downloads, "Matchday.pdf").createNewFile();
     m.openDir(docs);
     snap(m, "single");
-    long t = SystemClock.uptimeMillis();
-    int[] pos = new int[2];
-    m.body.getLocationOnScreen(pos);
-    float y = pos[1] + m.dp(30);
-    m.navx.gesture(MotionEvent.obtain(t, t, 0, 800, y, 0));
-    Assert.assertTrue(m.navx.gesture(MotionEvent.obtain(t, t + 90, 1, 150, y, 0)));
-    idle();
+    m.navx.newTab(m.root);
     Assert.assertEquals(2, m.tabs.size());
-    Assert.assertEquals(m.root, m.dir);
-    m.navx.swipe(-1);
+    m.navx.switchTab(0);
     Assert.assertEquals(docs, m.dir);
-    m.navx.swipe(-1);
+    swipePage(m, false);
+    Assert.assertEquals(6, m.page);
+    Assert.assertEquals(2, m.tabs.size());
+    swipePage(m, true);
+    Assert.assertEquals(1, m.page);
+    Assert.assertEquals(docs, m.dir);
+    swipePage(m, true);
+    Assert.assertEquals(0, m.page);
+    Assert.assertNull(m.dialog);
+    swipePage(m, true);
     click(m, "Starred");
     Assert.assertEquals(2, m.page);
     m.navx.closeTab(1);
@@ -327,6 +407,74 @@ public class RunTest {
     return (Dock) ((ViewGroup) m.footer.getChildAt(m.footer.getChildCount() - 1)).getChildAt(0);
   }
 
+  @Test
+  public void homeSurvivesNavigationAndRefreshesInPlace() throws Exception {
+    Main m = start();
+    for (int i = 0; i < 12; i++) {
+      File file = new File(m.root, "item" + i + ".txt");
+      file.createNewFile();
+      file.setLastModified(1700000000000L + i * 1000);
+    }
+    m.homeIndex.invalidate();
+    m.render();
+    snap(m, "homeWarm");
+    Assert.assertEquals("12 files", m.homeCounts[3].getText().toString());
+    Assert.assertEquals(6, m.homeRecent.getChildCount());
+    Assert.assertEquals("item11.txt", ((FileCell) m.homeRecent.getChildAt(0)).file.getName());
+    m.homeScroll.scrollTo(0, 90);
+    int scroll = m.homeScroll.getScrollY();
+    Assert.assertTrue(scroll > 0);
+    View body = m.body, gauge = m.gauge, row = m.homeRecent.getChildAt(0);
+    HomeIndex.Result index = m.displayedHome;
+    m.go(1);
+    m.go(2);
+    m.go(0);
+    Assert.assertSame(body, m.body);
+    Assert.assertSame(gauge, m.gauge);
+    Assert.assertSame(row, m.homeRecent.getChildAt(0));
+    snap(m, "homeReturn");
+    Assert.assertSame(index, m.displayedHome);
+    Assert.assertEquals(scroll, m.homeScroll.getScrollY());
+    m.job(
+        () -> {
+          File f = new File(m.root, "latest.txt");
+          f.createNewFile();
+          return "Added";
+        },
+        null);
+    waitJob(m);
+    snap(m, "homeWrite");
+    Assert.assertSame(body, m.body);
+    Assert.assertEquals("13 files", m.homeCounts[3].getText().toString());
+    Assert.assertEquals("latest.txt", ((FileCell) m.homeRecent.getChildAt(0)).file.getName());
+  }
+
+  @Test
+  public void homeScopeAndInFlightNavigation() throws Exception {
+    Main m = start();
+    File bin = new File(m.root, Disk.BIN);
+    bin.mkdir();
+    new File(bin, "discarded.jpg").createNewFile();
+    new File(m.root, ".private.jpg").createNewFile();
+    new File(m.root, "visible.jpg").createNewFile();
+    m.homeIndex.invalidate();
+    m.render();
+    m.go(1);
+    snap(m, "homeOffstage");
+    Assert.assertEquals(1, m.homeIndex.result.counts[0]);
+    m.go(0);
+    Assert.assertEquals("1 file", m.homeCounts[0].getText().toString());
+    m.hidden = true;
+    m.render();
+    snap(m, "homeHidden");
+    Assert.assertEquals(2, m.homeIndex.result.counts[0]);
+    m.hidden = false;
+    m.render();
+    Assert.assertEquals(0, m.homeRecent.getChildCount());
+    snap(m, "homeVisible");
+    Assert.assertEquals("visible.jpg", ((FileCell) m.homeRecent.getChildAt(0)).file.getName());
+  }
+
   void dragEvent(Dock bar, int action, float x) {
     MotionEvent e = MotionEvent.obtain(0, 16, action, x, bar.getHeight() / 2f, 0);
     bar.dispatchTouchEvent(e);
@@ -371,6 +519,8 @@ public class RunTest {
     Assert.assertTrue(action(m.footer, "Copy").isEnabled());
     action(m.footer, "Copy").performClick();
     Assert.assertEquals(java.util.List.of(f), m.clip);
+    Assert.assertSame(bar, dock(m));
+    Assert.assertNotNull(action(m.footer, "Copy here"));
     Assert.assertFalse(m.move);
     Assert.assertEquals(epoch, m.epoch);
     dock(m).choose(5);
@@ -379,6 +529,75 @@ public class RunTest {
     dock(m).choose(4);
     Assert.assertEquals(3, m.page);
     Assert.assertTrue(f.exists());
+  }
+
+  @Test
+  public void createAndBrowseZip() throws Exception {
+    Main m = start();
+    File file = new File(m.root, "Note.txt");
+    java.nio.file.Files.writeString(file.toPath(), "local note");
+    m.compress(java.util.List.of(file));
+    click(m, "Create archive");
+    waitJob(m);
+    waitFor(m, "Note.txt");
+    File zip = new File(m.root, "Note.txt.zip");
+    Assert.assertTrue(zip.isFile());
+    click(m, "Extract all");
+    waitJob(m);
+    Assert.assertNotEquals(m.root, m.dir);
+    Assert.assertEquals(
+        "local note", java.nio.file.Files.readString(new File(m.dir, "Note.txt").toPath()));
+  }
+
+  @Test
+  public void backupAndRestoreThroughDocumentStreams() throws Exception {
+    Main m = start();
+    File nested = new File(m.vault, "Nested");
+    Assert.assertTrue(nested.mkdirs());
+    java.nio.file.Files.writeString(new File(nested, "hidden.txt").toPath(), "workspace data");
+    File bin = new File(m.vault, Disk.BIN);
+    bin.mkdirs();
+    new File(bin, "skip.txt").createNewFile();
+    android.net.Uri uri = android.net.Uri.parse("content://test.provider/backup.zip");
+    android.content.Intent result = new android.content.Intent().setData(uri);
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    Shadows.shadowOf(m.getContentResolver()).registerOutputStream(uri, bytes);
+    m.onActivityResult(DriveBackup.BACKUP, Main.RESULT_OK, result);
+    waitJob(m);
+    Assert.assertTrue(bytes.size() > 0);
+    Shadows.shadowOf(m.getContentResolver())
+        .registerInputStream(uri, new ByteArrayInputStream(bytes.toByteArray()));
+    m.onActivityResult(DriveBackup.RESTORE, Main.RESULT_OK, result);
+    waitJob(m);
+    Assert.assertEquals("Restored Workspace", m.dir.getName());
+    Assert.assertEquals(
+        "workspace data",
+        java.nio.file.Files.readString(new File(m.dir, "Nested/hidden.txt").toPath()));
+    Assert.assertFalse(new File(m.dir, Disk.BIN).exists());
+    Assert.assertTrue(new File(nested, "hidden.txt").exists());
+  }
+
+  @Test
+  public void updatePolicyAndBarSizes() throws Exception {
+    Main m = start();
+    Assert.assertFalse(m.updates.checking);
+    Assert.assertTrue(Updates.newer("v1.10.0", "1.9.9"));
+    Assert.assertFalse(Updates.newer("v1.7.0", "1.7.0"));
+    Assert.assertFalse(Updates.newer("v1.8.0-beta", "1.7.0"));
+    m.prefs.edit().putString("mainLayout", "0,1").putString("browseLayout", "13").apply();
+    m.render();
+    snap(m, "shortNav");
+    Assert.assertEquals(2, dock(m).getChildCount());
+    dock(m).choose(1);
+    snap(m, "shortTools");
+    Assert.assertEquals(1, dock(m).getChildCount());
+    m.go(2);
+    File one = new File(m.vault, "A.txt");
+    one.createNewFile();
+    m.toggle(one);
+    Assert.assertEquals(5, dock(m).getChildCount());
+    m.clearSelection();
+    Assert.assertEquals(2, dock(m).getChildCount());
   }
 
   @Test
@@ -392,7 +611,8 @@ public class RunTest {
     click(m, "Label the current page");
     Assert.assertFalse(dock(m).captions);
     click(m, "Browse tools");
-    click(m, "6   More");
+    click(m, "More");
+    Assert.assertEquals(5, Dock.order(m, true).length);
     click(m, "Tasks");
     Assert.assertEquals(8, Dock.order(m, true)[5]);
     click(m, "Reset to default");
@@ -441,9 +661,20 @@ public class RunTest {
     m.options();
     Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Select all"));
     m.close();
+    Dock unchanged = dock(m);
+    int topBefore = m.listView.getTop();
     dock(m).choose(3);
     Assert.assertEquals(1, m.selected.size());
-    Assert.assertEquals(5, ((ViewGroup) m.footer.getChildAt(0)).getChildCount());
+    snap(m, "selectedDock");
+    Assert.assertSame(unchanged, dock(m));
+    Assert.assertEquals(topBefore, m.listView.getTop());
+    Assert.assertEquals(6, unchanged.getChildCount());
+    Assert.assertEquals(0, m.footer.getTranslationY(), 0);
+    Assert.assertEquals("Move to bin", unchanged.getChildAt(4).getContentDescription());
+    unchanged.choose(4);
+    Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Move to bin"));
+    m.close();
+    Assert.assertTrue(new File(m.root, "one.txt").exists());
     m.back();
     dock(m).choose(0);
     dock(m).choose(2);

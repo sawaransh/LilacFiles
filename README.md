@@ -2,7 +2,7 @@
   <img src="docs/icon.svg" width="90" alt="">
   <h1>Lilac Files</h1>
   <p>A native Android file manager with folder tabs, split view and built-in media playback.</p>
-  <p><strong>Android 12+</strong> · Works offline · No internet permission</p>
+  <p><strong>Android 12+</strong> · Offline file management · Optional GitHub update checks</p>
   <p>
     <a href="https://github.com/sawaransh/LilacFiles/releases/latest"><strong>Download the latest APK</strong></a>
     &nbsp; · &nbsp; <a href="docs/guide.md">User guide</a>
@@ -14,10 +14,21 @@
 | :---: | :---: | :---: |
 | ![Home with storage, file categories and recent documents](docs/screenshots/home.png) | ![Workspace in dark mode with the six Browse actions](docs/screenshots/browse.png) | ![Documents and Download open in separate panels](docs/screenshots/split.png) |
 
+## Read, organize and back up
+
+| PDF reader | Navigation editor | Google Drive |
+| :---: | :---: | :---: |
+| ![PDF with page scrubber, zoom and rotation](docs/screenshots/reader.png) | ![Drag handles and Browse tool switches](docs/screenshots/navigation.png) | ![Workspace backup, restore and import options](docs/screenshots/backup.png) |
+
+- **Read a PDF** from a folder or inside a ZIP. Drag the page slider or tap the page number. Local documents remember where you stopped.
+- **Create a ZIP** from a selection, choose the destination and browse the result. Extract one file or unpack the archive into a new folder.
+- **Back up Workspace** from Settings → Data & Backup. Choose Google Drive in Android’s picker. Restore to a separate folder or import individual files. Backups are unencrypted and exclude Secure and Bin.
+- **Check for updates** from Settings → About & GitHub updates. Automatic checks are off by default. Enabling them checks on launch up to once daily. Downloads and installs always require your action.
+
 ## Try it in a minute
 
 1. Install the APK from [Releases](https://github.com/sawaransh/LilacFiles/releases/latest). Open **Workspace** and tap **Import** to try it with copies of a few files.
-2. Open **Browse** and tap **+** beside the folder tab. Swipe across the file list to switch tabs, or tap the split icon to see two folders at once.
+2. Open **Browse** and tap **+** beside the folder tab. Tap a tab to switch folders or use split view to see two at once. Swiping across the list changes app sections.
 3. Hold a file icon and drag it to the other panel’s header. Choose **Copy here** or **Move here**. Open **More → Tasks & clipboard** to review the operation or undo the last move.
 
 ## Everyday shortcuts
@@ -28,7 +39,7 @@
 | Organize a batch | Select several files and open **More** to rename them in sequence or create a ZIP. |
 | Review photos | Swipe between images, pinch to zoom or swipe up at normal zoom for details. |
 | Skim a video | Drag horizontally to scrub. Swipe vertically on the left for brightness or on the right for volume. |
-| Make the controls yours | Open **Settings → Navigation bars** to reorder sections, assign Browse tools and change labels or gestures. |
+| Make the controls yours | Open **Settings → Navigation bars** to drag rows, switch tools on or off and change labels or gestures. |
 
 <details>
 <summary><strong>More screenshots</strong> · Grid, dark mode and settings</summary>
@@ -38,6 +49,10 @@
 | ![Workspace in grid view with two tabs](docs/screenshots/lightgrid.png) | ![Home with the dark lavender palette](docs/screenshots/night.png) | ![Settings with navigation and appearance options](docs/screenshots/settings.png) |
 
 </details>
+
+## Installing APKs
+
+Tap a local APK to open the Android installer. Android may request permission to install apps from this source. For version information and declared permissions, choose **Package details** in the file menu.
 
 ## Where your files live
 

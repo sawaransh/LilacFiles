@@ -110,18 +110,23 @@ final class FileCell extends LinearLayout {
   }
 
   FileCell bind(File f) {
+    return bind(f, null);
+  }
+
+  FileCell bind(File f, HomeIndex.Entry metadata) {
     if (f.equals(file)) {
       updateSelection(false);
       return this;
     }
     file = f;
-    int k = Disk.kind(f);
+    int k = metadata == null ? Disk.kind(f) : metadata.kind;
     folder = k < 0;
     String shown = f.getName();
     if (!folder && !m.navx.pref("extension", true) && shown.lastIndexOf('.') > 0)
       shown = shown.substring(0, shown.lastIndexOf('.'));
     name.setText(shown);
-    long modified = f.lastModified(), length = folder ? 0 : f.length();
+    long modified = metadata == null ? f.lastModified() : metadata.time,
+        length = metadata != null ? metadata.size : folder ? 0 : f.length();
     String details = folder ? "Folder" : m.size(length);
     if (!tile)
       details +=
