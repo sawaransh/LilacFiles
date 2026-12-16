@@ -12,13 +12,13 @@
 
 | Home | Browse | Split view |
 | :---: | :---: | :---: |
-| ![Home with storage, file categories and recent documents](docs/screenshots/home.png) | ![Workspace in dark mode with the five Browse actions](docs/screenshots/browse.png) | ![Documents and Download open in separate panels](docs/screenshots/split.png) |
+| ![Home with storage, file categories and recent documents](docs/screenshots/home.png) | ![Workspace in dark mode with the six Browse actions](docs/screenshots/browse.png) | ![Documents and Download open in separate panels](docs/screenshots/split.png) |
 
 ## Try it in a minute
 
 1. Install the APK from [Releases](https://github.com/sawaransh/LilacFiles/releases/latest). Open **Workspace** and tap **Import** to try it with copies of a few files.
 2. Open **Browse** and tap **+** beside the folder tab. Swipe across the file list to switch tabs, or tap the split icon to see two folders at once.
-3. Hold a file icon and drag it to the other panel’s header. Choose **Copy here** or **Move here**. Open **Tasks** to review the operation or undo the last move.
+3. Hold a file icon and drag it to the other panel’s header. Choose **Copy here** or **Move here**. Open **More → Tasks & clipboard** to review the operation or undo the last move.
 
 ## Everyday shortcuts
 

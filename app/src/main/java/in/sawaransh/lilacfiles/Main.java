@@ -69,6 +69,7 @@ public class Main extends Activity {
   final Preferences settingsUi = new Preferences(this);
   float sectionX, sectionY;
   boolean sectionSwipe;
+  Dock dock;
   final Undo undo = new Undo(this);
   final Navigator navx = new Navigator(this);
   final Builtins viewers = new Builtins(this);
@@ -116,7 +117,12 @@ public class Main extends Activity {
     float dx = e.getX() - sectionX, dy = e.getY() - sectionY;
     if (a == 3 || e.getPointerCount() > 1 || Math.abs(dy) > Math.max(dp(14), Math.abs(dx) * .7f)) {
       sectionSwipe = false;
+      if (dock != null) dock.settle();
       return false;
+    }
+    if (a == MotionEvent.ACTION_MOVE && dock != null && Math.abs(dx) > dp(8)) {
+      dock.preview(
+          dx / dp(128) * (frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1));
     }
     if (a == MotionEvent.ACTION_UP) {
       sectionSwipe = false;
@@ -125,9 +131,11 @@ public class Main extends Activity {
             Dock.position(this)
                 + (dx < 0 ? 1 : -1)
                     * (frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1);
-        frame.post(() -> Dock.navigate(this, target));
+        if (target >= 0 && target < 5) frame.post(() -> Dock.navigate(this, target));
+        else if (dock != null) dock.settle();
         return true;
       }
+      if (dock != null) dock.settle();
     }
     return false;
   }
@@ -340,11 +348,11 @@ public class Main extends Activity {
   void colors() {
     int mode = prefs.getInt("mode", 0);
     dark = mode == 0 ? (getResources().getConfiguration().uiMode & 48) == 32 : mode == 2;
-    boolean dyn = prefs.getBoolean("dyn", true);
-    bg = dark ? 0xff121116 : 0xfff8f6fc;
+    boolean dyn = prefs.getBoolean("dyn", false);
+    bg = dark ? 0xff17141d : 0xfffaf8fc;
     fg = dark ? 0xffedeaf3 : 0xff201c29;
     sub = dark ? 0xffc9c3d2 : 0xff625d6b;
-    accent = dark ? 0xffceb8ff : 0xff64419b;
+    accent = dark ? 0xffd5bced : 0xff70538f;
     if (dyn) {
       bg =
           getColor(dark ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_10);
@@ -526,7 +534,7 @@ public class Main extends Activity {
   }
 
   void back() {
-    if (!selected.isEmpty()) {
+    if (selecting) {
       clearSelection();
     } else if (page == 5) go(prev);
     else if (page == 1 && navx.pref("lastFolder", false) && !navx.past.isEmpty())
@@ -617,9 +625,11 @@ public class Main extends Activity {
     }
     if (!selecting && page != 5) {
       LinearLayout holder = add(footer, row());
-      pad(holder, 12, 6);
-      put(holder, new Dock(this), MATCH, WRAP, 0);
-    }
+      holder.setGravity(Gravity.CENTER);
+      holder.setPadding(dp(10), dp(7), dp(10), dp(14));
+      dock = new Dock(this, dock);
+      put(holder, dock, WRAP, WRAP, 0);
+    } else dock = null;
     if (animate) Motion.enter(footer, 0, dp(8));
     navx.updateHeaders();
   }
@@ -633,6 +643,7 @@ public class Main extends Activity {
 
   class Bloom extends View {
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Drawable petals = getDrawable(mark).mutate();
     final float used;
     float progress;
 
@@ -657,12 +668,10 @@ public class Main extends Activity {
     protected void onDraw(Canvas c) {
       float r = getWidth() / 2f;
       c.translate(r, getHeight() / 2f);
-      paint.setColor(accent);
-      c.drawCircle(0, 0, r * .83f, paint);
-      for (int i = 0; i < 10; i++) {
-        c.drawCircle(0, -r * .735f, r * .264f, paint);
-        c.rotate(36f);
-      }
+      int bound = Math.round(r * 1.88f);
+      petals.setTint(accent);
+      petals.setBounds(-bound, -bound, bound, bound);
+      petals.draw(c);
       paint.setColor(chip);
       c.drawCircle(0, 0, r * .67f, paint);
       paint.setColor(accent);
@@ -692,8 +701,9 @@ public class Main extends Activity {
     pad(body, 18, 10);
     LinearLayout h = add(body, row());
     button(h, ic_menu, "Locations", navx::drawer);
-    gap(h, 4);
-    put(h, one("Files", 32, fg, true), 0, WRAP, 1);
+    put(h, icon(mark, accent), 42, 42, 0);
+    TextView wordmark = put(h, one("Lilac Files", 25, fg, true), 0, 44, 1);
+    wordmark.setAutoSizeTextTypeUniformWithConfiguration(14, 25, 1, 2);
     button(h, ic_search, "Search files", this::search);
     button(h, ic_settings, "Settings", this::settings);
     gap(body, 17);
@@ -1331,8 +1341,19 @@ public class Main extends Activity {
     selectionChanged();
   }
 
+  void beginCopy() {
+    if (listView == null || listView.getCount() == 0) {
+      toast("No items to copy");
+      return;
+    }
+    selectionChanged(true);
+  }
+
   void selectionChanged() {
-    boolean active = !selected.isEmpty();
+    selectionChanged(!selected.isEmpty());
+  }
+
+  void selectionChanged(boolean active) {
     if (selecting != active) {
       selecting = active;
       if (active && page == 5) hideKeyboard();
@@ -1346,7 +1367,19 @@ public class Main extends Activity {
       updateFooter(true);
     }
     if (active) {
-      selectionCount.setText(selected.size() + " selected");
+      boolean empty = selected.isEmpty();
+      selectionCount.setText(empty ? "Select items to copy" : selected.size() + " selected");
+      if (page == 1) {
+        View star = selectionBar.getChildAt(2);
+        star.setVisibility(empty ? View.INVISIBLE : View.VISIBLE);
+        ViewGroup row = (ViewGroup) footer.getChildAt(footer.getChildCount() - 1);
+        for (int i = 0; i < row.getChildCount(); i++) {
+          View action = row.getChildAt(i);
+          boolean enabled = !empty || i == 2;
+          action.setEnabled(enabled);
+          action.setAlpha(enabled ? 1f : .38f);
+        }
+      }
       if (page != 3)
         moreSelection.setContentDescription(
             selected.size() == 1 ? "File options" : "Batch actions");
@@ -1370,6 +1403,14 @@ public class Main extends Activity {
     row.setMinimumHeight(dp(70));
     row.setBackgroundColor(raised);
     pad(row, 6, 5);
+    if (page == 1) {
+      row.setMinimumHeight(dp(58));
+      row.setBackground(shape(raised, 32));
+      LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) row.getLayoutParams();
+      params.width = Math.min(dp(282), getResources().getDisplayMetrics().widthPixels - dp(24));
+      params.gravity = Gravity.CENTER_HORIZONTAL;
+      params.setMargins(0, dp(7), 0, dp(14));
+    }
     if (page == 3) {
       action(row, ic_close, "Cancel", this::clearSelection);
       action(row, ic_select_all, "Select all", this::selectAll);
@@ -1395,11 +1436,14 @@ public class Main extends Activity {
   }
 
   View action(LinearLayout row, int symbol, String label, Runnable run) {
-    LinearLayout item = put(row, col(), 0, 60, 1);
+    LinearLayout item = put(row, col(), 0, page == 1 ? 48 : 60, 1);
     item.setGravity(Gravity.CENTER);
     put(item, icon(symbol, onChip), 24, 24, 0);
-    gap(item, 4);
-    put(item, one(label, 12, onChip, true), WRAP, WRAP, 0);
+    if (page == 1) item.setContentDescription(label);
+    else {
+      gap(item, 4);
+      put(item, one(label, 12, onChip, true), WRAP, WRAP, 0);
+    }
     touch(item, 0, 20, run);
 
     return item;
@@ -1740,6 +1784,7 @@ public class Main extends Activity {
           "Only items moved here by Lilac appear. They stay in .LilacBin in this storage location"
               + " until you restore or delete them. Restore them before uninstalling.");
     if (page == 1) {
+      option(l, ic_content_paste, "Tasks & clipboard", navx::tasks);
       undo.offer(l);
       if (!dir.equals(root))
         option(

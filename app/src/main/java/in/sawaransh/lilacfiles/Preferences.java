@@ -16,7 +16,9 @@ final class Preferences {
   LinearLayout box;
   ScrollView sc;
   Dialog owner;
-  int screen;
+  int screen = -1;
+  boolean refreshOnClose;
+  final int[] scrollPositions = new int[11];
 
   Preferences(Main m) {
     this.m = m;
@@ -24,7 +26,8 @@ final class Preferences {
 
   private String appTitle() {
     try {
-      return "Lilac Files " + m.getPackageManager().getPackageInfo(m.getPackageName(), 0).versionName;
+      return "Lilac Files "
+          + m.getPackageManager().getPackageInfo(m.getPackageName(), 0).versionName;
     } catch (android.content.pm.PackageManager.NameNotFoundException e) {
       return "Lilac Files";
     }
@@ -34,6 +37,23 @@ final class Preferences {
     box = m.sheet("Settings");
     owner = m.dialog;
     sc = (ScrollView) box.getParent();
+    sc.getLayoutParams().height = MATCH;
+    sc.setFillViewport(true);
+    sc.setVerticalScrollBarEnabled(false);
+    screen = -1;
+    Arrays.fill(scrollPositions, 0);
+    if (android.os.Build.VERSION.SDK_INT >= 33)
+      owner
+          .getOnBackInvokedDispatcher()
+          .registerOnBackInvokedCallback(
+              android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+    else
+      owner.setOnKeyListener(
+          (dialog, key, event) -> {
+            if (key != KeyEvent.KEYCODE_BACK) return false;
+            if (event.getAction() == KeyEvent.ACTION_UP) back();
+            return true;
+          });
     owner.setOnDismissListener(
         d -> {
           if (m.dialog == d) m.dialog = null;
@@ -41,9 +61,16 @@ final class Preferences {
             box = null;
             sc = null;
             owner = null;
+            if (refreshOnClose && !m.isFinishing() && !m.isDestroyed()) m.refresh();
+            refreshOnClose = false;
           }
         });
     show(0);
+  }
+
+  void back() {
+    if (screen == 0) owner.cancel();
+    else show(screen == 8 || screen == 9 ? 5 : 0);
   }
 
   void group(String title) {
@@ -78,6 +105,8 @@ final class Preferences {
   }
 
   void show(int page) {
+    int previous = screen;
+    if (previous >= 0) scrollPositions[previous] = sc.getScrollY();
     screen = page;
     box.removeViews(1, box.getChildCount() - 1);
     GradientDrawable bg = m.shape(m.bg, 0);
@@ -88,9 +117,9 @@ final class Preferences {
       LinearLayout brand = m.add(box, m.col());
       brand.setGravity(Gravity.CENTER);
       m.gap(brand, 7);
-      ImageView badge = m.put(brand, m.icon(ic_folder_fill, m.onChip), 72, 72, 0);
-      badge.setBackground(m.shape(m.chip, 36));
-      m.pad(badge, 17, 17);
+      ImageView badge = m.put(brand, m.icon(mark, 0xffe1ccfa), 72, 72, 0);
+      badge.setBackground(m.shape(0xff321352, 36));
+
       m.gap(brand, 14);
       m.put(brand, m.label("Lilac Files", 21, m.fg, true), WRAP, WRAP, 0);
       group("Management");
@@ -102,13 +131,13 @@ final class Preferences {
       link(ic_fingerprint, "Privacy & Security", 0, 3);
       link(ic_palette, "Look & Feel", 0, 4);
       link(ic_swipe, "Navigation bars", 0, 5);
-      item(ic_tune, "Behaviour", 0, m.navx::preferences);
+      link(ic_tune, "Behaviour", 0, 10);
       link(ic_storage, "Memory & Storage", 2, 6);
       group("About & Updates");
       link(ic_info, "About", 3, 7);
     } else {
       LinearLayout h = m.add(box, m.row());
-      m.button(h, ic_arrow_back, "Settings", () -> show(page >= 8 ? 5 : 0));
+      m.button(h, ic_arrow_back, "Settings", this::back);
       m.put(
           h,
           m.one(
@@ -122,7 +151,8 @@ final class Preferences {
                     "Memory & Storage",
                     "About",
                     "Main navigation",
-                    "Browse tools"
+                    "Browse tools",
+                    "Behaviour"
                   }
                   [page],
               20,
@@ -155,7 +185,9 @@ final class Preferences {
               "Hidden files · " + (m.hidden ? "On" : "Off"),
               2,
               () -> {
-                m.navx.hidden();
+                m.hidden = !m.hidden;
+                m.prefs.edit().putBoolean("hidden", m.hidden).apply();
+                refreshOnClose = true;
                 show(3);
               });
           m.hint(
@@ -178,7 +210,7 @@ final class Preferences {
                 });
           }
           group("Colours");
-          boolean dyn = m.navx.pref("dyn", true);
+          boolean dyn = m.navx.pref("dyn", false);
           item(
               ic_palette,
               "Phone colours · " + (dyn ? "On" : "Off"),
@@ -192,8 +224,8 @@ final class Preferences {
         case 5:
           link(ic_home, "Main navigation", 1, 8);
           link(ic_folder_open, "Browse tools", 2, 9);
-          flag("dockLabels", "Show labels");
-          flag("dockSwipe", "Slide between sections");
+          m.navx.toggle(box, "dockLabels", "Label the current page", true);
+          m.navx.toggle(box, "dockSwipe", "Slide between sections", true);
           break;
         case 6:
           item(
@@ -228,61 +260,76 @@ final class Preferences {
         case 7:
           m.hint(
               box,
-              appTitle() + "\n"
+              appTitle()
+                  + "\n"
                   + "Offline file manager for Android\n\n"
                   + "Material Symbols Rounded · Apache 2.0");
+          break;
+        case 10:
+          m.navx.preferences(box);
           break;
         default:
           configure(page == 9);
       }
     }
-    sc.scrollTo(0, 0);
-  }
-
-  void flag(String key, String name) {
-    boolean value = m.navx.pref(key, true);
-    item(
-        value ? ic_check_circle_fill : ic_radio_button_unchecked,
-        name,
-        3,
-        () -> {
-          m.prefs.edit().putBoolean(key, !value).apply();
-          m.updateFooter(false);
-          show(5);
-        });
+    int restore = scrollPositions[page];
+    sc.scrollTo(0, restore);
+    if (restore > 0) {
+      ScrollView sheet = sc;
+      sheet
+          .getViewTreeObserver()
+          .addOnPreDrawListener(
+              new ViewTreeObserver.OnPreDrawListener() {
+                public boolean onPreDraw() {
+                  sheet.getViewTreeObserver().removeOnPreDrawListener(this);
+                  if (screen == page && sc == sheet) sheet.scrollTo(0, restore);
+                  return true;
+                }
+              });
+    }
+    if (previous >= 0 && previous != page && Motion.enabled()) {
+      int side = page > previous ? 1 : -1;
+      if (sc.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) side = -side;
+      box.animate().cancel();
+      box.setTranslationX(m.dp(24 * side));
+      box.setAlpha(.3f);
+      box.animate().alpha(1).translationX(0).setDuration(210).setInterpolator(Motion.EASE).start();
+    }
   }
 
   void configure(boolean tools) {
     int[] ids = Dock.order(m, tools);
-    String key = tools ? "tool" : "dest";
+    String key = tools ? Dock.TOOL_KEY : "dest";
     m.hint(
         box,
         tools
-            ? "Choose a tool for each slot. New stays in the centre."
+            ? "Choose a tool for each slot. New stays in slot three."
             : "Tap a section to move it one position earlier.");
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < ids.length; i++) {
       int pos = i;
       item(
           Dock.icons[ids[i]],
           (i + 1) + "   " + Dock.labels[ids[i]],
-          i == 0 ? 1 : i == 4 ? 2 : 0,
+          i == 0 ? 1 : i == ids.length - 1 ? 2 : 0,
           () -> {
             if (!tools) {
               int to = (pos + 4) % 5;
               m.prefs.edit().putInt(key + pos, ids[to]).putInt(key + to, ids[pos]).apply();
               changed(false);
-            } else if (pos == 2) m.toast("New stays in the centre");
+            } else if (pos == 2) m.toast("New stays in slot three");
             else {
               box.removeViews(2, box.getChildCount() - 2);
+              sc.scrollTo(0, 0);
               group("Choose tool " + (pos + 1));
-              for (int j : new int[] {0, 5, 7, 8, 9, 10, 11, 12}) {
+              for (int j : new int[] {0, 13, 7, 4, 14, 5, 8, 9, 10, 11, 12}) {
                 item(
                     Dock.icons[j],
                     Dock.labels[j],
                     3,
                     () -> {
                       SharedPreferences.Editor edit = m.prefs.edit();
-                      for (int k = 0; k < 5; k++) if (ids[k] == j) edit.putInt(key + k, ids[pos]);
+                      for (int k = 0; k < ids.length; k++)
+                        if (ids[k] == j) edit.putInt(key + k, ids[pos]);
                       edit.putInt(key + pos, j).apply();
                       changed(true);
                     });
@@ -296,7 +343,7 @@ final class Preferences {
         3,
         () -> {
           SharedPreferences.Editor edit = m.prefs.edit();
-          for (int i = 0; i < 5; i++) edit.remove(key + i);
+          for (int i = 0; i < ids.length; i++) edit.remove(key + i);
           edit.apply();
           changed(tools);
         });

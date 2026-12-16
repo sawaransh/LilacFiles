@@ -221,9 +221,20 @@ final class Navigator {
           boolean next = !pref(key, def);
           icon.setImageResource(next ? ic_check_circle_fill : ic_radio_button_unchecked);
           icon.setColorFilter(next ? m.accent : m.sub);
+          if (Motion.enabled()) {
+            icon.setScaleX(.76f);
+            icon.setScaleY(.76f);
+            icon.animate()
+                .scaleX(1)
+                .scaleY(1)
+                .setDuration(170)
+                .setInterpolator(Motion.EASE)
+                .start();
+          }
           item.setStateDescription(next ? "On" : "Off");
 
           m.prefs.edit().putBoolean(key, next).apply();
+          if (key.equals("dockLabels")) m.updateFooter(false);
           if (key.equals("autoDual")) {
             m.prefs.edit().remove("split").apply();
             split = false;
@@ -244,12 +255,11 @@ final class Navigator {
                   "fullName",
                   "extension",
                   "folderView")
-              .contains(key)) m.refresh();
+              .contains(key)) m.settingsUi.refreshOnClose = true;
         });
   }
 
-  void preferences() {
-    LinearLayout b = m.sheet("Browsing & gestures");
+  void preferences(LinearLayout b) {
     toggle(b, "start", "Start in last folder", false);
     toggle(b, "swipe", "Swipe between tabs", true);
     toggle(b, "cycle", "Loop through open tabs", false);

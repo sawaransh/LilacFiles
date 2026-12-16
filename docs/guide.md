@@ -2,7 +2,7 @@
 
 ## Navigation
 
-Home opens by default. Drag across the bottom bar to switch sections. Browse replaces it with Home, Up, New, Select all and Tasks. Swipe across the file list to change folder tabs. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
+Home opens by default. Drag across the bottom bar to switch sections. Only the current section displays its name by default. Browse replaces the destinations with six icons in order — **Home**, **Copy**, **New**, **Select all**, **Bin** and **More**. Tap Copy, choose files, then tap Copy again to put them on the clipboard. Bin opens the list of removed items. Swipe across the file list to change folder tabs. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
 
 Secure stores separate app-private copies. Your original stays where it was. Unlock with your device credential to copy files back to Workspace or remove them. Secure locks on pause. Clearing data or uninstalling Lilac removes these copies.
 
@@ -26,8 +26,8 @@ Drag a sheet down by its handle to dismiss it. Swipe between photos or PDF pages
 2. In Browse, swipe left past the last tab to add a tab, or right past the first to open Locations. Long-press a tab to clone, reorder or close tabs. Tap the folder title to enter a path. Long-press it to copy the path.
 3. Tap a file name to open it. Tap the icon or hold the row to select it. Hold another row to extend the selection across a range. Select multiple items and use **More** for sequential rename, ZIP, share and invert.
 4. Tap the split icon to browse two folders. Tap the inactive header to switch the active panel. Hold a file icon and drag onto a folder or panel header, then choose **Copy here** or **Move here**. Alternatively select items and use the transfer button in the destination header.
-5. Open **Tasks** for the clipboard, a session log and one level of undo for a move or rename. Copies get a numbered suffix on name collisions. A stopped batch keeps already completed changes. Keep the app open during transfers.
-6. In **Settings → Behaviour**, choose tab looping, pull-down behaviour, per-folder layout, thumbnails, haptics and other controls. Under **Look & Feel**, turn **Phone colours** off for the lavender palette. **Other storage & cloud** connects Android document providers. Import a copy for local editing, then use **Save a copy to…** to export.
+5. Open **More → Tasks & clipboard** for the clipboard, a session log and one level of undo for a move or rename. Copies get a numbered suffix on name collisions. A stopped batch keeps already completed changes. Keep the app open during transfers.
+6. In **Settings → Behaviour**, choose tab looping, pull-down behaviour, per-folder layout, thumbnails, haptics and other controls. Under **Look & Feel**, turn **Phone colours** on to replace the default lilac palette with your system colours. **Other storage & cloud** connects Android document providers. Import a copy for local editing, then use **Save a copy to…** to export.
 
 **Before uninstalling or clearing data**, export files you need from Workspace and restore items from the Bin. Workspace is app-private. Lilac stores each root's bin in `.LilacBin` with original paths recorded in app preferences. Clearing data loses that mapping.
 

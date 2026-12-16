@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.5.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.5.0) · 2026-12-16
+
+Android version code 7.
+
+- Introduced the four-petal Lilac Files mark and a softer default palette for both themes.
+- Made the navigation capsule follow drags and show only the active label by default.
+- Added a floating six-icon Browse bar with Home, Copy, New, Select all, Bin and More. The new layout resets the old five Browse shortcuts. Customize it in Settings → Navigation bars.
+- Kept settings in one sheet with animated subpages and scroll position restoration.
+
 ## [1.4.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.4.0) · 2026-12-16
 
 First GitHub release. Android version code 6.

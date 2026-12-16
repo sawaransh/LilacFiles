@@ -30,6 +30,7 @@ public class RunTest {
   }
 
   View action(View v, String title) {
+    if (v.isClickable() && title.equals(v.getContentDescription())) return v;
     if (v instanceof android.widget.TextView
         && ((android.widget.TextView) v).getText().toString().equals(title)
         && v.getParent() instanceof View
@@ -54,7 +55,7 @@ public class RunTest {
   void snap(Main m, String name) throws Exception {
     m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS);
-    View v = m.frame;
+    View v = name.equals("settings") ? m.settingsUi.sc : m.frame;
     int w = name.equals("wide") ? 2260 : 1080, h = name.equals("wide") ? 1080 : 2260;
     v.measure(
         View.MeasureSpec.makeMeasureSpec(w, 1073741824),
@@ -315,7 +316,8 @@ public class RunTest {
     Assert.assertTrue(m.tools.range(last));
     Assert.assertTrue(m.selected.size() >= 2);
     m.back();
-    m.navx.preferences();
+    m.settings();
+    click(m, "Behaviour");
     click(m, "Show file extensions");
     Assert.assertFalse(m.navx.pref("extension", true));
     m.close();
@@ -323,6 +325,89 @@ public class RunTest {
 
   Dock dock(Main m) {
     return (Dock) ((ViewGroup) m.footer.getChildAt(m.footer.getChildCount() - 1)).getChildAt(0);
+  }
+
+  void dragEvent(Dock bar, int action, float x) {
+    MotionEvent e = MotionEvent.obtain(0, 16, action, x, bar.getHeight() / 2f, 0);
+    bar.dispatchTouchEvent(e);
+    e.recycle();
+  }
+
+  @Test
+  public void dockDragAndCopy() throws Exception {
+    Main m = start();
+    File f = new File(m.root, "leaf.txt");
+    Assert.assertTrue(f.createNewFile());
+    snap(m, "dockStart");
+    Dock bar = dock(m);
+    Assert.assertTrue(bar.captions);
+    Assert.assertTrue(bar.getWidth() < m.frame.getWidth());
+    dragEvent(bar, MotionEvent.ACTION_DOWN, bar.anchor(0));
+    dragEvent(bar, MotionEvent.ACTION_MOVE, bar.anchor(0) + .65f * (bar.anchor(1) - bar.anchor(0)));
+    Assert.assertEquals(.65f, bar.slide, .02f);
+    Assert.assertEquals(0, m.page);
+    dragEvent(
+        bar, MotionEvent.ACTION_CANCEL, bar.anchor(0) + .65f * (bar.anchor(1) - bar.anchor(0)));
+    idle();
+    Assert.assertEquals(0, m.page);
+    Assert.assertEquals(0, bar.slide, .01f);
+    dragEvent(bar, MotionEvent.ACTION_DOWN, bar.anchor(0));
+    dragEvent(bar, MotionEvent.ACTION_MOVE, bar.anchor(1));
+    dragEvent(bar, MotionEvent.ACTION_UP, bar.anchor(1));
+    snap(m, "dockBrowse");
+    Assert.assertEquals(1, m.page);
+    bar = dock(m);
+    String[] names = {"Home", "Copy", "New", "Select all", "Bin", "More"};
+    for (int i = 0; i < 6; i++)
+      Assert.assertEquals(names[i], bar.getChildAt(i).getContentDescription());
+    int epoch = m.epoch;
+    bar.choose(1);
+    Assert.assertTrue(m.selecting);
+    Assert.assertFalse(action(m.footer, "Copy").isEnabled());
+    m.back();
+    Assert.assertFalse(m.selecting);
+    dock(m).choose(1);
+    m.toggle(f);
+    Assert.assertTrue(action(m.footer, "Copy").isEnabled());
+    action(m.footer, "Copy").performClick();
+    Assert.assertEquals(java.util.List.of(f), m.clip);
+    Assert.assertFalse(m.move);
+    Assert.assertEquals(epoch, m.epoch);
+    dock(m).choose(5);
+    Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Tasks & clipboard"));
+    m.close();
+    dock(m).choose(4);
+    Assert.assertEquals(3, m.page);
+    Assert.assertTrue(f.exists());
+  }
+
+  @Test
+  public void settingsNavigationStaysInSheet() throws Exception {
+    Main m = start();
+    m.settings();
+    android.app.Dialog sheet = m.dialog;
+    int epoch = m.epoch;
+    snap(m, "settings");
+    click(m, "Navigation bars");
+    click(m, "Label the current page");
+    Assert.assertFalse(dock(m).captions);
+    click(m, "Browse tools");
+    click(m, "6   More");
+    click(m, "Tasks");
+    Assert.assertEquals(8, Dock.order(m, true)[5]);
+    click(m, "Reset to default");
+    Assert.assertArrayEquals(Dock.browse, Dock.order(m, true));
+    m.settingsUi.back();
+    m.settingsUi.back();
+    click(m, "Behaviour");
+    click(m, "Show file extensions");
+    Assert.assertSame(sheet, m.dialog);
+    Assert.assertEquals(epoch, m.epoch);
+    m.settingsUi.back();
+    Assert.assertEquals(0, m.settingsUi.screen);
+    m.close();
+    idle();
+    Assert.assertEquals(epoch + 1, m.epoch);
   }
 
   @Test
@@ -339,6 +424,8 @@ public class RunTest {
     click(m, "Dark");
     Assert.assertTrue(m.dark);
     Assert.assertSame(sheet, m.dialog);
+    click(m, "Phone colours · Off");
+    Assert.assertTrue(m.prefs.getBoolean("dyn", false));
     click(m, "Phone colours · On");
     Assert.assertFalse(m.prefs.getBoolean("dyn", true));
     Assert.assertSame(sheet, m.dialog);
@@ -349,7 +436,7 @@ public class RunTest {
     new File(m.root, "one.txt").createNewFile();
     dock(m).choose(1);
     snap(m, "browse_tools14");
-    Assert.assertArrayEquals(new int[] {0, 5, 6, 7, 8}, dock(m).ids);
+    Assert.assertArrayEquals(new int[] {0, 13, 6, 7, 4, 14}, dock(m).ids);
     Assert.assertEquals(1, m.page);
     m.options();
     Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Select all"));
