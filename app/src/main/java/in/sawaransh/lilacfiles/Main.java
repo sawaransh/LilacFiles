@@ -2375,6 +2375,14 @@ public class Main extends Activity {
   }
 
   void startDeletion(List<File> items, boolean forever, boolean privateCopy) {
+    startDeletion(items, forever, privateCopy, Collections.emptyMap());
+  }
+
+  void startDeletion(
+      List<File> items,
+      boolean forever,
+      boolean privateCopy,
+      Map<File, DuplicateScan.Guard> guards) {
     if (busy
         || items.isEmpty()
         || isFinishing()
@@ -2383,6 +2391,7 @@ public class Main extends Activity {
     dockMotion.show();
     if (selecting) clearSelection();
     Deletion task = new Deletion(this, items, forever, privateCopy);
+    task.guards = guards;
     task.attach(this);
     writes.execute(task);
   }

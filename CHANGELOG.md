@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.11.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.11.0) · 2026-12-17
+
+Android version code 15.
+
+- Search exact duplicates by filename or folder and compare groups ranked by potential space savings.
+- Choose copies manually or keep the oldest or newest in each group. Review all marked files before moving them to the Bin.
+- Recheck both copies before each move and skip pairs that fail verification.
+
 ## [1.10.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.10.0) · 2026-12-17
 
 Android version code 14.

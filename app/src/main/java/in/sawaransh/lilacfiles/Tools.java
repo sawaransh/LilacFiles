@@ -256,66 +256,6 @@ final class Tools {
   }
 
   void duplicates() {
-    File scope = m.page == 1 ? m.dir : m.root;
-    boolean hidden = m.hidden;
-    LinearLayout b = m.sheet("Duplicate files");
-    Dialog d = m.dialog;
-    m.hint(
-        b, "Checking file sizes, then SHA-256 in " + m.title(scope) + ". Empty files are skipped.");
-    java.util.concurrent.Future<?> job =
-        m.images.submit(
-            () -> {
-              List<File> files = new ArrayList<>();
-              boolean partial = m.walk(scope, hidden, files, "", -1, null);
-              Map<Long, List<File>> sizes = new HashMap<>();
-              Map<String, List<File>> groups = new LinkedHashMap<>();
-              for (File f : files)
-                if (f.length() > 0)
-                  sizes.computeIfAbsent(f.length(), x -> new ArrayList<>()).add(f);
-              int missed = 0;
-              for (List<File> list : sizes.values())
-                if (list.size() > 1)
-                  for (File f : list) {
-                    if (Thread.currentThread().isInterrupted()) return;
-                    try {
-                      groups.computeIfAbsent(hashes(f, false)[0], x -> new ArrayList<>()).add(f);
-                    } catch (InterruptedIOException stop) {
-                      return;
-                    } catch (Exception ignore) {
-                      missed++;
-                    }
-                  }
-              groups.values().removeIf(items -> items.size() < 2);
-              int failed = missed;
-              m.ui.post(
-                  () -> {
-                    if (m.dialog != d) return;
-                    m.hint(
-                        b,
-                        groups.size()
-                            + " matching groups"
-                            + (partial ? " · scan limit reached" : "")
-                            + (failed > 0 ? " · " + failed + " unreadable" : ""));
-                    int shown = 0;
-                    for (List<File> list : groups.values()) {
-                      m.hint(
-                          b, list.size() + " copies · " + m.size(list.get(0).length()) + " each");
-                      for (File f : list) {
-                        if (++shown > 150) {
-                          m.hint(b, "Showing first 150 matches. Scan a smaller folder for more.");
-                          return;
-                        }
-                        m.option(
-                            b, ic_folder_open, f.getName(), () -> m.openDir(f.getParentFile()));
-                        m.hint(b, f.getParent());
-                      }
-                    }
-                  });
-            });
-    d.setOnDismissListener(
-        x -> {
-          job.cancel(true);
-          if (m.dialog == d) m.dialog = null;
-        });
+    new Duplicates(m).open();
   }
 }

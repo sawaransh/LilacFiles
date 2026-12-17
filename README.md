@@ -20,6 +20,7 @@
 | :---: | :---: | :---: |
 | ![PDF with page scrubber, zoom and rotation](docs/screenshots/reader.png) | ![Drag handles and Browse tool switches](docs/screenshots/navigation.png) | ![Folder backup, restore and import options](docs/screenshots/backup.png) |
 
+- [**Find duplicates**](docs/guide.md#find-duplicates) by content, compare folders and dates, then review extra copies before moving them to the Bin.
 - **Read a PDF** from a folder or inside a ZIP. Drag the page slider or tap the page number. Local documents remember where you stopped.
 - **Create a ZIP** from a selection, choose the destination and browse the result. Extract one file or unpack the archive into a new folder.
 - **Back up a folder** from Settings → Data & Backup. Choose Google Drive in Android’s picker. Restore to a separate folder or import individual files. Backups are unencrypted and exclude Secure and Bin.

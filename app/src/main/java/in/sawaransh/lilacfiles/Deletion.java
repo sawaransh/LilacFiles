@@ -11,6 +11,7 @@ final class Deletion implements Runnable {
   final SharedPreferences prefs;
   final List<File> items;
   final boolean permanent, privateCopy;
+  Map<File, DuplicateScan.Guard> guards = Collections.emptyMap();
   final Set<File> missing = new HashSet<>();
   final Handler main = new Handler(Looper.getMainLooper());
   final Set<File> removed = new HashSet<>();
@@ -95,6 +96,15 @@ final class Deletion implements Runnable {
               if (box.delete()) cleanup.remove("bin:" + box);
             } else {
               File box = boxes.get(file);
+              if (!guards.isEmpty()) {
+                DuplicateScan.Guard guard = guards.get(file);
+                Disk.check(
+                    guard != null
+                        && guard.remove.file.equals(file)
+                        && !guards.containsKey(guard.keep.file),
+                    "No protected copy");
+                guard.verify();
+              }
               Disk.safe(file);
               Disk.check(
                   !file.equals(root)

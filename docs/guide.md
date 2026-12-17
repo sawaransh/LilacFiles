@@ -48,6 +48,14 @@ Selection updates visible checkmarks and actions in place. Tap an icon or hold a
 
 Drag a sheet down by its handle to dismiss it. Swipe between photos or PDF pages in the preview. Short transitions and gesture feedback follow Android’s animator duration setting.
 
+## Find duplicates
+
+Open a folder in **Browse** and choose **More → Find duplicates** to scan it and its subfolders. Start at Internal storage for a wider scan. The finder skips empty files and the Bin, respects your hidden files setting and compares contents even when filenames differ.
+
+Search by name or folder. A match brings up the entire group so you can compare paths and dates. Tap individual copies to mark them, or choose **Keep oldest** or **Keep newest** and tap **Select extras**. Bulk selection affects every copy in the displayed groups, including copies in other folders. Changing the rule updates automatic selections in the displayed groups.
+
+**Review** shows all marked groups, even those hidden by your current search. Check the rows marked **Keep** and **Move to bin**. Go back to adjust your choices. Lilac rechecks both copies before each move and skips pairs it can no longer verify. Empty the Bin to reclaim storage once you have confirmed the remaining files are the ones you want.
+
 ## File operations
 
 1. Tap **Connect storage**. Browsing shared files requires Android’s All files access. Android still restricts some directories. Local file management works offline. The internet permission lets Lilac check GitHub releases when you request or enable checks.

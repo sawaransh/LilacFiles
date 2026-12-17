@@ -390,7 +390,7 @@ public class RunTest {
     Assert.assertTrue(m.listView == null || m.listView.getCount() == 0);
     m.go(1);
     m.tools.duplicates();
-    waitFor(m, "Budget.csv");
+    waitFor(m, "Select extras");
     m.close();
     m.tools.rename(java.util.List.of(a, new File(downloads, "Budget.csv")), "Table");
     click(m, "Rename");
@@ -1318,5 +1318,74 @@ public class RunTest {
     Assert.assertNull(Updates.findApk(release, "v1.10.0"));
     asset.put("digest", "");
     Assert.assertNull(Updates.findApk(release, tag));
+  }
+
+  @Test
+  public void duplicateReviewProtectsChangedFiles() throws Exception {
+    Main m = start();
+    File docs = new File(m.root, "Documents"), downloads = new File(m.root, "Download");
+    docs.mkdirs();
+    downloads.mkdirs();
+    for (String name : new String[] {"Itinerary.pdf", "Meeting notes.txt", "Expenses.csv"}) {
+      File a = new File(docs, name), b = new File(downloads, "Copy of " + name);
+      try (RandomAccessFile f = new RandomAccessFile(a, "rw")) {
+        f.setLength(name.startsWith("Itin") ? 1500000 : name.startsWith("Meet") ? 48000 : 9400);
+      }
+      java.nio.file.Files.copy(a.toPath(), b.toPath());
+      a.setLastModified(System.currentTimeMillis() - 86400000L);
+    }
+    File changed = new File(downloads, "Copy of Itinerary.pdf");
+    File other = new File(m.root, "Different.txt");
+    java.nio.file.Files.writeString(other.toPath(), "unique");
+    Duplicates dup = new Duplicates(m);
+    dup.open();
+    waitFor(m, "Select extras");
+    Assert.assertEquals(3, dup.visible.size());
+    dup.search.setText("itinerary");
+    idle();
+    Assert.assertEquals(1, dup.visible.size());
+    click(m, "Select extras");
+    Assert.assertEquals(1, dup.chosen.size());
+    click(m, "Keep oldest");
+    Assert.assertEquals(docs, dup.chosen.iterator().next().file.getParentFile());
+    click(m, "Keep newest");
+    Assert.assertEquals(changed, dup.chosen.iterator().next().file);
+    dup.search.setText("");
+    idle();
+    click(m, "Select extras");
+    idle();
+    Assert.assertEquals(3, dup.chosen.size());
+    View v = dup.dialog.getWindow().getDecorView();
+    Bitmap image = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+    v.draw(new Canvas(image));
+    try (FileOutputStream out = new FileOutputStream("duplicates.png")) {
+      image.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+
+    click(m, "Review · 3 · " + m.size(1557400L));
+    Assert.assertTrue(dup.review);
+    java.nio.file.Files.writeString(changed.toPath(), "updated");
+    click(m, "Move to bin · 3 · " + m.size(1557400L));
+    waitJob(m);
+    Assert.assertTrue(changed.isFile());
+    Assert.assertTrue(other.isFile());
+    Assert.assertEquals(3, docs.list().length);
+    Assert.assertEquals(1, downloads.list().length);
+    Assert.assertEquals(2, m.bin(m.root).list().length);
+  }
+
+  @Test
+  public void duplicateScanSkipsBinAndDoesNotTruncate() throws Exception {
+    Main m = start();
+    File bin = m.bin(m.root);
+    bin.mkdir();
+    java.nio.file.Files.writeString(new File(bin, "removed").toPath(), "xyz");
+    for (int i = 0; i < 160; i++)
+      java.nio.file.Files.writeString(new File(m.root, "item" + i).toPath(), "xyz");
+    java.nio.file.Files.writeString(new File(m.root, "different").toPath(), "abc");
+    DuplicateScan result = new DuplicateScan();
+    result.scan(m.root, true, text -> {});
+    Assert.assertEquals(1, result.groups.size());
+    Assert.assertEquals(160, result.groups.get(0).files.size());
   }
 }

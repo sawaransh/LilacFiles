@@ -1,0 +1,466 @@
+package in.sawaransh.lilacfiles;
+
+import static in.sawaransh.lilacfiles.DuplicateScan.*;
+import static in.sawaransh.lilacfiles.Main.*;
+import static in.sawaransh.lilacfiles.R.drawable.*;
+
+import android.app.Dialog;
+import android.graphics.Insets;
+import android.text.*;
+import android.view.*;
+import android.widget.*;
+import java.io.File;
+import java.text.DateFormat;
+import java.util.*;
+import java.util.concurrent.Future;
+
+final class Duplicates extends BaseAdapter {
+  final Main m;
+  final File scope;
+  final Dialog dialog;
+  final List<Object> rows = new ArrayList<>();
+  final List<Group> visible = new ArrayList<>();
+  final Set<Group> automatic = new HashSet<>();
+  final Set<Copy> chosen = new LinkedHashSet<>();
+  final Map<Copy, Group> membership = new HashMap<>();
+  final DateFormat date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
+  LinearLayout controls, footer;
+  TextView title, summary;
+  ListView list;
+  EditText search;
+  ProgressBar progress;
+  DuplicateScan result;
+  Future<?> job;
+  boolean review, newest;
+  final Runnable filter = () -> rebuild(true);
+
+  Duplicates(Main m) {
+    this.m = m;
+    scope = m.page == 1 ? m.dir : m.root;
+    dialog =
+        new Dialog(m, android.R.style.Theme_Material_Light_NoActionBar) {
+          @Override
+          public void onBackPressed() {
+            back();
+          }
+        };
+  }
+
+  void back() {
+    if (review) {
+      review = false;
+      rebuild(true);
+    } else m.close();
+  }
+
+  void open() {
+    if (!m.all) {
+      m.accessInfo();
+      return;
+    }
+    m.close();
+    m.dialog = dialog;
+    LinearLayout layout = m.col();
+    layout.setBackgroundColor(m.bg);
+    layout.setOnApplyWindowInsetsListener(
+        (v, i) -> {
+          Insets a =
+              i.getInsets(
+                  WindowInsets.Type.systemBars()
+                      | WindowInsets.Type.displayCutout()
+                      | WindowInsets.Type.ime());
+          v.setPadding(a.left, a.top, a.right, a.bottom);
+          return i;
+        });
+    LinearLayout header = m.add(layout, m.row());
+    m.pad(header, 10, 5);
+    m.tonalButton(header, ic_arrow_back, "Back", this::back, true);
+    m.gap(header, 8);
+    title = m.put(header, m.one("Duplicate files", 21, m.fg, true), 0, WRAP, 1);
+    m.button(
+        header,
+        ic_refresh,
+        "Scan again",
+        () -> {
+          if (chosen.isEmpty()) start();
+          else m.toast("Clear the selection before scanning again");
+        });
+    LinearLayout top = m.add(layout, m.col());
+    m.pad(top, 16, 2);
+    TextView location =
+        m.add(
+            top,
+            m.one(scope.equals(m.root) ? "Internal storage" : relative(scope), 13, m.sub, false));
+    location.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+    summary = m.add(top, m.label("", 16, m.accent, true));
+    m.pad(summary, 0, 8);
+    progress =
+        m.put(
+            top, new ProgressBar(m, null, android.R.attr.progressBarStyleHorizontal), MATCH, 5, 0);
+    controls = m.add(top, m.col());
+    search = m.put(controls, new EditText(m), MATCH, 48, 0);
+    search.setSingleLine();
+    search.setHint("Search by name or folder");
+    search.setTextColor(m.fg);
+    search.setHintTextColor(m.sub);
+    search.setTextSize(15);
+    search.setBackground(m.shape(m.panel, 24));
+    m.pad(search, 18, 0);
+    search.addTextChangedListener(
+        new TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void afterTextChanged(Editable s) {
+            m.ui.removeCallbacks(filter);
+            m.ui.postDelayed(filter, 120);
+          }
+        });
+    list = m.put(layout, new ListView(m), MATCH, 0, 1);
+    list.setDivider(null);
+    list.setAdapter(this);
+    list.setPadding(m.dp(14), 0, m.dp(14), m.dp(12));
+    list.setClipToPadding(false);
+    footer = m.add(layout, m.col());
+    footer.setBackgroundColor(m.panel);
+    m.pad(footer, 14, 10);
+    dialog.setContentView(layout);
+    Window w = dialog.getWindow();
+    w.setDecorFitsSystemWindows(false);
+    w.setLayout(MATCH, MATCH);
+    w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    dialog.setOnDismissListener(
+        x -> {
+          if (job != null) job.cancel(true);
+          m.ui.removeCallbacks(filter);
+          if (m.dialog == dialog) m.dialog = null;
+        });
+    dialog.show();
+    m.systemBars(w);
+    if (android.os.Build.VERSION.SDK_INT >= 33)
+      dialog.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
+    start();
+  }
+
+  String relative(File file) {
+    String path = file.getPath();
+    return file.equals(m.root) ? "Internal storage" : path.substring(m.root.getPath().length() + 1);
+  }
+
+  int generation;
+
+  void start() {
+    int id = ++generation;
+    if (job != null) job.cancel(true);
+    review = false;
+    result = null;
+    membership.clear();
+    rows.clear();
+    notifyDataSetChanged();
+    controls.setVisibility(View.GONE);
+    progress.setVisibility(View.VISIBLE);
+    progress.setIndeterminate(true);
+    summary.setText("Looking for matching files…");
+    footer.removeAllViews();
+    m.hint(
+        footer,
+        "Comparing file contents in this folder and its subfolders. Empty files and the Bin are"
+            + " skipped.");
+    m.add(footer, m.pill(ic_close, "Cancel scan", m.raised, m.fg, m::close));
+    boolean hidden = m.hidden;
+    job =
+        m.images.submit(
+            () -> {
+              DuplicateScan scan = new DuplicateScan();
+              try {
+                scan.scan(
+                    scope,
+                    hidden,
+                    msg ->
+                        m.ui.post(
+                            () -> {
+                              if (id == generation && dialog == m.dialog) summary.setText(msg);
+                            }));
+                m.ui.post(
+                    () -> {
+                      if (id != generation || m.dialog != dialog) return;
+                      progress.setVisibility(View.GONE);
+                      result = scan;
+                      for (Group g : scan.groups) for (Copy c : g.files) membership.put(c, g);
+                      rebuild(true);
+                    });
+              } catch (Exception | OutOfMemoryError e) {
+                m.ui.post(
+                    () -> {
+                      if (id != generation || dialog != m.dialog) return;
+                      progress.setVisibility(View.GONE);
+                      summary.setText("Scan stopped. Try a smaller folder.");
+                      footer.removeAllViews();
+                      m.add(footer, m.pill(ic_refresh, "Try again", m.chip, m.onChip, this::start));
+                    });
+              }
+            });
+  }
+
+  void rebuild(boolean reset) {
+    if (result == null || dialog != m.dialog) return;
+    title.setText(review ? "Review copies" : "Duplicate files");
+    controls.setVisibility(review || result.groups.isEmpty() ? View.GONE : View.VISIBLE);
+    String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+    rows.clear();
+    visible.clear();
+    long total = 0;
+    for (Group group : result.groups) {
+      boolean match = !review && query.isEmpty();
+      if (!match)
+        for (Copy c : group.files)
+          if (review
+              ? chosen.contains(c)
+              : relative(c.file).toLowerCase(Locale.ROOT).contains(query)) {
+            match = true;
+            break;
+          }
+      if (!match) continue;
+      visible.add(group);
+      rows.add(group);
+      rows.addAll(group.files);
+      total += group.savings();
+    }
+    String detail =
+        visible.isEmpty()
+            ? (result.groups.isEmpty()
+                ? "No duplicates · " + result.count + " files checked"
+                : "No matching groups")
+            : visible.size()
+                + (visible.size() == 1 ? " group" : " groups")
+                + " · "
+                + m.size(total)
+                + " in extra copies";
+    summary.setText(
+        (review ? "Check the marked copies before moving them." : detail)
+            + (result.skipped > 0 ? " · " + result.skipped + " skipped" : ""));
+    notifyDataSetChanged();
+    if (reset) list.setSelection(0);
+    actions();
+  }
+
+  void selectExtras(Group g) {
+    Copy keep = g.files.get(newest ? g.files.size() - 1 : 0);
+    automatic.add(g);
+    chosen.addAll(g.files);
+    chosen.remove(keep);
+  }
+
+  void actions() {
+    footer.removeAllViews();
+    if (result.groups.isEmpty()) {
+      m.add(footer, m.pill(ic_check, "Done", m.chip, m.onChip, m::close));
+      return;
+    }
+    if (!review) {
+      LinearLayout row = m.add(footer, m.row());
+      m.put(
+          row,
+          m.pill(
+              ic_sort,
+              newest ? "Keep newest" : "Keep oldest",
+              m.raised,
+              m.fg,
+              () -> {
+                newest = !newest;
+                for (Group g : visible) if (automatic.contains(g)) selectExtras(g);
+                notifyDataSetChanged();
+                actions();
+              }),
+          0,
+          WRAP,
+          1);
+      m.gap(row, 8);
+      m.put(
+          row,
+          m.pill(
+              0,
+              "Select extras",
+              m.chip,
+              m.onChip,
+              () -> {
+                for (Group g : visible) selectExtras(g);
+                notifyDataSetChanged();
+                actions();
+              }),
+          0,
+          WRAP,
+          1);
+    }
+    if (chosen.isEmpty()) {
+      m.hint(
+          footer,
+          "Tap copies to mark them or select extras in the groups shown. One copy always stays.");
+      return;
+    }
+    long bytes = 0;
+    for (Copy c : chosen) bytes += c.size;
+    if (review)
+      m.hint(footer, "Only marked files move to the Bin. Space is freed when you empty it.");
+    else m.gap(footer, 8);
+    LinearLayout bar = m.add(footer, m.row());
+    if (!review)
+      m.button(
+          bar,
+          ic_close,
+          "Clear selection",
+          () -> {
+            automatic.clear();
+            chosen.clear();
+            notifyDataSetChanged();
+            actions();
+          });
+    String text =
+        (review ? "Move to bin" : "Review") + " · " + chosen.size() + " · " + m.size(bytes);
+    m.put(
+        bar,
+        m.pill(
+            0,
+            text,
+            m.accent,
+            m.onAccent,
+            () -> {
+              if (!review) {
+                review = true;
+                search.clearFocus();
+                m.getSystemService(android.view.inputmethod.InputMethodManager.class)
+                    .hideSoftInputFromWindow(search.getWindowToken(), 0);
+                rebuild(true);
+              } else move();
+            }),
+        0,
+        WRAP,
+        1);
+  }
+
+  void move() {
+    if (m.busy) {
+      m.toast("Another operation is running");
+      return;
+    }
+    Map<File, Guard> guards = new LinkedHashMap<>();
+    for (Group g : result.groups) {
+      Copy keep = null;
+      for (Copy c : g.files)
+        if (!chosen.contains(c)) {
+          keep = c;
+          break;
+        }
+      if (keep == null) return;
+      for (Copy c : g.files) if (chosen.contains(c)) guards.put(c.file, new Guard(keep, c));
+    }
+    if (guards.isEmpty()) return;
+    m.close();
+    m.startDeletion(new ArrayList<>(guards.keySet()), false, false, guards);
+  }
+
+  public int getCount() {
+    return rows.size();
+  }
+
+  public Object getItem(int i) {
+    return rows.get(i);
+  }
+
+  public long getItemId(int i) {
+    return i;
+  }
+
+  public int getViewTypeCount() {
+    return 2;
+  }
+
+  public int getItemViewType(int i) {
+    return rows.get(i) instanceof Group ? 0 : 1;
+  }
+
+  public View getView(int i, View old, ViewGroup parent) {
+    if (rows.get(i) instanceof Group) {
+      Group g = (Group) rows.get(i);
+      LinearLayout row = m.row();
+      m.pad(row, 6, 10);
+      m.put(
+          row,
+          m.one(
+              g.files.size() + " copies · " + m.size(g.files.get(0).size) + " each",
+              14,
+              m.sub,
+              true),
+          0,
+          WRAP,
+          1);
+      if (!review)
+        m.button(
+            row,
+            ic_select_all,
+            "Select extras in group",
+            () -> {
+              selectExtras(g);
+              notifyDataSetChanged();
+              actions();
+            });
+      return row;
+    }
+    Copy c = (Copy) rows.get(i);
+    Group g = membership.get(c);
+    boolean selected = chosen.contains(c);
+    LinearLayout row = m.row();
+    m.pad(row, 12, 12);
+    ImageView image = m.put(row, m.icon(m.symbols[Disk.fileKind(c.file)], m.accent), 48, 48, 0);
+    image.setBackground(m.shape(m.raised, 14));
+    m.pad(image, 10, 10);
+    int kind = Disk.fileKind(c.file);
+    if (kind < 2 && m.navx.pref("thumb", true)) m.thumb(image, c.file, kind == 1, c.time, c.size);
+    m.gap(row, 12);
+    LinearLayout info = m.put(row, m.col(), 0, WRAP, 1);
+    m.add(info, m.label(c.file.getName(), 15, m.fg, true));
+    m.add(info, m.label(relative(c.file.getParentFile()), 13, m.sub, false));
+    m.add(
+        info,
+        m.label(
+            (selected ? "Move to bin" : "Keep") + " · " + date.format(new Date(c.time)),
+            12,
+            selected ? m.onChip : m.sub,
+            false));
+    m.put(
+        row,
+        m.icon(
+            selected ? ic_check_circle_fill : ic_radio_button_unchecked,
+            selected ? m.accent : m.sub),
+        26,
+        26,
+        0);
+    int fill = selected ? m.chip : m.panel;
+    if (review) row.setBackground(m.shape(fill, 20));
+    else
+      m.touch(
+          row,
+          fill,
+          20,
+          () -> {
+            if (!chosen.remove(c)) {
+              int free = 0;
+              for (Copy other : g.files) if (!chosen.contains(other)) free++;
+              if (free < 2) {
+                m.toast("Unmark another copy first to keep it");
+                return;
+              }
+              chosen.add(c);
+            }
+            automatic.remove(g);
+            notifyDataSetChanged();
+            actions();
+          });
+    row.setSelected(selected);
+    LinearLayout wrap = m.col();
+    m.add(wrap, row);
+    m.gap(wrap, 4);
+    return wrap;
+  }
+}
