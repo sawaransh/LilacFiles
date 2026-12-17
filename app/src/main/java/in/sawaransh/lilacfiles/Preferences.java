@@ -19,9 +19,12 @@ final class Preferences {
   Dialog owner;
   int screen = -1;
   boolean refreshOnClose;
-  final int[] scrollPositions = new int[12];
+  final int[] scrollPositions = new int[13];
+
+  final Feedback feedback;
 
   Preferences(Main m) {
+    feedback = new Feedback(m);
     this.m = m;
   }
 
@@ -227,12 +230,11 @@ final class Preferences {
       m.gap(brand, 14);
       m.put(brand, m.label("Lilac Files", 21, m.fg, true), WRAP, WRAP, 0);
       m.gap(brand, 10);
+      LinearLayout links = m.add(brand, m.row());
       m.put(
-          brand,
-          m.pill(ic_heart_outline, "Support Lilac Files", m.chip, m.onChip, () -> show(11)),
-          WRAP,
-          WRAP,
-          0);
+          links, m.pill(ic_heart_outline, "Support", m.chip, m.onChip, () -> show(11)), 0, WRAP, 1);
+      m.gap(links, 8);
+      m.put(links, m.pill(ic_edit, "Feedback", m.chip, m.onChip, () -> show(12)), 0, WRAP, 1);
       group("Management");
       item(ic_lock_fill, "Secure Folder", 3, () -> done(() -> m.go(6)));
       group("Data & Backup");
@@ -264,7 +266,8 @@ final class Preferences {
                     "Main navigation",
                     "Browse tools",
                     "Behaviour",
-                    "Support Lilac Files"
+                    "Support Lilac Files",
+                    "Feedback"
                   }
                   [page],
               20,
@@ -391,8 +394,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Support Lilac Files directly in your UPI app, scan the QR code, copy the UPI ID or"
-                  + " choose Buy Me a Coffee. Tap Support under the Settings logo.");
+              "Tap Feedback beside Support to suggest a feature, report a bug or browse existing"
+                  + " issues. Review your draft on GitHub before submitting.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);
@@ -408,7 +411,10 @@ final class Preferences {
           support();
           group("Other ways to help");
           item(ic_star, "Star the project on GitHub", 1, () -> m.updates.browse(""));
-          item(ic_open_in_new, "Share feedback", 2, () -> m.updates.browse("/issues"));
+          item(ic_edit, "Share feedback", 2, () -> show(12));
+          break;
+        case 12:
+          feedback.show(this, appTitle());
           break;
         case 10:
           m.navx.preferences(box);

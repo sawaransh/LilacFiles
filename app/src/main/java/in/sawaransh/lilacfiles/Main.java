@@ -253,6 +253,8 @@ public class Main extends Activity {
       navx.secondActive = state.getBoolean("side");
     }
     if (state != null) {
+      Bundle feedback = state.getBundle("feedback");
+      if (feedback != null) settingsUi.feedback.drafts.putAll(feedback);
       page = state.getInt("page");
       prev = state.getInt("prev");
       category = state.getInt("cat");
@@ -336,6 +338,7 @@ public class Main extends Activity {
   @Override
   protected void onSaveInstanceState(Bundle b) {
     super.onSaveInstanceState(b);
+    b.putBundle("feedback", new Bundle(settingsUi.feedback.drafts));
     if (dialog instanceof MediaStage) {
       MediaStage stage = (MediaStage) dialog;
       b.putString("media", stage.file.getPath());

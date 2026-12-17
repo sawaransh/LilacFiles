@@ -1841,7 +1841,7 @@ public class RunTest {
     Assert.assertTrue(m.updates.prompts());
     Assert.assertFalse(m.updates.automatic());
     m.settingsUi.open();
-    click(m, "Support Lilac Files");
+    click(m, "Support");
     Assert.assertEquals(11, m.settingsUi.screen);
     captureWindow(m.dialog.getWindow().getDecorView(), "support151");
     click(m, "Donate with UPI");
@@ -1947,5 +1947,43 @@ public class RunTest {
     Assert.assertFalse(cache.exists());
     Assert.assertNull(m.dialog);
     Assert.assertNull(Shadows.shadowOf(m).getNextStartedActivity());
+  }
+
+  @Test
+  public void feedbackDrafts() throws Exception {
+    Main m = start();
+    m.settingsUi.open();
+    click(m, "Feedback");
+    Preferences p = m.settingsUi;
+    click(m, "Review on GitHub");
+    Assert.assertNull(Shadows.shadowOf(m).getNextStartedActivity());
+    ((android.widget.EditText) p.box.getChildAt(5)).setText("Zoom & crop");
+    ((android.widget.EditText) p.box.getChildAt(7)).setText("Please add 2x + 3x");
+    click(m, "Report a bug");
+    captureWindow(m.dialog.getWindow().getDecorView(), "feedback152");
+    ((android.widget.EditText) p.box.getChildAt(5)).setText("Crash");
+    ((android.widget.EditText) p.box.getChildAt(7)).setText("App closed");
+    ((android.widget.EditText) p.box.getChildAt(9)).setText("Tap +");
+    click(m, "Review on GitHub");
+    android.net.Uri u = Shadows.shadowOf(m).getNextStartedActivity().getData();
+    Assert.assertEquals("/sawaransh/LilacFiles/issues/new", u.getPath());
+    Assert.assertTrue(u.getQueryParameter("body").contains("Tap +"));
+    Assert.assertTrue(u.getQueryParameter("body").contains("Android "));
+    click(m, "Suggestion");
+    click(m, "Review on GitHub");
+    u = Shadows.shadowOf(m).getNextStartedActivity().getData();
+    Assert.assertEquals("[Suggestion] Zoom & crop", u.getQueryParameter("title"));
+    Assert.assertTrue(u.getQueryParameter("body").contains("2x + 3x"));
+    Assert.assertFalse(u.getQueryParameter("body").contains("Crash"));
+    click(m, "Copy draft");
+    Assert.assertTrue(
+        m.getSystemService(android.content.ClipboardManager.class)
+            .getPrimaryClip()
+            .getItemAt(0)
+            .getText()
+            .toString()
+            .contains("Zoom & crop"));
+    click(m, "Clear draft");
+    Assert.assertEquals("", p.feedback.drafts.getString("idea.title"));
   }
 }

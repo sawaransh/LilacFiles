@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.2](https://github.com/sawaransh/LilacFiles/releases/tag/v1.15.2) · 2026-12-17
+
+Android version code 21.
+
+- Find Feedback beside Support in Settings. Draft a suggestion or report a bug, browse existing issues and review the details on GitHub before posting.
+- Keep separate drafts during the session. Copy a draft if you need to finish it later.
+
 ## [1.15.1](https://github.com/sawaransh/LilacFiles/releases/tag/v1.15.1) · 2026-12-17
 
 Android version code 20.

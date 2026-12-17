@@ -8,7 +8,7 @@
 
 ## Donate with UPI
 
-In Lilac Files, open **Settings → Support Lilac Files → Donate with UPI** to open your preferred UPI app.
+In Lilac Files, open **Settings → Support → Donate with UPI** to open your preferred UPI app.
 
 **On your phone?** Copy the UPI ID below and paste it into your payment app. Choose any amount and check that the recipient is **Sawaransh Mittal** before confirming.
 

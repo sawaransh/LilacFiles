@@ -36,9 +36,15 @@ Install Google Drive and sign in. Open **Settings → Data & Backup**. Android�
 
 Lilac stores these labels and styles privately on this device. They follow local items moved or renamed in Lilac and return with Bin restores. Copies, exports and backups contain only the files. Moving or replacing a file outside Lilac can leave its labels associated with the old path. Clearing app data removes them.
 
+## Feedback
+
+Open **Settings → Feedback** beside Support. Choose **Suggestion** to explain an idea or **Report a bug** to describe what happened, what you expected and how to reproduce it. Bug reports include the installed app version and Android version. Switch between forms without losing either draft in the current session.
+
+Use **Browse existing issues** to check for earlier reports. Remove private details, then tap **Review on GitHub** to open a prefilled issue. Sign in, review the text and add any screenshots before submitting. Issues are public. Use **Copy draft** if signing in clears the form. For long descriptions, Lilac copies the body for you to paste. **Clear draft** clears only the selected form.
+
 ## Support
 
-Open **Settings → Support Lilac Files → Donate with UPI**. Android opens your preferred UPI app or offers a choice. Enter an amount and verify **Sawaransh Mittal** before confirming in the payment app.
+Open **Settings → Support → Donate with UPI**. Android opens your preferred UPI app or offers a choice. Enter an amount and verify **Sawaransh Mittal** before confirming in the payment app.
 
 If the app cannot open the link, use **Copy UPI ID** or scan the QR with another phone. You can also use [Buy Me a Coffee](https://buymeacoffee.com/sawaransh). [More ways to help](../SUPPORT.md).
 
