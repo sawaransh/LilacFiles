@@ -232,8 +232,11 @@ public class Main extends Activity {
       if (state.containsKey("driveFolder")) drive.folder = new File(state.getString("driveFolder"));
       scrollAt = state.getInt("scroll");
       scrollY = state.getInt("offset");
+      providers.pendingUpload = state.getParcelable("uploadTarget");
       if (state.containsKey("export")) providers.exportFile = new File(state.getString("export"));
-      tools.recursive = prefs.getBoolean("recursive", true);
+      tools.recursive = state.getBoolean("searchRecursive", prefs.getBoolean("recursive", true));
+      tools.days = state.getInt("days");
+      tools.preset = state.getInt("preset");
       tools.kind = state.getInt("kind", -1);
       tools.minBytes = state.getLong("minimum", 0);
       if (state.containsKey("import")) importDir = new File(state.getString("import"));
@@ -270,6 +273,10 @@ public class Main extends Activity {
     render();
     if (getLastNonConfigurationInstance() instanceof Deletion)
       ((Deletion) getLastNonConfigurationInstance()).attach(this);
+    if (state != null && state.containsKey("cloud")) {
+      providers.current = new CloudFolder(this, state.getParcelable("cloud"));
+      providers.current.restore(state);
+    }
     if (state != null && state.containsKey("media")) {
       resumeAt = state.getInt("resumeAt");
       autoplay = state.getBoolean("autoplay", true);
@@ -308,7 +315,12 @@ public class Main extends Activity {
       }
     }
     if (navx.other != null) b.putString("other", navx.other.getPath());
+    if (providers.current != null && dialog == providers.current.dialog) providers.current.save(b);
+    b.putBoolean("searchRecursive", tools.recursive);
+    b.putParcelable("uploadTarget", providers.pendingUpload);
     if (providers.exportFile != null) b.putString("export", providers.exportFile.getPath());
+    b.putInt("days", tools.days);
+    b.putInt("preset", tools.preset);
     b.putInt("kind", tools.kind);
     b.putLong("minimum", tools.minBytes);
     b.putBoolean("side", navx.secondActive);
@@ -333,6 +345,9 @@ public class Main extends Activity {
       all = access;
       close();
       resetStorage();
+    } else if (all && !first && !busy && dialog == null && page == 5 && !selecting) {
+      homeIndex.invalidate();
+      homeIndex.request(this);
     } else if (all && !first && !busy && dialog == null && page != 5) {
       homeIndex.invalidate();
       if (page == 0 && hidden == homeIndex.hidden) homeIndex.request(this);
@@ -794,6 +809,7 @@ public class Main extends Activity {
     int options =
         Objects.hash(
             all,
+            providers.revision,
             navx.pref("thumb", true),
             navx.pref("extension", true),
             navx.pref("fullName", false),
@@ -847,6 +863,14 @@ public class Main extends Activity {
     add(left, one("of " + size(total) + " on device", 13, onChip, false));
     gap(hero, 8);
     gauge = put(hero, new Bloom(1f - free / (float) total, !sameScope), 90, 90, 0);
+    touch(gauge, 0, 45, tools::insights);
+    gap(body, 10);
+    LinearLayout shortcuts = add(body, row());
+    put(shortcuts, pill(ic_storage, "Clean up", panel, fg, tools::insights), 0, WRAP, 1);
+    gap(shortcuts, 8);
+    put(shortcuts, pill(ic_cloud, "Cloud", panel, fg, providers::locations), 0, WRAP, 1);
+    gap(body, 8);
+    providers.shortcuts(body, false);
     section(body, "Categories");
     TextView[] counts = homeCounts = new TextView[6];
     int columns = getResources().getConfiguration().screenWidthDp >= 700 ? 6 : 3;
@@ -977,6 +1001,7 @@ public class Main extends Activity {
   }
 
   void search() {
+    tools.preset = tools.days = 0;
     tools.kind = -1;
     tools.minBytes = 0;
     tools.recursive = prefs.getBoolean("recursive", true);
@@ -1036,7 +1061,7 @@ public class Main extends Activity {
       input.setHintTextColor(sub);
       input.setBackground(null);
       input.setSingleLine();
-      input.setHint("Search " + title(prev == 1 ? dir : root));
+      input.setHint("Search " + title(prev == 1 && tools.preset == 0 ? dir : root));
       input.setSelection(query.length());
       input.setTextSize(17);
       button(h, ic_tune, "Search filters", tools::filters);
@@ -1058,10 +1083,10 @@ public class Main extends Activity {
                   () -> {
                     if (epoch == id) load();
                   },
-                  220);
+                  120);
             }
           });
-      if (query.isEmpty() && !selecting)
+      if (query.isEmpty() && !selecting && tools.preset == 0)
         input.post(
             () -> {
               input.requestFocus();
@@ -1147,8 +1172,36 @@ public class Main extends Activity {
       }
       sc.post(() -> sc.fullScroll(View.FOCUS_RIGHT));
     }
-    if (page == 5 && (!tools.recursive || tools.kind >= 0 || tools.minBytes > 0))
-      hint(frame, tools.filterText());
+    if (page == 5
+        && (tools.preset > 0
+            || tools.days > 0
+            || !tools.recursive
+            || tools.kind >= 0
+            || tools.minBytes > 0)) hint(frame, tools.filterText());
+    if (page == 5 && tools.preset == 0) {
+      HorizontalScrollView choices = put(frame, new HorizontalScrollView(this), MATCH, 48, 0);
+      choices.setHorizontalScrollBarEnabled(false);
+      LinearLayout chips = row();
+      choices.addView(chips);
+      pad(chips, 12, 2);
+      for (int k : new int[] {-1, 0, 1, 3, 4, 2, 5, 6}) {
+        boolean active = k == tools.kind;
+        TextView chipText =
+            put(chips, one(k < 0 ? "All" : kinds[k], 14, active ? onChip : fg, true), WRAP, 40, 0);
+        pad(chipText, 16, 0);
+        touch(
+            chipText,
+            active ? chip : panel,
+            22,
+            () -> {
+              tools.kind = k;
+              render();
+            });
+        if (active)
+          chipText.post(() -> choices.scrollTo(Math.max(0, chipText.getLeft() - dp(18)), 0));
+        gap(chips, 6);
+      }
+    }
     if (page != 5) {
       LinearLayout tools = sortRow = add(frame, row());
       rangeRow = add(frame, row());
@@ -1256,19 +1309,27 @@ public class Main extends Activity {
     int id = ++epoch, p = page, s = sort, k = category;
     int direction = slideDirection;
     slideDirection = 0;
-    File base = root, current = dir, scope = prev == 1 ? dir : root;
+    File base = root, current = dir, scope = prev == 1 && tools.preset == 0 ? dir : root;
     String q = query.trim().toLowerCase(Locale.ROOT);
     boolean show = hidden;
     boolean recursive = tools.recursive;
+    int days = tools.days, preset = tools.preset;
     int kindFilter = tools.kind;
     long minFilter = tools.minBytes;
     body.removeAllViews();
     listView = null;
-    if (p == 5 && q.isEmpty() && tools.kind < 0 && tools.minBytes == 0) {
+    if (p == 5
+        && preset == 0
+        && days == 0
+        && q.isEmpty()
+        && tools.kind < 0
+        && tools.minBytes == 0) {
       message(
           ic_search,
-          "Search by name",
-          (recursive ? "All subfolders of " : "Only in ") + title(scope) + ".");
+          "Search files and folders",
+          (recursive ? "All subfolders of " : "Only in ")
+              + title(scope)
+              + ". Try invoice ext:pdf or in:camera.");
       return;
     }
     ui.postDelayed(
@@ -1281,6 +1342,9 @@ public class Main extends Activity {
           Motion.enter(progress, 0, dp(-6));
         },
         180);
+    if (p == 5) homeIndex.request(this);
+    HomeIndex.Result snapshot = homeIndex.searchable;
+    if (p == 5 && snapshot == null) return;
     loading =
         scan.submit(
             () -> {
@@ -1311,35 +1375,44 @@ public class Main extends Activity {
                       for (File f : Disk.list(box))
                         if (!Files.isSymbolicLink(f.toPath())) data.add(f);
                     }
-                } else
-                  limited =
-                      walk(
-                          p == 5 ? scope : base,
-                          show,
-                          data,
-                          p == 5 ? q : "",
-                          p == 5 ? -1 : k,
-                          null,
-                          p != 5 || recursive);
+                } else if (p != 5) limited = walk(base, show, data, "", k, null, true);
                 if (Thread.currentThread().isInterrupted()) return;
-                if (p == 5)
-                  data.removeIf(
-                      f ->
-                          (kindFilter >= 0 && Disk.kind(f) != kindFilter)
-                              || f.length() < minFilter);
                 Map<File, Long> meta = new HashMap<>();
                 Set<File> dirs = new HashSet<>();
-                int mode = (p == 4 && k == -1) || p == 3 ? 1 : s;
-                for (File f : data) {
-                  if (Thread.currentThread().isInterrupted()) return;
-                  if (f.isDirectory()) dirs.add(f);
-                  if (mode % 4 == 1 || mode % 4 == 2)
-                    meta.put(
-                        f,
-                        mode % 4 == 2
-                            ? f.length()
-                            : p == 3 ? f.getParentFile().lastModified() : f.lastModified());
-                }
+                int mode = p == 5 && preset == 1 ? 2 : (p == 4 && k == -1) || p == 3 ? 1 : s;
+                if (p == 5) {
+                  HomeIndex.Result local = snapshot;
+                  File origin = base;
+                  if (snapshot.limited && !scope.equals(base)) {
+                    origin = scope;
+                    local = HomeIndex.collect(scope, show);
+                    if (local == null) return;
+                  }
+                  local.index.search(
+                      origin,
+                      scope,
+                      recursive,
+                      q,
+                      kindFilter,
+                      minFilter,
+                      days,
+                      preset,
+                      data,
+                      meta,
+                      dirs,
+                      mode % 4);
+                  limited = local.limited;
+                } else
+                  for (File f : data) {
+                    if (Thread.currentThread().isInterrupted()) return;
+                    if (f.isDirectory()) dirs.add(f);
+                    if (mode % 4 == 1 || mode % 4 == 2)
+                      meta.put(
+                          f,
+                          mode % 4 == 2
+                              ? f.length()
+                              : p == 3 ? f.getParentFile().lastModified() : f.lastModified());
+                  }
                 Comparator<File> name =
                     Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER);
                 Comparator<File> order =
@@ -2097,7 +2170,17 @@ public class Main extends Activity {
                   + java.text.DateFormat.getDateTimeInstance().format(new Date(f.lastModified())));
           option(info, ic_folder_open, "Show in folder", () -> openDir(f.getParentFile()));
         });
-    option(l, ic_delete, "Move to bin", () -> remove(one, false));
+    if (dialog instanceof MediaStage) {
+      MediaStage stage = (MediaStage) dialog;
+      optionRow(
+          l,
+          ic_delete,
+          "Move to bin",
+          () -> {
+            stage.hideMenu();
+            stage.confirmDelete();
+          });
+    } else option(l, ic_delete, "Move to bin", () -> remove(one, false));
   }
 
   void star(List<File> files) {
@@ -2392,6 +2475,7 @@ public class Main extends Activity {
     if (selecting) clearSelection();
     Deletion task = new Deletion(this, items, forever, privateCopy);
     task.guards = guards;
+    if (page == 5 && tools.preset != 0) task.cleaner = tools.preset;
     task.attach(this);
     writes.execute(task);
   }
@@ -2446,6 +2530,10 @@ public class Main extends Activity {
       FileRows.prune(navx.second, removed);
     }
     if (page == 3 && !task.permanent) load();
+    if (dialog instanceof MediaStage && ((MediaStage) dialog).deleting) {
+      ((MediaStage) dialog).deleted(task);
+      if (dialog instanceof MediaStage) return;
+    }
     if (task.failures > 0)
       deletionNotice(completed + " of " + task.items.size() + " completed · " + task.reason, true);
     else deletionNotice(task.permanent ? "Deleted" : "Moved to bin", false);

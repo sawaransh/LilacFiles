@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.13.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.13.0) · 2026-12-17
+
+Android version code 17. Includes the planned 1.12 search improvements.
+
+- Share a local metadata index across Home, search and cleanup. Filter by file type, size, date, extension or folder.
+- Review large files, old downloads, installers and empty files from Home. Compare similar photos on device and choose what to keep.
+- Keep the photo viewer open after a successful move to the Bin and show animated confirmation at the top.
+- Pin supported cloud folders to Home and browse them with breadcrumbs, search, sorting, list and grid layouts.
+
 ## [1.11.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.11.0) · 2026-12-17
 
 Android version code 15.

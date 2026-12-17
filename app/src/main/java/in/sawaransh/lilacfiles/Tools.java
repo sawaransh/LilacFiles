@@ -13,7 +13,7 @@ import java.util.zip.CRC32;
 final class Tools {
   final Main m;
   boolean recursive = true;
-  int kind = -1;
+  int kind = -1, days, preset;
   long minBytes = 0;
 
   Tools(Main activity) {
@@ -40,7 +40,9 @@ final class Tools {
   }
 
   String filterText() {
-    return (recursive ? "" : "This folder  ·  ")
+    return (preset > 0 ? SearchIndex.labels[preset] + "  ·  " : "")
+        + (days > 0 ? "Last " + days + " days  ·  " : "")
+        + (recursive ? "" : "This folder  ·  ")
         + (kind < 0 ? "All types" : m.kinds[kind])
         + (minBytes > 0 ? "  ·  At least " + m.size(minBytes) : "");
   }
@@ -56,6 +58,28 @@ final class Tools {
           m.prefs.edit().putBoolean("recursive", recursive).apply();
           m.render();
         });
+    m.option(
+        b,
+        ic_refresh,
+        "Reset filters",
+        () -> {
+          days = preset = 0;
+          kind = -1;
+          minBytes = 0;
+          recursive = true;
+          m.prefs.edit().putBoolean("recursive", true).apply();
+          m.render();
+        });
+    m.hint(b, "Modified");
+    for (int d : new int[] {0, 1, 7, 30, 365})
+      m.option(
+          b,
+          days == d ? ic_check_circle_fill : ic_radio_button_unchecked,
+          d == 0 ? "Any date" : d == 1 ? "Last 24 hours" : "Last " + d + " days",
+          () -> {
+            days = d;
+            m.render();
+          });
     m.hint(b, "File type");
     for (int i = -1; i < m.kinds.length; i++) {
       int n = i;
@@ -253,6 +277,70 @@ final class Tools {
     } catch (Exception e) {
       m.toast(m.error(e));
     }
+  }
+
+  void insights() {
+    if (!m.all) {
+      m.accessInfo();
+      return;
+    }
+    m.homeIndex.request(m);
+    LinearLayout b = m.sheet("Storage cleaner");
+    m.hint(b, "Review files before moving them to the Bin. Categories can overlap.");
+    m.option(b, ic_difference, "Exact duplicates", () -> new Duplicates(m, false, m.root).open());
+    m.option(b, ic_image_fill, "Similar photos", () -> new Duplicates(m, true, m.root).open());
+    m.hint(b, "Internal storage");
+    for (int n = 1; n < SearchIndex.labels.length; n++) {
+      int filter = n;
+      LinearLayout row = m.add(b, m.row());
+      m.pad(row, 14, 12);
+      m.put(
+          row,
+          m.icon(new int[] {0, ic_storage, ic_download, lilac_badge, ic_article_fill}[n], m.accent),
+          26,
+          26,
+          0);
+      m.gap(row, 14);
+      LinearLayout text = m.put(row, m.col(), 0, Main.WRAP, 1);
+      m.add(text, m.one(SearchIndex.labels[n], 16, m.fg, true));
+      m.add(text, m.label(SearchIndex.descriptions[n], 13, m.sub, false));
+      TextView amount = m.put(row, m.label("…", 13, m.accent, true), Main.WRAP, Main.WRAP, 0);
+      Dialog owner = m.dialog;
+      amount.post(
+          new Runnable() {
+            public void run() {
+              if (m.dialog != owner || m.isDestroyed()) return;
+              HomeIndex.Result data = m.homeIndex.searchable;
+              if (data == null) {
+                amount.postDelayed(this, 250);
+                return;
+              }
+              amount.setText(
+                  data.index.counts[filter]
+                      + " files"
+                      + (filter == 4 ? "" : "\n" + m.size(data.index.totals[filter]))
+                      + (data.limited ? "*" : ""));
+            }
+          });
+      row.setContentDescription(SearchIndex.labels[n]);
+      m.touch(
+          row,
+          m.panel,
+          20,
+          () -> {
+            m.close();
+            preset = filter;
+            days = 0;
+            kind = -1;
+            minBytes = 0;
+            recursive = true;
+            m.prev = m.page;
+            m.query = "";
+            m.go(5);
+          });
+      m.gap(b, 5);
+    }
+    m.hint(b, "Long press to select files. * Partial results on very large storage volumes.");
   }
 
   void duplicates() {

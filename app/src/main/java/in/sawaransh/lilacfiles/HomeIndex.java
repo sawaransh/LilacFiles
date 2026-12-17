@@ -7,7 +7,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Activity-local snapshot. Never store paths or counts in shared preferences. */
+/** Share a single traversal between Home, storage analysis and search. */
 final class HomeIndex {
   static final class Entry {
     final File file;
@@ -27,6 +27,7 @@ final class HomeIndex {
   }
 
   static final class Result {
+    final SearchIndex index = new SearchIndex();
     final int[] counts = new int[7];
     final List<Entry> recent = new ArrayList<>(6);
     boolean limited;
@@ -74,6 +75,13 @@ final class HomeIndex {
             BasicFileAttributes attrs =
                 Files.readAttributes(
                     file.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (attrs.isDirectory() || attrs.isRegularFile())
+              result.index.add(
+                  new SearchIndex.Item(
+                      base.toPath().relativize(path).toString(),
+                      attrs.isDirectory() ? 0 : attrs.size(),
+                      attrs.lastModifiedTime().toMillis(),
+                      attrs.isDirectory() ? -1 : Disk.fileKind(file)));
             if (attrs.isDirectory()) queue.add(file);
             else if (attrs.isRegularFile()) result.accept(file, attrs);
           } catch (IOException | SecurityException ignored) {
@@ -93,6 +101,8 @@ final class HomeIndex {
   File root;
   boolean hidden;
   Result result;
+  Result searchable;
+  private boolean first = true;
   private Future<?> pending;
   private long generation, checked, modified;
 
@@ -101,6 +111,7 @@ final class HomeIndex {
     if (pending != null) pending.cancel(true);
     pending = null;
     checked = 0;
+    searchable = null;
   }
 
   void request(Main m) {
@@ -119,9 +130,22 @@ final class HomeIndex {
         && stamp == modified
         && SystemClock.elapsedRealtime() - checked < 60000) return;
     long id = ++generation;
+    File cache = new File(m.getCacheDir(), "search-v1");
+    boolean restore = first;
+    first = false;
     pending =
         worker.submit(
             () -> {
+              if (restore) {
+                Result saved = SearchIndex.read(cache, base, show);
+                if (saved != null)
+                  m.ui.post(
+                      () -> {
+                        if (id != generation || m.isDestroyed()) return;
+                        searchable = saved;
+                        if (m.page == 5 && !m.selecting) m.load();
+                      });
+              }
               Result data = collect(base, show);
               m.ui.post(
                   () -> {
@@ -130,9 +154,12 @@ final class HomeIndex {
                     if (data == null || !m.root.equals(base) || m.hidden != show) return;
                     checked = SystemClock.elapsedRealtime();
                     modified = stamp;
-                    result = data;
+                    result = searchable = data;
+                    if (m.page == 5 && !m.selecting) m.load();
                     if (m.page == 0) m.bindHome(data);
                   });
+              if (data != null && !Thread.currentThread().isInterrupted())
+                data.index.save(cache, base, show, data.limited);
             });
   }
 }

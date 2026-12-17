@@ -1,0 +1,632 @@
+package in.sawaransh.lilacfiles;
+
+import static android.provider.DocumentsContract.Document.*;
+import static in.sawaransh.lilacfiles.Main.*;
+import static in.sawaransh.lilacfiles.R.drawable.*;
+
+import android.app.*;
+import android.content.*;
+import android.database.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.DocumentsContract;
+import android.text.*;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.Future;
+
+final class CloudFolder extends BaseAdapter {
+  static final String[] COLUMNS = {
+    COLUMN_DOCUMENT_ID,
+    COLUMN_DISPLAY_NAME,
+    COLUMN_MIME_TYPE,
+    COLUMN_SIZE,
+    COLUMN_FLAGS,
+    COLUMN_LAST_MODIFIED
+  };
+
+  static final class Doc {
+    String id, name, mime;
+    long size = -1, time;
+    int flags, scroll;
+
+    Doc(String id, String name) {
+      this.id = id;
+      this.name = name;
+    }
+
+    Doc(Cursor c) {
+      id = c.getString(c.getColumnIndexOrThrow(COLUMN_DOCUMENT_ID));
+      name = c.getString(c.getColumnIndexOrThrow(COLUMN_DISPLAY_NAME));
+      mime = c.getString(c.getColumnIndexOrThrow(COLUMN_MIME_TYPE));
+      size = number(c, COLUMN_SIZE, -1);
+      time = number(c, COLUMN_LAST_MODIFIED, 0);
+      flags = (int) number(c, COLUMN_FLAGS, 0);
+    }
+
+    static long number(Cursor c, String key, long fallback) {
+      int i = c.getColumnIndex(key);
+      return i < 0 || c.isNull(i) ? fallback : c.getLong(i);
+    }
+
+    boolean folder() {
+      return MIME_TYPE_DIR.equals(mime);
+    }
+  }
+
+  final Main m;
+  final Uri tree;
+  final ContentResolver resolver;
+  final Dialog dialog;
+  final List<Doc> path = new ArrayList<>(),
+      entries = new ArrayList<>(),
+      visible = new ArrayList<>();
+  LinearLayout crumbs, actions;
+  TextView title, status;
+  EditText search;
+  GridView grid;
+  ProgressBar progress;
+  Future<?> job;
+  CancellationSignal signal;
+  int generation, sort, retries;
+  boolean tiles, writable;
+  final Runnable retry = () -> load();
+
+  CloudFolder(Main m, Uri tree) {
+    this.m = m;
+    this.tree = tree;
+    resolver = m.getContentResolver();
+    path.add(new Doc(DocumentsContract.getTreeDocumentId(tree), m.providers.title(tree)));
+    dialog =
+        new Dialog(m, android.R.style.Theme_Material_Light_NoActionBar) {
+          @Override
+          public void onBackPressed() {
+            back();
+          }
+        };
+    tiles = m.prefs.getBoolean("cloudTiles", false);
+  }
+
+  void save(Bundle state) {
+    state.putParcelable("cloud", tree);
+    here().scroll = grid.getFirstVisiblePosition();
+    String[] ids = new String[path.size()], names = new String[path.size()];
+    int[] positions = new int[path.size()];
+    for (int i = 0; i < path.size(); i++) {
+      Doc item = path.get(i);
+      ids[i] = item.id;
+      names[i] = item.name;
+      positions[i] = item.scroll;
+    }
+    state.putStringArray("cloudIds", ids);
+    state.putStringArray("cloudNames", names);
+    state.putIntArray("cloudPositions", positions);
+    state.putInt("cloudSort", sort);
+    state.putString("cloudSearch", search.getText().toString());
+  }
+
+  void restore(Bundle state) {
+    String[] ids = state.getStringArray("cloudIds"), names = state.getStringArray("cloudNames");
+    int[] positions = state.getIntArray("cloudPositions");
+    path.clear();
+    for (int i = 0; i < ids.length; i++) {
+      Doc item = new Doc(ids[i], names[i]);
+      item.scroll = positions[i];
+      path.add(item);
+    }
+    sort = state.getInt("cloudSort");
+    open();
+    search.setText(state.getString("cloudSearch", ""));
+  }
+
+  Doc here() {
+    return path.get(path.size() - 1);
+  }
+
+  Uri uri(Doc d) {
+    return DocumentsContract.buildDocumentUriUsingTree(tree, d.id);
+  }
+
+  void back() {
+    if (search.length() > 0) {
+      search.setText("");
+      return;
+    }
+    if (path.size() == 1) m.close();
+    else jump(path.size() - 2);
+  }
+
+  void jump(int n) {
+    path.subList(n + 1, path.size()).clear();
+    retries = 0;
+    entries.clear();
+    search.setText("");
+    load();
+  }
+
+  void open() {
+    m.dialog = dialog;
+    LinearLayout body = m.col();
+    body.setBackgroundColor(m.bg);
+    body.setOnApplyWindowInsetsListener(
+        (v, i) -> {
+          android.graphics.Insets a =
+              i.getInsets(
+                  WindowInsets.Type.systemBars()
+                      | WindowInsets.Type.displayCutout()
+                      | WindowInsets.Type.ime());
+          v.setPadding(a.left + m.dp(12), a.top + m.dp(6), a.right + m.dp(12), a.bottom + m.dp(12));
+          return i;
+        });
+    LinearLayout h = m.add(body, m.row());
+    m.tonalButton(h, ic_arrow_back, "Back", this::back, true);
+    m.gap(h, 8);
+    title = m.put(h, m.one(here().name, 20, m.fg, true), 0, WRAP, 1);
+    m.button(
+        h,
+        ic_refresh,
+        "Refresh",
+        () -> {
+          retries = 0;
+          load();
+        });
+    ImageView layout = m.button(h, tiles ? ic_view_list : ic_grid_view, "Switch layout", () -> {});
+    layout.setOnClickListener(
+        v -> {
+          tiles = !tiles;
+          m.prefs.edit().putBoolean("cloudTiles", tiles).apply();
+          layout.setImageResource(tiles ? ic_view_list : ic_grid_view);
+          configure();
+        });
+    HorizontalScrollView strip = m.put(body, new HorizontalScrollView(m), MATCH, 48, 0);
+    strip.setHorizontalScrollBarEnabled(false);
+    crumbs = m.row();
+    strip.addView(crumbs);
+    LinearLayout bar = m.add(body, m.row());
+    search = m.put(bar, new EditText(m), 0, 48, 1);
+    search.setBackground(m.shape(m.panel, 24));
+    search.setSingleLine();
+    search.setHint("Search this folder");
+    search.setTextSize(15);
+    search.setTextColor(m.fg);
+    search.setHintTextColor(m.sub);
+    m.pad(search, 17, 0);
+    search.addTextChangedListener(
+        new TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void afterTextChanged(Editable s) {
+            filter();
+            grid.setSelection(0);
+          }
+        });
+    m.tonalButton(
+        bar,
+        ic_sort,
+        "Sort",
+        () -> {
+          sort = (sort + 1) % 3;
+          sortAndFilter();
+        },
+        false);
+    status = m.add(body, m.label("", 13, m.sub, false));
+    m.pad(status, 8, 10);
+    progress =
+        m.put(
+            body, new ProgressBar(m, null, android.R.attr.progressBarStyleHorizontal), MATCH, 3, 0);
+    progress.setIndeterminate(true);
+    grid = m.put(body, new GridView(m), MATCH, 0, 1);
+    grid.setHorizontalSpacing(m.dp(8));
+    grid.setVerticalSpacing(m.dp(7));
+    grid.setAdapter(this);
+    grid.setOnItemClickListener((p, v, i, id) -> enter(visible.get(i)));
+    grid.setOnItemLongClickListener(
+        (p, v, i, id) -> {
+          options(v, visible.get(i));
+          return true;
+        });
+    configure();
+    m.gap(body, 10);
+    actions = m.add(body, m.row());
+    dialog.setContentView(body);
+    Window w = dialog.getWindow();
+    w.setDecorFitsSystemWindows(false);
+    w.setWindowAnimations(0);
+    w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    dialog.setOnDismissListener(
+        x -> {
+          cancel();
+          if (m.dialog == dialog) m.dialog = null;
+          if (m.providers.current == this) m.providers.current = null;
+        });
+    dialog.show();
+    m.systemBars(w);
+    if (Build.VERSION.SDK_INT >= 33)
+      dialog.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
+    load();
+  }
+
+  void configure() {
+    grid.setNumColumns(
+        tiles ? Math.max(2, m.getResources().getConfiguration().screenWidthDp / 155) : 1);
+    notifyDataSetChanged();
+  }
+
+  void cancel() {
+    generation++;
+    m.ui.removeCallbacks(retry);
+    if (signal != null) signal.cancel();
+    if (job != null) job.cancel(true);
+  }
+
+  void load() {
+    if (dialog != m.dialog) return;
+    cancel();
+    int id = generation;
+    Doc folder = here();
+    Uri parent = uri(folder);
+    title.setText(folder.name);
+    ((View) crumbs.getParent()).setVisibility(path.size() > 1 ? View.VISIBLE : View.GONE);
+    crumbs.removeAllViews();
+    for (int n = 0; n < path.size(); n++) {
+      int pos = n;
+      if (n > 0) m.put(crumbs, m.icon(ic_chevron_right, m.sub), 18, 18, 0);
+      TextView link = m.put(crumbs, m.one(path.get(n).name, 13, m.onChip, true), WRAP, 38, 0);
+      link.setMaxWidth(m.dp(185));
+      m.pad(link, 12, 0);
+      m.touch(link, n == path.size() - 1 ? m.chip : 0, 20, () -> jump(pos));
+    }
+    crumbs.post(() -> ((HorizontalScrollView) crumbs.getParent()).fullScroll(View.FOCUS_RIGHT));
+    progress.setVisibility(View.VISIBLE);
+    status.setText("Opening folder…");
+    actions.removeAllViews();
+    CancellationSignal stop = signal = new CancellationSignal();
+    job =
+        m.images.submit(
+            () -> {
+              ArrayList<Doc> next = new ArrayList<>();
+              Doc metadata = null;
+              try (Cursor c = resolver.query(parent, COLUMNS, null, null, null, stop)) {
+                if (c != null && c.moveToFirst()) metadata = new Doc(c);
+              } catch (Exception ignored) {
+              }
+              final Doc details = metadata;
+              try (Cursor c =
+                  resolver.query(
+                      DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder.id),
+                      COLUMNS,
+                      null,
+                      null,
+                      null,
+                      stop)) {
+                Disk.check(c != null, "Folder unavailable");
+                while (c.moveToNext()) {
+                  stop.throwIfCanceled();
+                  Doc doc = new Doc(c);
+                  if (doc.id != null && doc.name != null) next.add(doc);
+                }
+                boolean loading = c.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING);
+                String error = c.getExtras().getString(DocumentsContract.EXTRA_ERROR);
+                if (error != null) throw new IOException(error);
+                m.ui.post(
+                    () -> {
+                      if (id != generation || dialog != m.dialog) return;
+                      if (details != null && details.name != null) {
+                        folder.name = details.name;
+                        folder.flags = details.flags;
+                        title.setText(folder.name);
+                        ((TextView) crumbs.getChildAt(crumbs.getChildCount() - 1))
+                            .setText(folder.name);
+                        if (path.size() == 1) m.providers.remember(tree, folder.name);
+                      }
+                      entries.clear();
+                      entries.addAll(next);
+                      sortAndFilter();
+                      grid.setSelection(folder.scroll);
+                      if (loading && retries++ < 12) {
+                        status.setText("Syncing folder…");
+                        m.ui.postDelayed(retry, Math.min(3000, 400 * retries));
+                        return;
+                      }
+                      progress.setVisibility(View.INVISIBLE);
+                      if (loading) status.setText("Still syncing · Tap refresh to retry");
+                      writable =
+                          m.checkUriPermission(
+                                  parent,
+                                  android.os.Process.myPid(),
+                                  android.os.Process.myUid(),
+                                  Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                              == android.content.pm.PackageManager.PERMISSION_GRANTED;
+                      if (writable && (folder.flags & FLAG_DIR_SUPPORTS_CREATE) != 0) {
+                        m.put(
+                            actions,
+                            m.pill(
+                                ic_create_new_folder,
+                                "New folder",
+                                m.panel,
+                                m.fg,
+                                () -> name(null)),
+                            0,
+                            WRAP,
+                            1);
+                        m.gap(actions, 8);
+                        m.put(
+                            actions,
+                            m.pill(
+                                ic_upload_file,
+                                "Upload",
+                                m.chip,
+                                m.onChip,
+                                () -> m.providers.upload(parent)),
+                            0,
+                            WRAP,
+                            1);
+                      } else
+                        m.hint(
+                            actions,
+                            writable
+                                ? "Hold a file for more options"
+                                : "Read only · Hold a file for more options");
+                    });
+              } catch (Exception e) {
+                m.ui.post(
+                    () -> {
+                      if (id != generation || dialog != m.dialog) return;
+                      progress.setVisibility(View.INVISIBLE);
+                      status.setText(
+                          "Couldn’t open this folder. Check your connection or reconnect the"
+                              + " folder.");
+                      m.add(
+                          actions,
+                          m.pill(
+                              ic_cloud,
+                              "Manage folders",
+                              m.chip,
+                              m.onChip,
+                              m.providers::locations));
+                    });
+              }
+            });
+  }
+
+  void sortAndFilter() {
+    Comparator<Doc> name = Comparator.comparing(x -> x.name, String.CASE_INSENSITIVE_ORDER);
+    Comparator<Doc> order =
+        sort == 0
+            ? name
+            : Comparator.comparingLong((Doc x) -> sort == 1 ? x.time : x.size).reversed();
+    entries.sort(
+        Comparator.comparingInt((Doc d) -> d.folder() ? 0 : 1)
+            .thenComparing(order)
+            .thenComparing(name));
+    filter();
+  }
+
+  void filter() {
+    String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+    visible.clear();
+    for (Doc d : entries) if (d.name.toLowerCase(Locale.ROOT).contains(q)) visible.add(d);
+    status.setText(
+        (visible.isEmpty()
+                ? (q.isEmpty() ? "Empty folder" : "No matches")
+                : visible.size() + " items")
+            + "  ·  "
+            + new String[] {"Name A–Z", "Newest first", "Largest first"}[sort]);
+    notifyDataSetChanged();
+  }
+
+  void enter(Doc d) {
+    if (d.folder()) {
+      here().scroll = grid.getFirstVisiblePosition();
+      path.add(d);
+      jump(path.size() - 1);
+      Motion.enter(grid, m.dp(20), 0);
+      return;
+    }
+    if (d.mime != null && d.mime.startsWith("image/")) {
+      PhotoPreview.open(m, d.name, android.graphics.ImageDecoder.createSource(resolver, uri(d)));
+      return;
+    }
+    external(d);
+  }
+
+  void external(Doc d) {
+    try {
+      Intent view =
+          new Intent(Intent.ACTION_VIEW)
+              .setDataAndType(uri(d), d.mime == null ? "*/*" : d.mime)
+              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      m.startActivity(view);
+    } catch (Exception e) {
+      m.toast("No viewer available. Hold the file to save a copy.");
+    }
+  }
+
+  void options(View anchor, Doc d) {
+    PopupMenu menu = new PopupMenu(m, anchor);
+    menu.getMenu()
+        .add(d.folder() ? "Open folder" : "Open")
+        .setOnMenuItemClickListener(
+            x -> {
+              enter(d);
+              return true;
+            });
+    if (d.mime != null && d.mime.startsWith("image/"))
+      menu.getMenu()
+          .add("Open with…")
+          .setOnMenuItemClickListener(
+              x -> {
+                external(d);
+                return true;
+              });
+    if (!d.folder())
+      menu.getMenu()
+          .add("Save a copy to…")
+          .setOnMenuItemClickListener(
+              x -> {
+                Folders.choose(
+                    m,
+                    "Save a copy",
+                    "Save here",
+                    dest ->
+                        m.job(
+                            () -> {
+                              try (InputStream in = resolver.openInputStream(uri(d))) {
+                                Disk.check(in != null, "File unavailable");
+                                Disk.write(in, Disk.unique(dest, d.name), Long.MAX_VALUE);
+                              }
+                              return "Saved " + d.name;
+                            },
+                            () -> m.openDir(dest)));
+                return true;
+              });
+    if (writable && (d.flags & FLAG_SUPPORTS_RENAME) != 0)
+      menu.getMenu()
+          .add("Rename")
+          .setOnMenuItemClickListener(
+              x -> {
+                name(d);
+                return true;
+              });
+    menu.show();
+  }
+
+  void name(Doc d) {
+    EditText input = new EditText(m);
+    input.setSingleLine();
+    input.setText(d == null ? "" : d.name);
+    input.selectAll();
+    Uri parent = uri(here());
+    new AlertDialog.Builder(m)
+        .setTitle(d == null ? "New folder" : "Rename")
+        .setView(input)
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton(
+            d == null ? "Create" : "Rename",
+            (a, i) -> {
+              String value = input.getText().toString().trim();
+              if (value.isEmpty()
+                  || value.equals(".")
+                  || value.equals("..")
+                  || value.contains("/")
+                  || value.contains("\\")) {
+                m.toast("Choose a valid name");
+                return;
+              }
+              m.job(
+                  () -> {
+                    Uri result =
+                        d == null
+                            ? DocumentsContract.createDocument(
+                                resolver, parent, MIME_TYPE_DIR, value)
+                            : DocumentsContract.renameDocument(resolver, uri(d), value);
+                    Disk.check(result != null, "Provider declined the change");
+                    return d == null ? "Folder created" : "Renamed";
+                  },
+                  this::load);
+            })
+        .show();
+  }
+
+  static String upload(ContentResolver resolver, Uri source, Uri parent) throws IOException {
+    String name = "Upload";
+    try (Cursor c = resolver.query(source, new String[] {COLUMN_DISPLAY_NAME}, null, null, null)) {
+      if (c != null && c.moveToFirst() && !c.isNull(0)) name = c.getString(0);
+    }
+    String mime = resolver.getType(source);
+    try (InputStream in = resolver.openInputStream(source)) {
+      Disk.check(in != null, "Source unavailable");
+      Uri dest =
+          DocumentsContract.createDocument(
+              resolver, parent, mime == null ? "application/octet-stream" : mime, name);
+      Disk.check(dest != null, "Upload unavailable");
+      try (OutputStream out = resolver.openOutputStream(dest, "w")) {
+        Disk.check(out != null, "Cannot write here");
+        Disk.pump(in, out, Long.MAX_VALUE);
+      } catch (Exception error) {
+        try {
+          DocumentsContract.deleteDocument(resolver, dest);
+        } catch (Exception ignored) {
+        }
+        throw error;
+      }
+    }
+    return "Uploaded " + name;
+  }
+
+  public int getCount() {
+    return visible.size();
+  }
+
+  public Doc getItem(int n) {
+    return visible.get(n);
+  }
+
+  public long getItemId(int n) {
+    return n;
+  }
+
+  public View getView(int n, View old, ViewGroup parent) {
+    Doc doc = getItem(n);
+    LinearLayout row = tiles ? m.col() : m.row();
+    row.setGravity(Gravity.CENTER);
+    m.pad(row, 14, 12);
+    row.setBackground(m.shape(m.panel, 20));
+    int icon = doc.folder() ? ic_folder_fill : m.symbols[Disk.fileKind(new File(doc.name))];
+    ImageView image = m.put(row, m.icon(icon, m.accent), tiles ? 60 : 40, tiles ? 60 : 40, 0);
+    image.setBackground(m.shape(m.chip, 14));
+    m.pad(image, 8, 8);
+    if ((doc.flags & FLAG_SUPPORTS_THUMBNAIL) != 0 && m.navx.pref("thumb", true)) {
+      Uri target = uri(doc);
+      m.thumbs.submit(
+          () -> {
+            try {
+              android.graphics.Bitmap bitmap =
+                  resolver.loadThumbnail(target, new android.util.Size(160, 160), null);
+              m.ui.post(
+                  () -> {
+                    if (dialog == m.dialog && image.isAttachedToWindow()) {
+                      image.clearColorFilter();
+                      image.setPadding(0, 0, 0, 0);
+                      image.setClipToOutline(true);
+                      image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                      image.setImageBitmap(bitmap);
+                    }
+                  });
+            } catch (Exception | OutOfMemoryError ignored) {
+            }
+          });
+    }
+    m.gap(row, 10);
+    LinearLayout text = m.put(row, m.col(), tiles ? MATCH : 0, WRAP, tiles ? 0 : 1);
+    TextView label = m.add(text, m.one(doc.name, 15, m.fg, true));
+    label.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+    String type = doc.folder() ? "Folder" : doc.size < 0 ? "File" : m.size(doc.size);
+    TextView desc =
+        m.add(
+            text,
+            m.one(
+                type
+                    + (doc.time > 0
+                        ? " · "
+                            + android.text.format.DateFormat.getMediumDateFormat(m)
+                                .format(new Date(doc.time))
+                        : ""),
+                12,
+                m.sub,
+                false));
+    if (tiles) {
+      label.setGravity(Gravity.CENTER);
+      desc.setGravity(Gravity.CENTER);
+    } else {
+      ImageView more = m.button(row, ic_more_vert, "Options for " + doc.name, () -> {});
+      more.setFocusable(false);
+      more.setOnClickListener(v -> options(v, doc));
+    }
+    return row;
+  }
+}

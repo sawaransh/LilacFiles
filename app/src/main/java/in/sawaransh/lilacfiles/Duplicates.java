@@ -34,9 +34,16 @@ final class Duplicates extends BaseAdapter {
   boolean review, newest;
   final Runnable filter = () -> rebuild(true);
 
+  final boolean similar;
+
   Duplicates(Main m) {
+    this(m, false, m.page == 1 ? m.dir : m.root);
+  }
+
+  Duplicates(Main m, boolean similar, File base) {
+    this.similar = similar;
     this.m = m;
-    scope = m.page == 1 ? m.dir : m.root;
+    scope = base;
     dialog =
         new Dialog(m, android.R.style.Theme_Material_Light_NoActionBar) {
           @Override
@@ -76,7 +83,13 @@ final class Duplicates extends BaseAdapter {
     m.pad(header, 10, 5);
     m.tonalButton(header, ic_arrow_back, "Back", this::back, true);
     m.gap(header, 8);
-    title = m.put(header, m.one("Duplicate files", 21, m.fg, true), 0, WRAP, 1);
+    title =
+        m.put(
+            header,
+            m.one(similar ? "Similar photos" : "Duplicate files", 21, m.fg, true),
+            0,
+            WRAP,
+            1);
     m.button(
         header,
         ic_refresh,
@@ -165,14 +178,17 @@ final class Duplicates extends BaseAdapter {
     footer.removeAllViews();
     m.hint(
         footer,
-        "Comparing file contents in this folder and its subfolders. Empty files and the Bin are"
-            + " skipped.");
+        similar
+            ? "Comparing composition and colors on this device. Review each match individually."
+            : "Comparing file contents in this folder and its subfolders. Empty files and the Bin"
+                  + " are skipped.");
     m.add(footer, m.pill(ic_close, "Cancel scan", m.raised, m.fg, m::close));
     boolean hidden = m.hidden;
     job =
         m.images.submit(
             () -> {
               DuplicateScan scan = new DuplicateScan();
+              scan.similar = similar;
               try {
                 scan.scan(
                     scope,
@@ -205,7 +221,7 @@ final class Duplicates extends BaseAdapter {
 
   void rebuild(boolean reset) {
     if (result == null || dialog != m.dialog) return;
-    title.setText(review ? "Review copies" : "Duplicate files");
+    title.setText(review ? "Review copies" : similar ? "Similar photos" : "Duplicate files");
     controls.setVisibility(review || result.groups.isEmpty() ? View.GONE : View.VISIBLE);
     String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
     rows.clear();
@@ -230,13 +246,13 @@ final class Duplicates extends BaseAdapter {
     String detail =
         visible.isEmpty()
             ? (result.groups.isEmpty()
-                ? "No duplicates · " + result.count + " files checked"
+                ? (similar ? "No similar photos · " : "No duplicates · ")
+                    + result.count
+                    + " files checked"
                 : "No matching groups")
             : visible.size()
                 + (visible.size() == 1 ? " group" : " groups")
-                + " · "
-                + m.size(total)
-                + " in extra copies";
+                + (similar ? " · Review each photo" : " · " + m.size(total) + " in extra copies");
     summary.setText(
         (review ? "Check the marked copies before moving them." : detail)
             + (result.skipped > 0 ? " · " + result.skipped + " skipped" : ""));
@@ -258,7 +274,7 @@ final class Duplicates extends BaseAdapter {
       m.add(footer, m.pill(ic_check, "Done", m.chip, m.onChip, m::close));
       return;
     }
-    if (!review) {
+    if (!review && !similar) {
       LinearLayout row = m.add(footer, m.row());
       m.put(
           row,
@@ -296,7 +312,11 @@ final class Duplicates extends BaseAdapter {
     if (chosen.isEmpty()) {
       m.hint(
           footer,
-          "Tap copies to mark them or select extras in the groups shown. One copy always stays.");
+          similar
+              ? "These photos may differ. Tap a thumbnail to enlarge it. Mark only photos you want"
+                    + " to remove."
+              : "Tap copies to mark them or select extras in the groups shown. One copy always"
+                    + " stays.");
       return;
     }
     long bytes = 0;
@@ -353,7 +373,8 @@ final class Duplicates extends BaseAdapter {
           break;
         }
       if (keep == null) return;
-      for (Copy c : g.files) if (chosen.contains(c)) guards.put(c.file, new Guard(keep, c));
+      for (Copy c : g.files)
+        if (chosen.contains(c)) guards.put(c.file, new Guard(keep, c, similar));
     }
     if (guards.isEmpty()) return;
     m.close();
@@ -388,14 +409,16 @@ final class Duplicates extends BaseAdapter {
       m.put(
           row,
           m.one(
-              g.files.size() + " copies · " + m.size(g.files.get(0).size) + " each",
+              similar
+                  ? g.files.size() + " similar photos"
+                  : g.files.size() + " copies · " + m.size(g.files.get(0).size) + " each",
               14,
               m.sub,
               true),
           0,
           WRAP,
           1);
-      if (!review)
+      if (!review && !similar)
         m.button(
             row,
             ic_select_all,
@@ -412,14 +435,25 @@ final class Duplicates extends BaseAdapter {
     boolean selected = chosen.contains(c);
     LinearLayout row = m.row();
     m.pad(row, 12, 12);
-    ImageView image = m.put(row, m.icon(m.symbols[Disk.fileKind(c.file)], m.accent), 48, 48, 0);
+    ImageView image =
+        m.put(
+            row,
+            m.icon(m.symbols[Disk.fileKind(c.file)], m.accent),
+            similar ? 94 : 48,
+            similar ? 110 : 48,
+            0);
     image.setBackground(m.shape(m.raised, 14));
     m.pad(image, 10, 10);
     int kind = Disk.fileKind(c.file);
     if (kind < 2 && m.navx.pref("thumb", true)) m.thumb(image, c.file, kind == 1, c.time, c.size);
+    if (similar) {
+      image.setContentDescription("Preview " + c.file.getName());
+      image.setOnClickListener(v -> preview(c));
+    }
     m.gap(row, 12);
     LinearLayout info = m.put(row, m.col(), 0, WRAP, 1);
-    m.add(info, m.label(c.file.getName(), 15, m.fg, true));
+    m.add(
+        info, m.label(c.file.getName() + (similar ? " · " + m.size(c.size) : ""), 15, m.fg, true));
     m.add(info, m.label(relative(c.file.getParentFile()), 13, m.sub, false));
     m.add(
         info,
@@ -462,5 +496,10 @@ final class Duplicates extends BaseAdapter {
     m.add(wrap, row);
     m.gap(wrap, 4);
     return wrap;
+  }
+
+  void preview(Copy copy) {
+    PhotoPreview.open(
+        m, copy.file.getName(), android.graphics.ImageDecoder.createSource(copy.file));
   }
 }

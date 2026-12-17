@@ -275,7 +275,8 @@ final class Navigator {
     m.option(b, ic_home, "Home", () -> m.go(0));
     m.option(b, ic_storage, m.title(m.root), () -> m.openDir(m.root));
     m.option(b, ic_download, "Downloads", () -> m.openDir(new File(m.root, "Download")));
-    m.option(b, ic_open_in_new, "Other storage & cloud", m.providers::locations);
+    m.providers.shortcuts(b, false);
+    m.option(b, ic_cloud, "Other storage & cloud", m.providers::locations);
     m.option(
         b,
         ic_history,
@@ -294,6 +295,7 @@ final class Navigator {
         m.option(b, ic_folder_special_fill, f.getName(), () -> m.openDir(f));
     }
     m.hint(b, "Tools");
+    m.option(b, ic_storage, "Storage cleaner", m.tools::insights);
     m.option(b, ic_difference, "Duplicate files", m.tools::duplicates);
     m.option(b, ic_settings, "Settings", m::settings);
     if (!past.isEmpty()) m.hint(b, "Visited folders");

@@ -48,6 +48,24 @@ Selection updates visible checkmarks and actions in place. Tap an icon or hold a
 
 Drag a sheet down by its handle to dismiss it. Swipe between photos or PDF pages in the preview. Short transitions and gesture feedback follow Android’s animator duration setting.
 
+## Search and storage cleaner
+
+Search from Home for all indexed files or from Browse for the current folder. Combine words in any order, for example `april invoice ext:pdf in:download`. Tap a type chip or use filters for date, minimum size and subfolders. Lilac keeps a disposable metadata index in its private cache. Results can change as the index refreshes. A scan covers up to 60,000 entries. If results are partial, start a search inside a smaller folder.
+
+Tap **Clean up** or the storage flower on Home. Review files of 100 MB or more, downloads older than 90 days, APK installers and zero-byte files. These categories can overlap. Hold a file to select it and use the Bin action to review the move. Storage is reclaimed after emptying the Bin.
+
+**Similar photos** compares small previews locally by shape, color and brightness patterns. Matches are suggestions and may include distinct images. Tap a thumbnail to enlarge it. Mark individual photos and review the selection before moving them. At least one image in each group stays. For identical content and automatic selection use **Exact duplicates**.
+
+When you move a photo to the Bin from its viewer, the top banner confirms the move. The next photo opens automatically, or the previous one if you reached the end.
+
+## Connected folders
+
+Open **Home → Cloud → Connect folder**. Choose a provider and tap **Use this folder** in Android’s picker. If the provider grants ongoing access, the folder appears on Home and in Locations. Disconnecting a folder removes its shortcut and permission while leaving its files in place.
+
+Tap folders to enter them and use breadcrumbs or Back to return. Search filters the current folder. Tap an image to preview it, or open other files in a compatible app. Hold a file for options including saving a local copy. Upload, folder creation and rename depend on provider permissions.
+
+If Google Drive or another provider offers only individual files in the Android picker, use **Import individual files**. This creates local copies. Lilac does not sign into your Google account directly or sync an entire drive in the background.
+
 ## Find duplicates
 
 Open a folder in **Browse** and choose **More → Find duplicates** to scan it and its subfolders. Start at Internal storage for a wider scan. The finder skips empty files and the Bin, respects your hidden files setting and compares contents even when filenames differ.

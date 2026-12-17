@@ -184,6 +184,27 @@ final class PhotoSurface extends ImageView {
     return index + d >= 0 && index + d < files.size();
   }
 
+  File waiting;
+
+  void advanceAfterDelete() {
+    if (dead || s.closing) return;
+    // Keep drawing the last frame until the adjacent photo is decoded.
+    if (waiting == null) waiting = files.get(can(1) ? index + 1 : index - 1);
+    if (failed.contains(waiting)) {
+      s.finish();
+      return;
+    }
+    if (nearby.get(waiting) == null) return;
+    nearby.remove(files.remove(index));
+    index = Math.min(index, files.size() - 1);
+    waiting = null;
+    display();
+    if (Motion.enabled()) {
+      setAlpha(.45f);
+      animate().alpha(1).setDuration(180).start();
+    }
+  }
+
   void display() {
     File f = files.get(index);
     Picture p = nearby.get(f);
@@ -216,6 +237,10 @@ final class PhotoSurface extends ImageView {
                       nearby.put(n, other);
                       invalidate();
                       if (other == null) failed.add(n);
+                      if (waiting != null && waiting.equals(n)) {
+                        advanceAfterDelete();
+                        return;
+                      }
                       if (pending != 0 && can(pending) && files.get(index + pending).equals(n)) {
                         int move = pending;
                         pending = 0;
@@ -400,6 +425,7 @@ final class PhotoSurface extends ImageView {
   }
 
   public boolean onTouchEvent(MotionEvent e) {
+    if (s.deleting || waiting != null) return true;
     if (dead || s.closing) return true;
     if (s.info.getVisibility() == View.VISIBLE) {
       if (e.getActionMasked() == MotionEvent.ACTION_UP) s.back();

@@ -17,7 +17,7 @@ final class Deletion implements Runnable {
   final Set<File> removed = new HashSet<>();
 
   Main owner;
-  int completed, failures;
+  int completed, failures, cleaner;
   String reason;
   boolean finished;
 
@@ -96,6 +96,17 @@ final class Deletion implements Runnable {
               if (box.delete()) cleanup.remove("bin:" + box);
             } else {
               File box = boxes.get(file);
+              if (cleaner != 0) {
+                SearchIndex.Item current =
+                    new SearchIndex.Item(
+                        root.toPath().relativize(file.toPath()).toString(),
+                        file.length(),
+                        file.lastModified(),
+                        Disk.fileKind(file));
+                Disk.check(
+                    file.isFile() && current.category(cleaner, System.currentTimeMillis()),
+                    "Item changed. Review files again.");
+              }
               if (!guards.isEmpty()) {
                 DuplicateScan.Guard guard = guards.get(file);
                 Disk.check(

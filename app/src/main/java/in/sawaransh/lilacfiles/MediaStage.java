@@ -192,7 +192,7 @@ final class MediaStage extends Dialog {
               updateHeart();
             });
     updateHeart();
-    icon(bar, ic_delete, "Move to bin", () -> m.remove(Collections.singletonList(file), false));
+    icon(bar, ic_delete, "Move to bin", this::confirmDelete);
     m.gap(base, 9);
     ImageView edit =
         icon(
@@ -279,8 +279,14 @@ final class MediaStage extends Dialog {
         ic_drive_file_move,
         "Move to…",
         () -> m.chooseDestination(Collections.singletonList(target), true));
-    m.option(
-        items, ic_delete, "Move to bin", () -> m.remove(Collections.singletonList(target), false));
+    m.optionRow(
+        items,
+        ic_delete,
+        "Move to bin",
+        () -> {
+          hideMenu();
+          confirmDelete();
+        });
     m.optionRow(
         items,
         ic_more_horiz,
@@ -313,6 +319,130 @@ final class MediaStage extends Dialog {
             reveal.start();
           }
         });
+  }
+
+  boolean deleting;
+  LinearLayout banner;
+  TextView bannerText;
+  ImageView completion;
+  final Runnable collapse = this::collapseBanner;
+
+  void collapseBanner() {
+    if (banner == null) return;
+    LinearLayout old = banner;
+    banner = null;
+    old.animate()
+        .alpha(0)
+        .scaleX(.65f)
+        .scaleY(.65f)
+        .translationY(-m.dp(40))
+        .setDuration(Motion.enabled() ? 185 : 0)
+        .withEndAction(() -> root.removeView(old))
+        .start();
+  }
+
+  void confirmDelete() {
+    if (m.busy
+        || deleting
+        || menu != null
+        || closing
+        || photo != null && (!photo.ready() || photo.waiting != null)) return;
+    File target = file;
+    menu = new FrameLayout(m);
+    menu.setBackgroundColor(0x85000000);
+    menu.setOnClickListener(v -> hideMenu());
+    LinearLayout panel = m.col();
+    panel.setClickable(true);
+    panel.setBackground(m.shape(m.panel, 28));
+    m.pad(panel, 22, 22);
+    m.add(panel, m.label("Move to bin?", 21, m.fg, true));
+    m.gap(panel, 10);
+    m.add(panel, m.one(target.getName(), 14, m.sub, false));
+    m.gap(panel, 20);
+    LinearLayout actions = m.add(panel, m.row());
+    m.put(actions, m.pill(0, "Cancel", m.raised, m.fg, this::hideMenu), 0, WRAP, 1);
+    m.gap(actions, 8);
+    LinearLayout yes =
+        m.pill(
+            0,
+            "Move to bin",
+            m.accent,
+            m.onAccent,
+            () -> {
+              hideMenu();
+              if (m.busy || !target.equals(file) || closing) return;
+              deleting = true;
+              if (photo != null) {
+                photo.pending = 0;
+                if (photo.motion != null) photo.motion.cancel();
+                photo.reset();
+              }
+              showBanner();
+              m.startDeletion(Collections.singletonList(target), false, false);
+            });
+    yes.setContentDescription("Confirm move");
+    m.put(actions, yes, 0, WRAP, 1);
+    menu.addView(
+        panel,
+        new FrameLayout.LayoutParams(
+            Math.min(m.dp(350), Math.max(m.dp(240), root.getWidth() - m.dp(32))),
+            WRAP,
+            Gravity.CENTER));
+    root.addView(menu, new FrameLayout.LayoutParams(MATCH, MATCH));
+    Motion.enter(panel, 0, m.dp(12));
+  }
+
+  void showBanner() {
+    root.removeCallbacks(collapse);
+    if (banner != null) root.removeView(banner);
+    banner = m.row();
+    banner.setBackground(m.shape(m.chip, 28));
+    m.pad(banner, 18, 10);
+    banner.setElevation(m.dp(6));
+    m.put(banner, m.icon(ic_delete, m.onChip), 24, 24, 0);
+    m.gap(banner, 12);
+    bannerText = m.put(banner, m.label("Moving to bin…", 15, m.onChip, true), 0, WRAP, 1);
+    bannerText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    completion = m.put(banner, m.icon(ic_check, m.onChip), 24, 24, 0);
+    completion.setVisibility(View.INVISIBLE);
+    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP);
+    lp.setMargins(m.dp(10), top.getPaddingTop(), m.dp(10), 0);
+    root.addView(banner, lp);
+    banner.setClickable(true);
+    if (Motion.enabled()) {
+      banner.setScaleX(.32f);
+      banner.setScaleY(.45f);
+      banner.setAlpha(0);
+      banner.setTranslationY(-m.dp(45));
+      banner
+          .animate()
+          .scaleX(1)
+          .scaleY(1)
+          .translationY(0)
+          .alpha(1)
+          .setInterpolator(Motion.EASE)
+          .setDuration(285)
+          .start();
+    }
+  }
+
+  void deleted(Deletion task) {
+    deleting = false;
+    if (task.failures > 0 || !task.removed.contains(file)) {
+      bannerText.setText(
+          "Move failed · " + (task.reason == null ? "File unavailable" : task.reason));
+      root.postDelayed(collapse, 2600);
+      return;
+    }
+    if (photo == null || photo.files.size() < 2) {
+      finish();
+      return;
+    }
+    bannerText.setText("Moved to bin\n1 of 1");
+    completion.setVisibility(View.VISIBLE);
+    Motion.enter(completion, 0, m.dp(8));
+    root.postDelayed(collapse, 1600);
+    photo.advanceAfterDelete();
   }
 
   void hideMenu() {
@@ -431,6 +561,7 @@ final class MediaStage extends Dialog {
 
   @Override
   protected void onStop() {
+    root.removeCallbacks(collapse);
     if (photo != null) photo.release();
     if (movie != null) movie.release();
     if (m.dialog == this) m.dialog = null;

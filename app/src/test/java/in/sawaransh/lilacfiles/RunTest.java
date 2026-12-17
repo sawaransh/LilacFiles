@@ -1142,9 +1142,17 @@ public class RunTest {
     m.open(file);
     awaitPreview(m);
     click(m, "Move to bin");
-    click(m, "Move to bin");
+    click(m, "Confirm move");
     waitJob(m);
-    Assert.assertNull(m.dialog);
+    for (int i = 0;
+        i < 80
+            && m.dialog instanceof MediaStage
+            && !((MediaStage) m.dialog).file.getName().equals("Keep.png");
+        i++) {
+      idle();
+      Thread.sleep(20);
+    }
+    Assert.assertEquals("Keep.png", ((MediaStage) m.dialog).file.getName());
     Assert.assertFalse(file.exists());
     Assert.assertSame(dock, m.dock);
     Assert.assertSame(gallery, m.listView);
@@ -1387,5 +1395,177 @@ public class RunTest {
     result.scan(m.root, true, text -> {});
     Assert.assertEquals(1, result.groups.size());
     Assert.assertEquals(160, result.groups.get(0).files.size());
+  }
+
+  @Test
+  public void indexedSearchFiltersAndCleaner() throws Exception {
+    Main m = start();
+    File download = new File(m.root, "Download");
+    download.mkdirs();
+    File old = new File(download, "April invoice.PDF");
+    java.nio.file.Files.writeString(old.toPath(), "old");
+    old.setLastModified(System.currentTimeMillis() - 100 * SearchIndex.DAY);
+    new File(m.root, "invoice.pdf").createNewFile();
+    new File(m.root, ".hidden.apk").createNewFile();
+    try (RandomAccessFile f = new RandomAccessFile(new File(m.root, "installer.apk"), "rw")) {
+      f.setLength(110000000);
+    }
+    HomeIndex.Result r = HomeIndex.collect(m.root, false);
+    Assert.assertArrayEquals(new int[] {0, 1, 1, 1, 1}, r.index.counts);
+    File cache = new File(m.getCacheDir(), "test-index");
+    r.index.save(cache, m.root, false, false);
+    Assert.assertNull(SearchIndex.read(cache, m.root, true));
+    SearchIndex index = SearchIndex.read(cache, m.root, false).index;
+    java.util.List<File> out = new java.util.ArrayList<>();
+    index.search(
+        m.root,
+        m.root,
+        true,
+        "invoice ext:pdf in:down",
+        3,
+        0,
+        0,
+        0,
+        out,
+        new java.util.HashMap<>(),
+        new java.util.HashSet<>(),
+        0);
+    Assert.assertEquals(java.util.List.of(old), out);
+    out.clear();
+    index.search(
+        m.root,
+        m.root,
+        true,
+        "invoice",
+        -1,
+        0,
+        7,
+        0,
+        out,
+        new java.util.HashMap<>(),
+        new java.util.HashSet<>(),
+        0);
+    Assert.assertEquals(1, out.size());
+    m.homeIndex.invalidate();
+    m.tools.insights();
+    waitFor(m, "Old downloads");
+    click(m, "Old downloads");
+    for (int i = 0; i < 100 && m.listView == null; i++) {
+      idle();
+      Thread.sleep(20);
+    }
+    Assert.assertEquals(1, m.listView.getCount());
+    Assert.assertEquals(old, m.listView.getItemAtPosition(0));
+    Assert.assertTrue(old.setLastModified(System.currentTimeMillis()));
+    m.startDeletion(java.util.List.of(old), false, false);
+    waitJob(m);
+    Assert.assertTrue(old.isFile());
+  }
+
+  @Test
+  public void similarPhotosAreManualAndGuarded() throws Exception {
+    Main m = start();
+    int n = 0;
+    for (int color : new int[] {Color.RED, Color.rgb(248, 5, 3), Color.BLUE}) {
+      Bitmap b = Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888);
+      b.eraseColor(color);
+      try (FileOutputStream os = new FileOutputStream(new File(m.root, "photo" + (++n) + ".png"))) {
+        b.compress(Bitmap.CompressFormat.PNG, 100, os);
+      }
+    }
+    Duplicates photos = new Duplicates(m, true, m.root);
+    photos.open();
+    for (int i = 0; i < 100 && photos.result == null; i++) {
+      idle();
+      Thread.sleep(20);
+    }
+    Assert.assertEquals(1, photos.visible.size());
+    Assert.assertEquals(2, photos.visible.get(0).files.size());
+    Assert.assertTrue(photos.chosen.isEmpty());
+    Assert.assertNull(action(photos.footer, "Select extras"));
+    DuplicateScan.Copy original = photos.visible.get(0).files.get(0),
+        extra = photos.visible.get(0).files.get(1);
+    DuplicateScan.Guard guard = new DuplicateScan.Guard(original, extra, true);
+    guard.verify();
+    java.nio.file.Files.writeString(original.file.toPath(), "changed");
+    Assert.assertThrows(IOException.class, guard::verify);
+  }
+
+  public static final class TestCloud extends android.content.ContentProvider {
+    public boolean onCreate() {
+      return true;
+    }
+
+    public String getType(android.net.Uri u) {
+      return "text/plain";
+    }
+
+    public android.net.Uri insert(android.net.Uri u, android.content.ContentValues v) {
+      return null;
+    }
+
+    public int update(android.net.Uri u, android.content.ContentValues v, String s, String[] a) {
+      return 0;
+    }
+
+    public int delete(android.net.Uri u, String s, String[] a) {
+      return 0;
+    }
+
+    public android.database.Cursor query(
+        android.net.Uri uri, String[] cols, String selection, String[] args, String order) {
+      android.database.MatrixCursor c = new android.database.MatrixCursor(CloudFolder.COLUMNS);
+      String id = android.provider.DocumentsContract.getDocumentId(uri);
+      String dir = android.provider.DocumentsContract.Document.MIME_TYPE_DIR;
+      if ("children".equals(uri.getLastPathSegment())) {
+        if (id.equals("root")) {
+          c.addRow(new Object[] {"file", "Itinerary.pdf", "application/pdf", 12300, 0, 0});
+          c.addRow(new Object[] {"nested", "Receipts", dir, null, 0, 0});
+        } else c.addRow(new Object[] {"bill", "Train ticket.txt", "text/plain", 95, 0, 0});
+      } else
+        c.addRow(new Object[] {id, id.equals("root") ? "Road trip" : "Receipts", dir, null, 0, 0});
+      return c;
+    }
+  }
+
+  @Test
+  public void connectedFolderNavigation() throws Exception {
+    Main m = start();
+    Robolectric.setupContentProvider(TestCloud.class, "test.cloud");
+    android.net.Uri tree =
+        android.provider.DocumentsContract.buildTreeDocumentUri("test.cloud", "root");
+    m.providers.browse(tree);
+    CloudFolder f = m.providers.current;
+    f.job.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals("Road trip", m.providers.title(tree));
+    Assert.assertEquals(2, f.getCount());
+    Assert.assertTrue(f.getItem(0).folder());
+    f.search.setText("pdf");
+    Assert.assertEquals(1, f.getCount());
+    f.back();
+    f.enter(f.getItem(0));
+    f.job.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals("Train ticket.txt", f.getItem(0).name);
+    Bundle saved = new Bundle();
+    f.save(saved);
+    m.close();
+    f = m.providers.current = new CloudFolder(m, tree);
+    f.restore(saved);
+    f.job.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals("Train ticket.txt", f.getItem(0).name);
+    f.back();
+    f.job.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(2, f.getCount());
+    Assert.assertSame(f.dialog, m.dialog);
+    View v = f.dialog.getWindow().getDecorView();
+    Bitmap image = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+    v.draw(new Canvas(image));
+    try (FileOutputStream out = new FileOutputStream("connected.png")) {
+      image.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
   }
 }

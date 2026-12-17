@@ -32,7 +32,14 @@ final class DuplicateScan {
   static final class Guard {
     final Copy keep, remove;
 
+    final boolean visual;
+
     Guard(Copy keep, Copy remove) {
+      this(keep, remove, false);
+    }
+
+    Guard(Copy keep, Copy remove, boolean visual) {
+      this.visual = visual;
       this.keep = keep;
       this.remove = remove;
     }
@@ -40,7 +47,7 @@ final class DuplicateScan {
     void verify() throws IOException {
       try {
         Disk.check(
-            !keep.file.equals(remove.file) && keep.hash.equals(remove.hash),
+            !keep.file.equals(remove.file) && (visual || keep.hash.equals(remove.hash)),
             "Invalid duplicate pair");
         remove.verify();
         keep.verify();
@@ -63,6 +70,7 @@ final class DuplicateScan {
     }
   }
 
+  boolean similar;
   final List<Group> groups = new ArrayList<>();
   int skipped, count;
   long last;
@@ -77,6 +85,7 @@ final class DuplicateScan {
 
   void scan(File base, boolean hidden, Consumer<String> status) throws IOException {
     Disk.safe(base);
+    SimilarPhotos photos = similar ? new SimilarPhotos() : null;
     Map<Long, List<Copy>> sizes = new HashMap<>();
     Files.walkFileTree(
         base.toPath(),
@@ -95,6 +104,18 @@ final class DuplicateScan {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
             File f = path.toFile();
             if (a.isRegularFile() && a.size() > 0 && (hidden || !f.isHidden())) {
+              if (similar) {
+                if (Disk.fileKind(f) != 0) return FileVisitResult.CONTINUE;
+                report(status, "Comparing photos · " + (++count));
+                try {
+                  photos.add(new Copy(f, a));
+                } catch (InterruptedIOException e) {
+                  throw e;
+                } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                  skipped++;
+                }
+                return FileVisitResult.CONTINUE;
+              }
               sizes.computeIfAbsent(a.size(), x -> new ArrayList<>()).add(new Copy(f, a));
               count++;
               report(status, "Finding candidates · " + count + " files");
@@ -112,6 +133,11 @@ final class DuplicateScan {
             return FileVisitResult.CONTINUE;
           }
         });
+    if (similar) {
+      status.accept("Checking matches…");
+      photos.finish(this);
+      return;
+    }
     sizes.values().removeIf(l -> l.size() < 2);
     int total = 0, done = 0;
     for (List<Copy> files : sizes.values()) total += files.size();
