@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.14.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.14.0) · 2026-12-17
+
+Android version code 18.
+
+- Start comparing similar photos as soon as a verified match is available. Swipe between full-screen previews, mark individual photos and move them to the Bin while scanning continues.
+- Show an animated top banner for every deletion, including live progress and counts for batches. Keep the remaining files in view as they move into place.
+- Pinch a grid to change its density. Lilac remembers separate layouts for gallery and file grids.
+- Add predictive back motion on Android 14 and later, responsive section swipes, press feedback, smoother layout changes and faster sheet dismissal.
+- Show total file sizes on the Home category cards and improve the contrast behind the floating dock.
+
 ## [1.13.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.13.0) · 2026-12-17
 
 Android version code 17. Includes the planned 1.12 search improvements.

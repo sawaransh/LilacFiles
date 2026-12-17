@@ -70,6 +70,42 @@ final class DuplicateScan {
     }
   }
 
+  // Publish only verified pairs. The worker never mutates lists owned by the UI.
+  static final class Match {
+    final Copy anchor, next;
+
+    Match(Copy anchor, Copy next) {
+      this.anchor = anchor;
+      this.next = next;
+    }
+  }
+
+  Consumer<List<Match>> publish;
+  private List<Match> pending = new ArrayList<>();
+  private long sentAt;
+  private boolean sent;
+  final Map<Copy, Group> clusters = new LinkedHashMap<>();
+
+  void append(Match match) {
+    Group group = clusters.get(match.anchor);
+    if (group == null) {
+      List<Copy> files = new ArrayList<>();
+      files.add(match.anchor);
+      group = new Group(files);
+      clusters.put(match.anchor, group);
+    }
+    group.files.add(match.next);
+    if (group.files.size() == 2) groups.add(group);
+  }
+
+  void flush() {
+    if (pending.isEmpty()) return;
+    publish.accept(pending);
+    pending = new ArrayList<>();
+    sentAt = android.os.SystemClock.elapsedRealtime();
+    sent = true;
+  }
+
   boolean similar;
   final List<Group> groups = new ArrayList<>();
   int skipped, count;
@@ -108,7 +144,18 @@ final class DuplicateScan {
                 if (Disk.fileKind(f) != 0) return FileVisitResult.CONTINUE;
                 report(status, "Comparing photos · " + (++count));
                 try {
-                  photos.add(new Copy(f, a));
+                  Copy next = new Copy(f, a);
+                  Copy anchor = photos.add(next);
+                  if (anchor != null) {
+                    if (!SimilarPhotos.fingerprint(anchor) || !SimilarPhotos.fingerprint(next))
+                      skipped++;
+                    else {
+                      Match match = new Match(anchor, next);
+                      if (publish == null) append(match);
+                      else pending.add(match);
+                    }
+                  }
+                  if (!sent || android.os.SystemClock.elapsedRealtime() - sentAt >= 350) flush();
                 } catch (InterruptedIOException e) {
                   throw e;
                 } catch (IOException | RuntimeException | OutOfMemoryError e) {
@@ -134,8 +181,7 @@ final class DuplicateScan {
           }
         });
     if (similar) {
-      status.accept("Checking matches…");
-      photos.finish(this);
+      flush();
       return;
     }
     sizes.values().removeIf(l -> l.size() < 2);

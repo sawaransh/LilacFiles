@@ -29,6 +29,7 @@ final class HomeIndex {
   static final class Result {
     final SearchIndex index = new SearchIndex();
     final int[] counts = new int[7];
+    final long[] bytes = new long[7];
     final List<Entry> recent = new ArrayList<>(6);
     boolean limited;
     long free, total;
@@ -44,6 +45,7 @@ final class HomeIndex {
     void accept(File file, BasicFileAttributes attrs) {
       int kind = Disk.fileKind(file);
       counts[kind]++;
+      bytes[kind] += attrs.size();
       long time = attrs.lastModifiedTime().toMillis();
       if (recent.size() == 6 && recent.get(5).time >= time) return;
       int pos = 0;

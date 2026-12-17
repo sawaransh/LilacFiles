@@ -1012,7 +1012,7 @@ public class RunTest {
     m.remove(java.util.List.of(item), false);
     Assert.assertTrue(action(m.dialog.getWindow().getDecorView(), "Move to bin").performClick());
     Assert.assertTrue(m.busy);
-    Assert.assertEquals(View.VISIBLE, m.deleteProgress.getVisibility());
+    Assert.assertEquals(View.VISIBLE, m.banner.bar.getVisibility());
     Assert.assertSame(grid, m.listView);
     Assert.assertSame(bar, m.dock);
     waitJob(m);
@@ -1023,9 +1023,9 @@ public class RunTest {
     Assert.assertEquals(first, grid.getFirstVisiblePosition());
     Assert.assertEquals(offset, grid.getChildAt(0).getTop());
     Assert.assertSame(cached, m.cache.get("kept"));
-    Assert.assertEquals(View.GONE, m.deleteProgress.getVisibility());
-    Assert.assertEquals("Moved to bin", m.deleteStatus.getText().toString());
-    Assert.assertTrue(m.deleteStatus.getY() + m.deleteStatus.getHeight() <= m.footer.getTop());
+    Assert.assertEquals(View.GONE, m.banner.bar.getVisibility());
+    Assert.assertEquals("Moved to bin", m.banner.message.getText().toString());
+    Assert.assertTrue(m.banner.getY() + m.banner.getHeight() <= m.footer.getTop());
   }
 
   @Test
@@ -1049,7 +1049,7 @@ public class RunTest {
     Assert.assertTrue(keep.exists());
     Assert.assertFalse(file.exists());
     Assert.assertEquals(1, m.listView.getCount());
-    Assert.assertTrue(m.deleteStatus.getText().toString().startsWith("1 of 2"));
+    Assert.assertTrue(m.banner.message.getText().toString().startsWith("1 of 2"));
     m.go(3);
     snap(m, "mixedBin");
     Assert.assertEquals(1, m.listView.getCount());
@@ -1085,7 +1085,7 @@ public class RunTest {
       controller.recreate();
       m = controller.get();
       Assert.assertTrue(m.busy);
-      Assert.assertEquals(View.VISIBLE, m.deleteProgress.getVisibility());
+      Assert.assertEquals(View.VISIBLE, m.banner.bar.getVisibility());
     } finally {
       latch.countDown();
     }
@@ -1153,6 +1153,7 @@ public class RunTest {
       Thread.sleep(20);
     }
     Assert.assertEquals("Keep.png", ((MediaStage) m.dialog).file.getName());
+    Assert.assertSame(((MediaStage) m.dialog).root, m.banner.getParent());
     Assert.assertFalse(file.exists());
     Assert.assertSame(dock, m.dock);
     Assert.assertSame(gallery, m.listView);
@@ -1175,6 +1176,7 @@ public class RunTest {
     click(m, "Delete");
     waitJob(m);
     Assert.assertFalse(file.exists());
+    Assert.assertEquals("Private copy deleted", m.banner.message.getText().toString());
     Assert.assertTrue(original.isFile());
     Assert.assertNull(action(m.body, file.getName()));
     Assert.assertFalse(m.busy);
@@ -1567,5 +1569,193 @@ public class RunTest {
     try (FileOutputStream out = new FileOutputStream("connected.png")) {
       image.compress(Bitmap.CompressFormat.PNG, 100, out);
     }
+  }
+
+  void captureWindow(View view, String output) throws Exception {
+    idle();
+    Bitmap image = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
+    view.draw(new Canvas(image));
+    try (FileOutputStream out = new FileOutputStream(output + ".png")) {
+      image.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+  }
+
+  @Test
+  public void earlyPairsAreVerifiedAndReviewStaysStable() throws Exception {
+    Main m = start();
+    for (int i = 1; i <= 4; i++) {
+      Bitmap b = Bitmap.createBitmap(300, 220, Bitmap.Config.ARGB_8888);
+      Canvas canvas = new Canvas(b);
+      canvas.drawColor(Color.rgb(211, 191, 246));
+      Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+      ink.setColor(Color.rgb(255, 229, 175));
+      canvas.drawCircle(209, 83, 36, ink);
+      ink.setColor(Color.rgb(111, 85, 151));
+      canvas.drawCircle(76, 289, 187, ink);
+      ink.setColor(Color.rgb(62, 51, 102));
+      canvas.drawCircle(271, 304, 160 + i, ink);
+      try (FileOutputStream out = new FileOutputStream(new File(m.root, "Sunset " + i + ".png"))) {
+        b.compress(Bitmap.CompressFormat.PNG, 100, out);
+      }
+    }
+    DuplicateScan scan = new DuplicateScan();
+    scan.similar = true;
+    java.util.List<DuplicateScan.Match> pairs = new java.util.ArrayList<>();
+    scan.publish =
+        batch -> {
+          if (pairs.isEmpty()) Assert.assertEquals(2, scan.count);
+          for (DuplicateScan.Match pair : batch) {
+            Assert.assertNotNull(pair.anchor.hash);
+            Assert.assertNotNull(pair.next.hash);
+          }
+          pairs.addAll(batch);
+        };
+    scan.scan(m.root, false, text -> {});
+    Assert.assertEquals(3, pairs.size());
+    Duplicates ui = new Duplicates(m, true, m.root);
+    ui.open();
+    ui.generation++;
+    ui.job.cancel(true);
+    ui.incoming.add(pairs.get(0));
+    ui.applyMatches();
+    Assert.assertEquals(1, ui.visible.size());
+    DuplicateScan.Copy first = pairs.get(0).anchor;
+    ui.toggle(first);
+    ui.toggle(pairs.get(0).next);
+    Assert.assertEquals(1, ui.chosen.size());
+    ui.preview(first);
+    for (int n = 0; n < 60 && ui.preview.controls.getChildCount() == 0; n++) {
+      idle();
+      Thread.sleep(15);
+    }
+    Assert.assertNotNull(action(ui.preview.controls, "Next photo"));
+    ui.preview.view.next.run();
+    Assert.assertEquals(1, ui.preview.index);
+    ui.preview.dialog.dismiss();
+    idle();
+    click(m, "Review · 1 · " + m.size(first.size));
+    ui.incoming.add(pairs.get(1));
+    ui.applyMatches();
+    Assert.assertEquals(2, ui.visible.get(0).files.size());
+    click(m, "Move to bin · 1 · " + m.size(first.size));
+    waitJob(m);
+    Assert.assertFalse(first.file.exists());
+    Assert.assertSame(ui.dialog, m.dialog);
+    Assert.assertSame(ui.overlay, m.banner.getParent());
+    Assert.assertTrue(ui.scanning);
+    Assert.assertEquals(2, ui.visible.get(0).files.size());
+    Assert.assertFalse(ui.visible.get(0).files.contains(first));
+    ui.incoming.add(pairs.get(2));
+    ui.finishScan("Scan complete · 4 photos checked");
+    Assert.assertEquals(3, ui.visible.get(0).files.size());
+    Assert.assertTrue(ui.chosen.isEmpty());
+    m.banner.collapse();
+    idle();
+    captureWindow(ui.dialog.getWindow().getDecorView(), "similar14");
+  }
+
+  @Test
+  public void batchBannerAndGridReflow() throws Exception {
+    Main m = start();
+    for (int i = 0; i < 28; i++) new File(m.root, "Document " + i + ".pdf").createNewFile();
+    m.grid = true;
+    m.go(1);
+    snap(m, "grid14");
+    android.widget.GridView g = m.listView;
+    int epoch = m.epoch;
+    m.gridMotion.resize(g, 4, 4, 0);
+    idle();
+    Assert.assertEquals(4, g.getNumColumns());
+    Assert.assertEquals(epoch, m.epoch);
+    Assert.assertSame(g, m.listView);
+    java.util.List<File> files = new java.util.ArrayList<>();
+    for (int i = 0; i < 12; i++) files.add((File) g.getItemAtPosition(i));
+    CountDownLatch block = new CountDownLatch(1);
+    Main.writes.submit(() -> block.await(8, TimeUnit.SECONDS));
+    try {
+      m.startDeletion(files, false, false);
+      m.deletion.progress(5);
+      idle();
+      Assert.assertEquals("5 / 12", m.banner.count.getText().toString());
+      Assert.assertEquals(5, m.banner.bar.getProgress());
+      Assert.assertEquals(12, m.banner.bar.getMax());
+      Assert.assertFalse(m.banner.bar.isIndeterminate());
+      captureWindow(m.getWindow().getDecorView(), "batch14");
+    } finally {
+      block.countDown();
+    }
+    waitJob(m);
+    Assert.assertEquals("12 / 12", m.banner.count.getText().toString());
+    Assert.assertEquals(16, g.getCount());
+    Assert.assertSame(g, m.listView);
+    Assert.assertEquals(epoch, m.epoch);
+  }
+
+  void pinch(Main m, float x, float y, float start, float end) {
+    long now = SystemClock.uptimeMillis();
+    MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[2];
+    MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[2];
+    for (int i = 0; i < 2; i++) {
+      props[i] = new MotionEvent.PointerProperties();
+      props[i].id = i;
+      props[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+      coords[i] = new MotionEvent.PointerCoords();
+      coords[i].y = y;
+      coords[i].pressure = 1;
+    }
+    int[] actions = {
+      MotionEvent.ACTION_DOWN,
+      MotionEvent.ACTION_POINTER_DOWN | 256,
+      MotionEvent.ACTION_MOVE,
+      MotionEvent.ACTION_POINTER_UP | 256,
+      MotionEvent.ACTION_UP
+    };
+    for (int i = 0; i < actions.length; i++) {
+      float span = i < 2 ? start : end;
+      coords[0].x = x - span / 2;
+      coords[1].x = x + span / 2;
+      MotionEvent event =
+          MotionEvent.obtain(
+              now,
+              now + i * 28,
+              actions[i],
+              i == 0 || i == 4 ? 1 : 2,
+              props,
+              coords,
+              0,
+              0,
+              1,
+              1,
+              0,
+              0,
+              InputDevice.SOURCE_TOUCHSCREEN,
+              0);
+      m.dispatchTouchEvent(event);
+      event.recycle();
+    }
+    idle();
+  }
+
+  @Test
+  public void pinchKeepsGridAndDoesNotOpenFilesOrSwitchSections() throws Exception {
+    Main m = start();
+    for (int i = 0; i < 36; i++) new File(m.root, "image" + i + ".jpg").createNewFile();
+    m.category = 0;
+    m.go(4);
+    snap(m, "pinch14");
+    android.widget.GridView grid = m.listView;
+    int initial = grid.getNumColumns();
+    View center = grid.getChildAt(1);
+    int[] pos = new int[2];
+    center.getLocationOnScreen(pos);
+    float x = pos[0] + center.getWidth() / 2f, y = pos[1] + center.getHeight() / 2f;
+    pinch(m, x, y, m.dp(160), m.dp(114));
+    Assert.assertEquals(initial + 1, grid.getNumColumns());
+    Assert.assertSame(grid, m.listView);
+    Assert.assertEquals(4, m.page);
+    Assert.assertTrue(m.selected.isEmpty());
+    Assert.assertNull(m.dialog);
+    Assert.assertEquals(initial + 1, m.prefs.getInt("photoColumns", -1));
+    Assert.assertFalse(m.prefs.contains("fileColumns"));
   }
 }

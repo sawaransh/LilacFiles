@@ -101,8 +101,19 @@ public class Main extends Activity {
     "Type Z–A"
   };
 
+  final GridMotion gridMotion = new GridMotion(this);
+
   @Override
   public boolean dispatchTouchEvent(MotionEvent e) {
+    if (gridMotion.handle(e)) {
+      if (e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
+        MotionEvent cancel = MotionEvent.obtain(e);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+      }
+      return true;
+    }
     boolean wasDragging = rangeDrag.dragging;
     boolean range = rangeDrag.handle(e);
     if (range && wasDragging) return true;
@@ -114,6 +125,12 @@ public class Main extends Activity {
       return true;
     }
     return super.dispatchTouchEvent(e);
+  }
+
+  void releasePage() {
+    View surface = page == 0 ? homeScroll : body;
+    if (surface != null && surface.getTranslationX() != 0)
+      surface.animate().translationX(0).setDuration(210).setInterpolator(Motion.EASE).start();
   }
 
   boolean sectionGesture(MotionEvent e) {
@@ -144,6 +161,7 @@ public class Main extends Activity {
         || dialog != null
         || (!sectionDragging && Math.abs(dy) > Math.max(dp(12), Math.abs(dx) * .7f))) {
       sectionSwipe = false;
+      if (sectionDragging) releasePage();
       if (dock != null && sectionDragging) dock.settle();
       return false;
     }
@@ -154,9 +172,18 @@ public class Main extends Activity {
     }
     float distance = dx * (frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1);
     boolean drawer = page == 0 && (brandSwipe || distance < 0 && Dock.position(this) == 0);
-    if (action == MotionEvent.ACTION_MOVE && sectionDragging && dock != null)
+    if (action == MotionEvent.ACTION_MOVE && sectionDragging && dock != null) {
       dock.preview(drawer ? 0 : distance / dp(128));
+      if (Motion.enabled()) {
+        View surface = page == 0 ? homeScroll : body;
+        if (surface != null) {
+          surface.animate().cancel();
+          surface.setTranslationX((float) Math.tanh(dx / dp(165)) * dp(drawer ? 12 : 38));
+        }
+      }
+    }
     if (action == MotionEvent.ACTION_UP) {
+      if (sectionDragging) releasePage();
       sectionSwipe = false;
       if (sectionDragging && Math.abs(distance) > dp(60)) {
         int target = Dock.position(this) + (distance > 0 ? 1 : -1);
@@ -241,7 +268,10 @@ public class Main extends Activity {
       tools.minBytes = state.getLong("minimum", 0);
       if (state.containsKey("import")) importDir = new File(state.getString("import"));
     }
-    if (Build.VERSION.SDK_INT >= 33)
+    if (Build.VERSION.SDK_INT >= 34)
+      Motion.predictive(
+          getOnBackInvokedDispatcher(), () -> page == 0 && !selecting ? null : frame, this::back);
+    else if (Build.VERSION.SDK_INT >= 33)
       getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
     frame = col();
     getWindow().setDecorFitsSystemWindows(false);
@@ -257,19 +287,18 @@ public class Main extends Activity {
         });
     FrameLayout window = new FrameLayout(this);
     window.addView(frame, new FrameLayout.LayoutParams(MATCH, MATCH));
-    deleteProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-    deleteProgress.setVisibility(View.GONE);
-    window.addView(deleteProgress, new FrameLayout.LayoutParams(MATCH, dp(3), Gravity.TOP));
-    deleteStatus = label("", 14, fg, true);
-    deleteStatus.setGravity(Gravity.CENTER);
-    deleteStatus.setVisibility(View.GONE);
-    deleteStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    noticeText = label("", 14, fg, true);
+    noticeText.setGravity(Gravity.CENTER);
+    noticeText.setVisibility(View.GONE);
+    noticeText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     window.addView(
-        deleteStatus,
+        noticeText,
         new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
     window.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> positionFeedback());
     setContentView(window);
     colors();
+    banner = new DeleteBanner(this);
+
     render();
     if (getLastNonConfigurationInstance() instanceof Deletion)
       ((Deletion) getLastNonConfigurationInstance()).attach(this);
@@ -359,6 +388,7 @@ public class Main extends Activity {
 
   @Override
   public void onDestroy() {
+    if (banner != null) ui.removeCallbacks(banner.timeout);
     if (deletion != null && deletion.owner == this) deletion.owner = null;
     close();
     viewers.stop();
@@ -540,6 +570,7 @@ public class Main extends Activity {
     i.setContentDescription(hint);
     pad(i, 12, 12);
     touch(i, 0, 24, r);
+    Motion.press(i, .88f);
     i.setTooltipText(hint);
 
     return i;
@@ -556,6 +587,7 @@ public class Main extends Activity {
     }
     put(l, one(title, 14, ink, true), WRAP, WRAP, 0);
     touch(l, color, 30, r);
+    Motion.press(l, .955f);
 
     return l;
   }
@@ -573,7 +605,7 @@ public class Main extends Activity {
         && footer != null
         && !paused
         && !isDestroyed()) {
-      deletionNotice(text, false);
+      notice(text, false);
       return;
     }
     Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
@@ -681,6 +713,7 @@ public class Main extends Activity {
     boolean reuse = page == 1 && animate && browseExtras != null && dock != null;
     if (!reuse) {
       footer.removeAllViews();
+      footer.setBackground(null);
       browseExtras = page == 1 ? add(footer, col()) : null;
     } else browseExtras.removeAllViews();
     LinearLayout extras = page == 1 ? browseExtras : footer;
@@ -690,6 +723,11 @@ public class Main extends Activity {
       put(extras, bar, MATCH, 6, 0);
     }
     if (!reuse && (page != 5 || selecting)) {
+      // Fade scrolling content behind the floating dock without blurring glyphs.
+      footer.setBackground(
+          new GradientDrawable(
+              GradientDrawable.Orientation.TOP_BOTTOM,
+              new int[] {bg & 0x00ffffff, (bg & 0x00ffffff) | 0xb0000000, bg}));
       LinearLayout holder = add(footer, row());
       holder.setGravity(Gravity.CENTER);
       holder.setPadding(dp(10), dp(7), dp(10), dp(14));
@@ -768,7 +806,8 @@ public class Main extends Activity {
   HomeIndex.Result displayedHome;
   ScrollView homeScroll;
   LinearLayout homeRecent;
-  TextView[] homeCounts;
+  TextView[] homeCounts, homeSizes;
+  LinearLayout storageCard;
   TextView homeFree;
   Bloom gauge;
   int homeTheme;
@@ -776,6 +815,20 @@ public class Main extends Activity {
 
   int homePalette() {
     return Objects.hash(bg, accent, fg);
+  }
+
+  void styleStorage() {
+    GradientDrawable bgCard =
+        new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[] {blend(chip, bg, .25f), chip, blend(chip, accent, .18f)});
+    bgCard.setCornerRadius(dp(30));
+    storageCard.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf((accent & 0x00ffffff) | 0x32000000),
+            bgCard,
+            shape(Color.WHITE, 30)));
+    storageCard.setOnClickListener(v -> openDir(root));
   }
 
   void home() {
@@ -844,12 +897,14 @@ public class Main extends Activity {
     gap(h, 6);
     TextView wordmark = put(h, one("Lilac Files", 25, fg, true), 0, 44, 1);
     wordmark.setAutoSizeTextTypeUniformWithConfiguration(14, 25, 1, 2);
-    button(h, ic_search, "Search files", this::search);
-    button(h, ic_settings, "Settings", this::settings);
+    LinearLayout actions = actionGroup(h);
+    button(actions, ic_search, "Search files", this::search);
+    button(actions, ic_settings, "Settings", this::settings);
     gap(body, 17);
-    LinearLayout hero = add(body, row());
+    LinearLayout hero = storageCard = add(body, row());
     pad(hero, 20, 20);
-    touch(hero, chip, 30, () -> openDir(root));
+    styleStorage();
+    Motion.press(hero, .978f);
 
     LinearLayout left = put(hero, col(), 0, WRAP, 1);
     LinearLayout line1 = add(left, row());
@@ -873,6 +928,7 @@ public class Main extends Activity {
     providers.shortcuts(body, false);
     section(body, "Categories");
     TextView[] counts = homeCounts = new TextView[6];
+    homeSizes = new TextView[6];
     int columns = getResources().getConfiguration().screenWidthDp >= 700 ? 6 : 3;
     LinearLayout row = null;
     for (int i = 0; i < 6; i++) {
@@ -884,6 +940,7 @@ public class Main extends Activity {
       LinearLayout tile = put(row, col(), 0, WRAP, 1);
       int pad = getResources().getConfiguration().screenWidthDp < 380 ? 8 : 12;
       pad(tile, pad, 13);
+      Motion.press(tile, .95f);
       touch(
           tile,
           pastels[i],
@@ -893,7 +950,12 @@ public class Main extends Activity {
             go(4);
           });
 
-      put(tile, icon(symbols[i], tints[i]), 27, 27, 0);
+      LinearLayout metrics = add(tile, row());
+      put(metrics, icon(symbols[i], tints[i]), 26, 26, 0);
+      gap(metrics, 3);
+      homeSizes[i] = put(metrics, one("", 11, tints[i], true), 0, 26, 1);
+      homeSizes[i].setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+      homeSizes[i].setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, 2);
       gap(tile, 11);
       TextView title = add(tile, one(kinds[i], 14, tints[i], true));
       title.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, 2);
@@ -941,6 +1003,10 @@ public class Main extends Activity {
     }
     for (int i = 0; i < 6; i++) {
       int n = data.counts[i];
+      if (prior == null || prior.bytes[i] != data.bytes[i]) {
+        homeSizes[i].setText(data.bytes[i] == 0 ? "" : size(data.bytes[i]));
+        if (prior != null) Motion.fade(homeSizes[i]);
+      }
       if (prior == null || prior.counts[i] != n)
         homeCounts[i].setText(n + (n == 1 ? " file" : " files"));
     }
@@ -1498,7 +1564,7 @@ public class Main extends Activity {
   void configureGrid(GridView g) {
     int width = getResources().getConfiguration().screenWidthDp;
     if (navx.dual() && width >= 600) width /= 2;
-    g.setNumColumns(grid ? Math.max(2, width / 126) : 1);
+    g.setNumColumns(grid ? gridMotion.columns(width) : 1);
     g.setHorizontalSpacing(dp(gallery() ? 4 : 7));
     g.setVerticalSpacing(dp(grid ? gallery() ? 4 : 7 : 3));
   }
@@ -1512,10 +1578,11 @@ public class Main extends Activity {
     if (listView == null) return;
     dockMotion.show();
     int first = listView.getFirstVisiblePosition();
+    Map<File, RectF> before = GridMotion.capture(listView);
     configureGrid(listView);
     ((BaseAdapter) listView.getAdapter()).notifyDataSetChanged();
     listView.setSelection(first);
-    Motion.fade(listView);
+    GridMotion.reflow(listView, before);
   }
 
   Future<?> thumb(ImageView v, File f, boolean video, long modified, long length) {
@@ -1655,6 +1722,7 @@ public class Main extends Activity {
       Dialog old = dialog;
       dialog = null;
       old.dismiss();
+      if (banner != null && banner.running) banner.host();
     }
   }
 
@@ -1792,6 +1860,7 @@ public class Main extends Activity {
     grip.setOnTouchListener(
         new View.OnTouchListener() {
           float start;
+          long down;
 
           public boolean onTouch(View v, MotionEvent e) {
             switch (e.getActionMasked()) {
@@ -1801,6 +1870,7 @@ public class Main extends Activity {
                 sheet.animate().cancel();
                 sheet.setAlpha(1f);
                 start = e.getRawY() - sheet.getTranslationY();
+                down = e.getEventTime();
                 break;
               case MotionEvent.ACTION_MOVE:
                 sheet.setTranslationY(Math.max(0, e.getRawY() - start));
@@ -1811,7 +1881,10 @@ public class Main extends Activity {
               case MotionEvent.ACTION_UP:
                 boolean dismiss =
                     e.getActionMasked() == MotionEvent.ACTION_UP
-                        && sheet.getTranslationY() > Math.min(dp(84), sheet.getHeight() * .3f);
+                        && (sheet.getTranslationY() > Math.min(dp(84), sheet.getHeight() * .3f)
+                            || sheet.getTranslationY() > dp(28)
+                                && sheet.getTranslationY() * 1000
+                                    > dp(800) * (e.getEventTime() - down));
                 shade
                     .animate()
                     .alpha(dismiss ? 0 : 1)
@@ -1853,6 +1926,7 @@ public class Main extends Activity {
     gap(l, 15);
     put(l, one(name, 16, fg, false), 0, WRAP, 1);
     touch(l, 0, 20, action);
+    Motion.press(l, .974f);
   }
 
   void hint(LinearLayout box, String text) {
@@ -2015,6 +2089,12 @@ public class Main extends Activity {
 
   void options() {
     LinearLayout l = sheet(page == 3 ? "Bin" : "Options");
+    if (page == 4 && category == 0)
+      option(
+          l,
+          ic_difference,
+          "Compare similar photos",
+          () -> new Duplicates(this, true, root).open());
     if (page == 3)
       hint(
           l,
@@ -2037,6 +2117,8 @@ public class Main extends Activity {
           navx.dual() ? "Close second panel" : "Dual panel",
           navx::dualToggle);
       option(l, ic_difference, "Find duplicates", tools::duplicates);
+      option(
+          l, ic_image_fill, "Compare similar photos", () -> new Duplicates(this, true, dir).open());
       option(l, ic_history, "Folder history", tools::history);
       option(l, ic_open_in_new, "Other storage & cloud", providers::locations);
       option(l, ic_content_copy, "Copy path", () -> tools.copyPath(dir));
@@ -2390,9 +2472,11 @@ public class Main extends Activity {
   }
 
   Deletion deletion;
-  ProgressBar deleteProgress;
-  TextView deleteStatus;
-  final Runnable hideStatus = () -> deleteStatus.setVisibility(View.GONE);
+  DeleteBanner banner;
+  Duplicates comparing;
+
+  TextView noticeText;
+  final Runnable hideStatus = () -> noticeText.setVisibility(View.GONE);
 
   @Override
   public Object onRetainNonConfigurationInstance() {
@@ -2402,48 +2486,46 @@ public class Main extends Activity {
 
   void positionFeedback() {
     if (footer == null) return;
-    deleteProgress.setTranslationY(frame.getPaddingTop());
+    if (banner != null && banner.getParent() != null) {
+      FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) banner.getLayoutParams();
+      int top = frame.getPaddingTop() + dp(6);
+      if (lp.topMargin != top) {
+        lp.topMargin = top;
+        banner.setLayoutParams(lp);
+      }
+    }
     int inset = frame.getPaddingBottom();
     int gap = dock == null ? dp(8) : Math.max(0, inset + dp(14) - dp(7));
-    deleteStatus.setTranslationY(-inset - footer.getHeight() - gap);
+    noticeText.setTranslationY(-inset - footer.getHeight() - gap);
   }
 
   void showDeletionProgress(int done, int total) {
     ui.removeCallbacks(hideStatus);
     hideStatus.run();
     positionFeedback();
-    ColorStateList tint = ColorStateList.valueOf(accent);
-    deleteProgress.setProgressTintList(tint);
-    deleteProgress.setIndeterminateTintList(tint);
-    deleteProgress.setProgressBackgroundTintList(ColorStateList.valueOf(chip));
-    deleteProgress.setIndeterminate(done == 0);
-    deleteProgress.setMax(total);
-    deleteProgress.setProgress(done);
-    deleteProgress.setContentDescription(
-        (deletion.permanent ? "Deleting" : "Moving to bin") + " · " + done + " / " + total);
-    deleteProgress.setVisibility(View.VISIBLE);
+    banner.progress(deletion, done);
   }
 
-  void deletionNotice(String msg, boolean error) {
+  void notice(String msg, boolean error) {
     ui.removeCallbacks(hideStatus);
     positionFeedback();
-    deleteStatus.setTextColor(onChip);
-    deleteStatus.setText(msg);
-    deleteStatus.setBackground(shape(chip, 22));
-    pad(deleteStatus, 18, 10);
-    deleteStatus.setMaxWidth(
+    noticeText.setTextColor(onChip);
+    noticeText.setText(msg);
+    noticeText.setBackground(shape(chip, 22));
+    pad(noticeText, 18, 10);
+    noticeText.setMaxWidth(
         Math.max(dp(160), getResources().getDisplayMetrics().widthPixels - dp(40)));
-    deleteStatus.setMaxLines(3);
-    deleteStatus.setEllipsize(TextUtils.TruncateAt.END);
-    deleteStatus.setVisibility(View.VISIBLE);
-    Motion.fade(deleteStatus);
+    noticeText.setMaxLines(3);
+    noticeText.setEllipsize(TextUtils.TruncateAt.END);
+    noticeText.setVisibility(View.VISIBLE);
+    Motion.fade(noticeText);
     ui.postDelayed(hideStatus, error ? 5000 : 1800);
   }
 
   void remove(List<File> files, boolean forever) {
     if (files.isEmpty()) return;
     if (busy) {
-      deletionNotice("Another operation is running", true);
+      notice("Another operation is running", true);
       return;
     }
     List<File> items = top(new ArrayList<>(new LinkedHashSet<>(files)));
@@ -2475,7 +2557,7 @@ public class Main extends Activity {
     if (selecting) clearSelection();
     Deletion task = new Deletion(this, items, forever, privateCopy);
     task.guards = guards;
-    if (page == 5 && tools.preset != 0) task.cleaner = tools.preset;
+    if (guards.isEmpty() && page == 5 && tools.preset != 0) task.cleaner = tools.preset;
     task.attach(this);
     writes.execute(task);
   }
@@ -2485,16 +2567,14 @@ public class Main extends Activity {
     deletion = null;
     task.owner = null;
     busy = false;
-    deleteProgress.setVisibility(View.GONE);
+
     rangeDrag.stop();
     int completed = task.removed.size();
-    Set<File> removed = task.removed;
+    Set<File> removed = new HashSet<>(task.removed);
     removed.addAll(task.missing);
     if (task.privateCopy) {
       if (page == 6 && secure.unlocked) secure.removeRows(removed);
-      deletionNotice(
-          task.failures == 0 ? "Private copy deleted" : "Could not delete private copy",
-          task.failures > 0);
+      banner.complete(task, completed);
       return;
     }
     if (!removed.isEmpty()) {
@@ -2532,11 +2612,10 @@ public class Main extends Activity {
     if (page == 3 && !task.permanent) load();
     if (dialog instanceof MediaStage && ((MediaStage) dialog).deleting) {
       ((MediaStage) dialog).deleted(task);
-      if (dialog instanceof MediaStage) return;
     }
-    if (task.failures > 0)
-      deletionNotice(completed + " of " + task.items.size() + " completed · " + task.reason, true);
-    else deletionNotice(task.permanent ? "Deleted" : "Moved to bin", false);
+    if (comparing != null && dialog == comparing.dialog && comparing.moving)
+      comparing.moved(removed);
+    banner.complete(task, completed);
   }
 
   void restore(List<File> files) {

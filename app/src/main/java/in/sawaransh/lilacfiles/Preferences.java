@@ -42,7 +42,9 @@ final class Preferences {
     sc.setVerticalScrollBarEnabled(false);
     screen = -1;
     Arrays.fill(scrollPositions, 0);
-    if (android.os.Build.VERSION.SDK_INT >= 33)
+    if (android.os.Build.VERSION.SDK_INT >= 34)
+      Motion.predictive(owner.getOnBackInvokedDispatcher(), () -> box, this::back);
+    else if (android.os.Build.VERSION.SDK_INT >= 33)
       owner
           .getOnBackInvokedDispatcher()
           .registerOnBackInvokedCallback(
@@ -80,7 +82,7 @@ final class Preferences {
     m.gap(box, 7);
   }
 
-  void item(int symbol, String name, int position, Runnable run) {
+  LinearLayout item(int symbol, String name, int position, Runnable run) {
     LinearLayout row = m.put(box, m.row(), MATCH, 54, 0);
     m.pad(row, 15, 0);
     m.put(row, m.icon(symbol, m.fg), 22, 22, 0);
@@ -91,12 +93,15 @@ final class Preferences {
     bg.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
     row.setBackground(
         new RippleDrawable(android.content.res.ColorStateList.valueOf(0x307e79bd), bg, null));
+    Motion.press(row, .975f);
     row.setOnClickListener(v -> run.run());
     m.gap(box, 4);
+    return row;
   }
 
   void link(int icon, String label, int pos, int page) {
-    item(icon, label, pos, () -> show(page));
+    LinearLayout item = item(icon, label, pos, () -> show(page));
+    m.put(item, m.icon(ic_chevron_right, m.sub), 18, 18, 0);
   }
 
   void done(Runnable r) {
@@ -254,6 +259,7 @@ final class Preferences {
           link(ic_folder_open, "Browse tools", 2, 9);
           m.navx.toggle(box, "dockLabels", "Label the current page", true);
           m.navx.toggle(box, "dockSwipe", "Slide between sections", true);
+          m.navx.toggle(box, "pinchGrid", "Pinch to resize grids", true);
           break;
         case 6:
           item(
@@ -340,7 +346,10 @@ final class Preferences {
     }
     colors.put(old[1], m.panel);
     tint(m.frame, colors);
-    if (m.page == 0) m.homeTheme = m.homePalette();
+    if (m.page == 0) {
+      m.homeTheme = m.homePalette();
+      if (m.storageCard != null) m.styleStorage();
+    }
     m.frame.setBackgroundColor(m.bg);
     m.updateFooter(false);
     show(4);

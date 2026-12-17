@@ -24,6 +24,13 @@ final class Duplicates extends BaseAdapter {
   final Set<Copy> chosen = new LinkedHashSet<>();
   final Map<Copy, Group> membership = new HashMap<>();
   final DateFormat date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
+  PhotoPreview preview;
+  FrameLayout overlay;
+  TextView activity;
+  ImageView scanButton;
+  final List<Match> incoming = new ArrayList<>();
+  boolean moving, scanning, scrolling, touching, dirty;
+  int savedPosition, savedOffset;
   LinearLayout controls, footer;
   TextView title, summary;
   ListView list;
@@ -47,6 +54,19 @@ final class Duplicates extends BaseAdapter {
     dialog =
         new Dialog(m, android.R.style.Theme_Material_Light_NoActionBar) {
           @Override
+          public boolean dispatchTouchEvent(MotionEvent e) {
+            if (!similar) return super.dispatchTouchEvent(e);
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) touching = true;
+            boolean handled = super.dispatchTouchEvent(e);
+            if (e.getActionMasked() == MotionEvent.ACTION_UP
+                || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+              touching = false;
+              m.ui.post(Duplicates.this::applyMatches);
+            }
+            return handled;
+          }
+
+          @Override
           public void onBackPressed() {
             back();
           }
@@ -54,9 +74,10 @@ final class Duplicates extends BaseAdapter {
   }
 
   void back() {
+    if (moving) return;
     if (review) {
       review = false;
-      rebuild(true);
+      returnToList();
     } else m.close();
   }
 
@@ -67,6 +88,7 @@ final class Duplicates extends BaseAdapter {
     }
     m.close();
     m.dialog = dialog;
+    m.comparing = this;
     LinearLayout layout = m.col();
     layout.setBackgroundColor(m.bg);
     layout.setOnApplyWindowInsetsListener(
@@ -90,14 +112,20 @@ final class Duplicates extends BaseAdapter {
             0,
             WRAP,
             1);
-    m.button(
-        header,
-        ic_refresh,
-        "Scan again",
-        () -> {
-          if (chosen.isEmpty()) start();
-          else m.toast("Clear the selection before scanning again");
-        });
+    scanButton =
+        m.button(
+            header,
+            ic_refresh,
+            "Scan again",
+            () -> {
+              if (moving) return;
+              if (similar && scanning) {
+                generation++;
+                job.cancel(true);
+                finishScan("Scan stopped · Results so far");
+              } else if (chosen.isEmpty()) start();
+              else m.toast("Clear the selection before scanning again");
+            });
     LinearLayout top = m.add(layout, m.col());
     m.pad(top, 16, 2);
     TextView location =
@@ -110,6 +138,9 @@ final class Duplicates extends BaseAdapter {
     progress =
         m.put(
             top, new ProgressBar(m, null, android.R.attr.progressBarStyleHorizontal), MATCH, 5, 0);
+    activity = m.add(top, m.one("", 13, m.sub, false));
+    m.pad(activity, 0, 6);
+    activity.setVisibility(similar ? View.VISIBLE : View.GONE);
     controls = m.add(top, m.col());
     search = m.put(controls, new EditText(m), MATCH, 48, 0);
     search.setSingleLine();
@@ -133,12 +164,25 @@ final class Duplicates extends BaseAdapter {
     list = m.put(layout, new ListView(m), MATCH, 0, 1);
     list.setDivider(null);
     list.setAdapter(this);
+    if (similar) {
+      list.setOnScrollListener(
+          new AbsListView.OnScrollListener() {
+            public void onScroll(AbsListView v, int first, int count, int total) {}
+
+            public void onScrollStateChanged(AbsListView v, int state) {
+              scrolling = state != SCROLL_STATE_IDLE;
+              if (!scrolling) applyMatches();
+            }
+          });
+    }
     list.setPadding(m.dp(14), 0, m.dp(14), m.dp(12));
     list.setClipToPadding(false);
     footer = m.add(layout, m.col());
     footer.setBackgroundColor(m.panel);
     m.pad(footer, 14, 10);
-    dialog.setContentView(layout);
+    overlay = new FrameLayout(m);
+    overlay.addView(layout, new FrameLayout.LayoutParams(MATCH, MATCH));
+    dialog.setContentView(overlay);
     Window w = dialog.getWindow();
     w.setDecorFitsSystemWindows(false);
     w.setLayout(MATCH, MATCH);
@@ -147,11 +191,15 @@ final class Duplicates extends BaseAdapter {
         x -> {
           if (job != null) job.cancel(true);
           m.ui.removeCallbacks(filter);
+          if (preview != null) preview.dialog.dismiss();
+          if (m.comparing == this) m.comparing = null;
           if (m.dialog == dialog) m.dialog = null;
         });
     dialog.show();
     m.systemBars(w);
-    if (android.os.Build.VERSION.SDK_INT >= 33)
+    if (android.os.Build.VERSION.SDK_INT >= 34)
+      Motion.predictive(dialog.getOnBackInvokedDispatcher(), () -> layout, this::back);
+    else if (android.os.Build.VERSION.SDK_INT >= 33)
       dialog.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
     start();
   }
@@ -167,6 +215,17 @@ final class Duplicates extends BaseAdapter {
     int id = ++generation;
     if (job != null) job.cancel(true);
     review = false;
+    scanning = true;
+    incoming.clear();
+    dirty = false;
+    automatic.clear();
+    chosen.clear();
+    if (similar) {
+      activity.setText("Comparing photos on this device…");
+      scanButton.setImageResource(ic_close);
+      scanButton.setContentDescription("Stop scan and keep results");
+      scanButton.setTooltipText(scanButton.getContentDescription());
+    }
     result = null;
     membership.clear();
     rows.clear();
@@ -174,14 +233,14 @@ final class Duplicates extends BaseAdapter {
     controls.setVisibility(View.GONE);
     progress.setVisibility(View.VISIBLE);
     progress.setIndeterminate(true);
-    summary.setText("Looking for matching files…");
+    summary.setText(similar ? "Looking for similar photos…" : "Looking for matching files…");
     footer.removeAllViews();
     m.hint(
         footer,
         similar
             ? "Comparing composition and colors on this device. Review each match individually."
             : "Comparing file contents in this folder and its subfolders. Empty files and the Bin"
-                  + " are skipped.");
+                + " are skipped.");
     m.add(footer, m.pill(ic_close, "Cancel scan", m.raised, m.fg, m::close));
     boolean hidden = m.hidden;
     job =
@@ -189,6 +248,15 @@ final class Duplicates extends BaseAdapter {
             () -> {
               DuplicateScan scan = new DuplicateScan();
               scan.similar = similar;
+              if (similar)
+                scan.publish =
+                    batch ->
+                        m.ui.post(
+                            () -> {
+                              if (id != generation || dialog != m.dialog) return;
+                              incoming.addAll(batch);
+                              applyMatches();
+                            });
               try {
                 scan.scan(
                     scope,
@@ -196,11 +264,20 @@ final class Duplicates extends BaseAdapter {
                     msg ->
                         m.ui.post(
                             () -> {
-                              if (id == generation && dialog == m.dialog) summary.setText(msg);
+                              if (id == generation && dialog == m.dialog)
+                                (similar ? activity : summary).setText(msg);
                             }));
                 m.ui.post(
                     () -> {
                       if (id != generation || m.dialog != dialog) return;
+                      if (similar) {
+                        if (result == null) result = new DuplicateScan();
+                        result.count = scan.count;
+                        result.skipped = scan.skipped;
+                        finishScan("Scan complete · " + scan.count + " photos checked");
+                        return;
+                      }
+                      scanning = false;
                       progress.setVisibility(View.GONE);
                       result = scan;
                       for (Group g : scan.groups) for (Copy c : g.files) membership.put(c, g);
@@ -211,12 +288,72 @@ final class Duplicates extends BaseAdapter {
                     () -> {
                       if (id != generation || dialog != m.dialog) return;
                       progress.setVisibility(View.GONE);
+                      if (similar) {
+                        finishScan("Scan interrupted · Partial results");
+                        return;
+                      }
                       summary.setText("Scan stopped. Try a smaller folder.");
                       footer.removeAllViews();
                       m.add(footer, m.pill(ic_refresh, "Try again", m.chip, m.onChip, this::start));
                     });
               }
             });
+  }
+
+  void finishScan(String text) {
+    scanning = false;
+    activity.setText(text);
+    progress.setVisibility(View.GONE);
+    scanButton.setImageResource(ic_refresh);
+    scanButton.setContentDescription("Scan again");
+    scanButton.setTooltipText(scanButton.getContentDescription());
+    dirty = true;
+    applyMatches();
+  }
+
+  void applyMatches() {
+    if (dialog != m.dialog
+        || review
+        || moving
+        || scrolling
+        || touching
+        || (!dirty && incoming.isEmpty())) return;
+    boolean first = result == null;
+    if (first) result = new DuplicateScan();
+    for (Match match : incoming) {
+      result.append(match);
+      Group group = result.clusters.get(match.anchor);
+      membership.put(match.anchor, group);
+      membership.put(match.next, group);
+    }
+    incoming.clear();
+    dirty = false;
+    int pos = list.getFirstVisiblePosition();
+    Object anchor = pos >= 0 && pos < rows.size() ? rows.get(pos) : null;
+    int top = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop();
+    rebuild(false);
+    if (anchor != null && rows.indexOf(anchor) != pos)
+      list.setSelectionFromTop(Math.max(0, rows.indexOf(anchor)), top);
+    if (first) Motion.fade(list);
+  }
+
+  void returnToList() {
+    if (similar) {
+      dirty = true;
+      scrolling = touching = false;
+      applyMatches();
+    } else rebuild(false);
+    list.setSelectionFromTop(Math.min(savedPosition, Math.max(0, rows.size() - 1)), savedOffset);
+  }
+
+  void moved(Set<File> removed) {
+    moving = false;
+    review = false;
+    for (Group g : result.groups) g.files.removeIf(c -> removed.contains(c.file));
+    result.groups.removeIf(g -> g.files.size() < 2);
+    chosen.clear();
+    membership.keySet().removeIf(c -> removed.contains(c.file));
+    returnToList();
   }
 
   void rebuild(boolean reset) {
@@ -270,6 +407,15 @@ final class Duplicates extends BaseAdapter {
 
   void actions() {
     footer.removeAllViews();
+    if (moving) {
+      m.hint(footer, "Checking the marked photos before moving them…");
+      return;
+    }
+    if (similar && result.groups.isEmpty() && scanning) {
+      summary.setText("Looking for more matches…");
+      m.hint(footer, "New matches will appear here.");
+      return;
+    }
     if (result.groups.isEmpty()) {
       m.add(footer, m.pill(ic_check, "Done", m.chip, m.onChip, m::close));
       return;
@@ -313,10 +459,10 @@ final class Duplicates extends BaseAdapter {
       m.hint(
           footer,
           similar
-              ? "These photos may differ. Tap a thumbnail to enlarge it. Mark only photos you want"
-                    + " to remove."
+              ? "Tap a thumbnail to compare. Swipe between photos and mark only the ones you want"
+                  + " to remove."
               : "Tap copies to mark them or select extras in the groups shown. One copy always"
-                    + " stays.");
+                  + " stays.");
       return;
     }
     long bytes = 0;
@@ -347,6 +493,8 @@ final class Duplicates extends BaseAdapter {
             m.onAccent,
             () -> {
               if (!review) {
+                savedPosition = list.getFirstVisiblePosition();
+                savedOffset = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop();
                 review = true;
                 search.clearFocus();
                 m.getSystemService(android.view.inputmethod.InputMethodManager.class)
@@ -377,7 +525,10 @@ final class Duplicates extends BaseAdapter {
         if (chosen.contains(c)) guards.put(c.file, new Guard(keep, c, similar));
     }
     if (guards.isEmpty()) return;
-    m.close();
+    if (similar) {
+      moving = true;
+      actions();
+    } else m.close();
     m.startDeletion(new ArrayList<>(guards.keySet()), false, false, guards);
   }
 
@@ -434,13 +585,13 @@ final class Duplicates extends BaseAdapter {
     Group g = membership.get(c);
     boolean selected = chosen.contains(c);
     LinearLayout row = m.row();
-    m.pad(row, 12, 12);
+    m.pad(row, similar ? 7 : 12, similar ? 7 : 12);
     ImageView image =
         m.put(
             row,
             m.icon(m.symbols[Disk.fileKind(c.file)], m.accent),
-            similar ? 94 : 48,
-            similar ? 110 : 48,
+            similar ? 108 : 48,
+            similar ? 108 : 48,
             0);
     image.setBackground(m.shape(m.raised, 14));
     m.pad(image, 10, 10);
@@ -452,9 +603,19 @@ final class Duplicates extends BaseAdapter {
     }
     m.gap(row, 12);
     LinearLayout info = m.put(row, m.col(), 0, WRAP, 1);
-    m.add(
-        info, m.label(c.file.getName() + (similar ? " · " + m.size(c.size) : ""), 15, m.fg, true));
-    m.add(info, m.label(relative(c.file.getParentFile()), 13, m.sub, false));
+    TextView name = m.add(info, m.label(c.file.getName(), 15, m.fg, true));
+    if (similar) {
+      name.setMaxLines(2);
+      name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+      m.gap(info, 4);
+      m.add(info, m.one(m.size(c.size), 13, m.accent, true));
+    }
+    TextView folder = m.add(info, m.label(relative(c.file.getParentFile()), 13, m.sub, false));
+    if (similar) {
+      folder.setMaxLines(2);
+      folder.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+      m.gap(info, 5);
+    }
     m.add(
         info,
         m.label(
@@ -472,25 +633,9 @@ final class Duplicates extends BaseAdapter {
         0);
     int fill = selected ? m.chip : m.panel;
     if (review) row.setBackground(m.shape(fill, 20));
-    else
-      m.touch(
-          row,
-          fill,
-          20,
-          () -> {
-            if (!chosen.remove(c)) {
-              int free = 0;
-              for (Copy other : g.files) if (!chosen.contains(other)) free++;
-              if (free < 2) {
-                m.toast("Unmark another copy first to keep it");
-                return;
-              }
-              chosen.add(c);
-            }
-            automatic.remove(g);
-            notifyDataSetChanged();
-            actions();
-          });
+    else m.touch(row, fill, 20, () -> toggle(c));
+    if (!review) Motion.press(row, .978f);
+    row.setStateDescription(selected ? "Marked for Bin" : "Keep");
     row.setSelected(selected);
     LinearLayout wrap = m.col();
     m.add(wrap, row);
@@ -498,8 +643,29 @@ final class Duplicates extends BaseAdapter {
     return wrap;
   }
 
+  void toggle(Copy c) {
+    if (review || moving) return;
+    Group g = membership.get(c);
+    if (g == null) return;
+    if (!chosen.remove(c)) {
+      int free = 0;
+      for (Copy other : g.files) if (!chosen.contains(other) && ++free == 2) break;
+      if (free < 2) {
+        m.toast("Unmark another copy first to keep it.");
+        return;
+      }
+      chosen.add(c);
+    }
+    if (m.navx.pref("haptic", true)) list.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    automatic.remove(g);
+    notifyDataSetChanged();
+    actions();
+  }
+
   void preview(Copy copy) {
-    PhotoPreview.open(
-        m, copy.file.getName(), android.graphics.ImageDecoder.createSource(copy.file));
+    if (moving || preview != null) return;
+    preview = new PhotoPreview(m, this);
+    preview.copies.addAll(membership.get(copy).files);
+    preview.show(preview.copies.indexOf(copy), 0);
   }
 }

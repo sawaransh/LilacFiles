@@ -47,9 +47,11 @@ final class FileRows extends BaseAdapter {
     for (int i = 0; i < Math.min(first, rows.data.size()); i++)
       if (!Deletion.contains(removed, rows.data.get(i))) anchor++;
     if (!rows.data.removeIf(f -> Deletion.contains(removed, f))) return;
+    Map<File, android.graphics.RectF> before = GridMotion.capture(grid);
     rows.notifyDataSetChanged();
     if (!rows.data.isEmpty()) {
       grid.setSelectionFromTop(Math.min(anchor, rows.data.size() - 1), top);
+      GridMotion.reflow(grid, before);
     } else if (rows.secondary) {
       LinearLayout parent = (LinearLayout) grid.getParent();
       parent.removeView(grid);

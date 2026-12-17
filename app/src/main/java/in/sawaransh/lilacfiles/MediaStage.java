@@ -322,24 +322,6 @@ final class MediaStage extends Dialog {
   }
 
   boolean deleting;
-  LinearLayout banner;
-  TextView bannerText;
-  ImageView completion;
-  final Runnable collapse = this::collapseBanner;
-
-  void collapseBanner() {
-    if (banner == null) return;
-    LinearLayout old = banner;
-    banner = null;
-    old.animate()
-        .alpha(0)
-        .scaleX(.65f)
-        .scaleY(.65f)
-        .translationY(-m.dp(40))
-        .setDuration(Motion.enabled() ? 185 : 0)
-        .withEndAction(() -> root.removeView(old))
-        .start();
-  }
 
   void confirmDelete() {
     if (m.busy
@@ -377,7 +359,7 @@ final class MediaStage extends Dialog {
                 if (photo.motion != null) photo.motion.cancel();
                 photo.reset();
               }
-              showBanner();
+
               m.startDeletion(Collections.singletonList(target), false, false);
             });
     yes.setContentDescription("Confirm move");
@@ -392,57 +374,11 @@ final class MediaStage extends Dialog {
     Motion.enter(panel, 0, m.dp(12));
   }
 
-  void showBanner() {
-    root.removeCallbacks(collapse);
-    if (banner != null) root.removeView(banner);
-    banner = m.row();
-    banner.setBackground(m.shape(m.chip, 28));
-    m.pad(banner, 18, 10);
-    banner.setElevation(m.dp(6));
-    m.put(banner, m.icon(ic_delete, m.onChip), 24, 24, 0);
-    m.gap(banner, 12);
-    bannerText = m.put(banner, m.label("Moving to bin…", 15, m.onChip, true), 0, WRAP, 1);
-    bannerText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    completion = m.put(banner, m.icon(ic_check, m.onChip), 24, 24, 0);
-    completion.setVisibility(View.INVISIBLE);
-    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP);
-    lp.setMargins(m.dp(10), top.getPaddingTop(), m.dp(10), 0);
-    root.addView(banner, lp);
-    banner.setClickable(true);
-    if (Motion.enabled()) {
-      banner.setScaleX(.32f);
-      banner.setScaleY(.45f);
-      banner.setAlpha(0);
-      banner.setTranslationY(-m.dp(45));
-      banner
-          .animate()
-          .scaleX(1)
-          .scaleY(1)
-          .translationY(0)
-          .alpha(1)
-          .setInterpolator(Motion.EASE)
-          .setDuration(285)
-          .start();
-    }
-  }
-
   void deleted(Deletion task) {
     deleting = false;
-    if (task.failures > 0 || !task.removed.contains(file)) {
-      bannerText.setText(
-          "Move failed · " + (task.reason == null ? "File unavailable" : task.reason));
-      root.postDelayed(collapse, 2600);
-      return;
-    }
-    if (photo == null || photo.files.size() < 2) {
-      finish();
-      return;
-    }
-    bannerText.setText("Moved to bin\n1 of 1");
-    completion.setVisibility(View.VISIBLE);
-    Motion.enter(completion, 0, m.dp(8));
-    root.postDelayed(collapse, 1600);
-    photo.advanceAfterDelete();
+    if (task.failures > 0 || !task.removed.contains(file)) return;
+    if (photo == null || photo.files.size() < 2) finish();
+    else photo.advanceAfterDelete();
   }
 
   void hideMenu() {
@@ -561,7 +497,7 @@ final class MediaStage extends Dialog {
 
   @Override
   protected void onStop() {
-    root.removeCallbacks(collapse);
+
     if (photo != null) photo.release();
     if (movie != null) movie.release();
     if (m.dialog == this) m.dialog = null;

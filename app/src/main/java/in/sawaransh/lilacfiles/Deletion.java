@@ -138,7 +138,8 @@ final class Deletion implements Runnable {
             failed(ex);
           }
           long now = SystemClock.uptimeMillis();
-          if (now - last >= 50) {
+          if (now - last >= 50
+              || (items.size() > 1 && (i + 1) % Math.max(1, items.size() / 12) == 0)) {
             progress(i + 1);
             last = now;
           }

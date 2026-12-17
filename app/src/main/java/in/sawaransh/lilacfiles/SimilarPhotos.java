@@ -9,7 +9,7 @@ import java.util.*;
 /** Compare tiny software thumbnails on device. Match only against the group's anchor. */
 final class SimilarPhotos {
   static final class Sample {
-    final List<Copy> copies = new ArrayList<>();
+    Copy first;
     final int[] colors = new int[72];
     final float aspect;
     long hash;
@@ -46,10 +46,9 @@ final class SimilarPhotos {
     }
   }
 
-  final List<Sample> anchors = new ArrayList<>();
   final Map<Integer, List<Sample>> buckets = new HashMap<>();
 
-  void add(Copy c) throws IOException {
+  Copy add(Copy c) throws IOException {
     float[] ratio = {1};
     Bitmap bitmap =
         ImageDecoder.decodeBitmap(
@@ -70,36 +69,26 @@ final class SimilarPhotos {
       if (bucket != null)
         for (Sample anchor : bucket) {
           if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-          if (sample.matches(anchor)) {
-            anchor.copies.add(c);
-            return;
-          }
+          if (sample.matches(anchor)) return anchor.first;
         }
     }
-    sample.copies.add(c);
-    anchors.add(sample);
+    sample.first = c;
     for (int b = 0; b < 5; b++)
       buckets.computeIfAbsent(sample.band(b), x -> new ArrayList<>()).add(sample);
+    return null;
   }
 
-  void finish(DuplicateScan scan) throws IOException {
-    for (Sample anchor : anchors) {
-      if (anchor.copies.size() < 2) continue;
-      List<Copy> verified = new ArrayList<>();
-      for (Copy c : anchor.copies) {
-        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-        try {
-          c.hash = Tools.hashes(c.file, false)[0];
-          if (c.unchanged()) verified.add(c);
-          else scan.skipped++;
-        } catch (InterruptedIOException stop) {
-          throw stop;
-        } catch (Exception e) {
-          scan.skipped++;
-        }
-      }
-      if (verified.size() > 1) scan.groups.add(new Group(verified));
+  static boolean fingerprint(Copy c) throws IOException {
+    if (c.hash != null) return true;
+    try {
+      String hash = Tools.hashes(c.file, false)[0];
+      if (!c.unchanged()) return false;
+      c.hash = hash;
+      return true;
+    } catch (InterruptedIOException e) {
+      throw e;
+    } catch (Exception e) {
+      return false;
     }
-    scan.groups.sort(Comparator.comparingInt((Group g) -> g.files.size()).reversed());
   }
 }

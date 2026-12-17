@@ -245,7 +245,9 @@ final class CloudFolder extends BaseAdapter {
         });
     dialog.show();
     m.systemBars(w);
-    if (Build.VERSION.SDK_INT >= 33)
+    if (Build.VERSION.SDK_INT >= 34)
+      Motion.predictive(dialog.getOnBackInvokedDispatcher(), () -> body, this::back);
+    else if (Build.VERSION.SDK_INT >= 33)
       dialog.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
     load();
   }

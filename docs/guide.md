@@ -42,6 +42,12 @@ During video playback, double-tap either side to jump ten seconds. Drag horizont
 
 ## Selection and gestures
 
+Pinch inward in a grid to fit more files per row. Spread two fingers to enlarge the tiles. Gallery and file grids remember separate column counts. To turn this off, go to **Settings → Navigation bars → Pinch to resize grids**. Pinching is inactive in split view, lists and selection mode.
+
+When Android provides predictive back progress, drag from the screen edge to preview the motion and reverse the gesture to cancel. Swipe down from a sheet handle to dismiss it.
+
+Moving items to the Bin, deleting private copies and permanently deleting files show a top banner. Batch operations show the number processed. Check the final count for any skipped files. Tap or swipe up on the completed banner to dismiss it early.
+
 In categories, recent files and Starred, hold a file to turn the floating navigation bar into selection controls. Tap the center icon to select all. Back clears selection and restores the navigation icons. In Bin the bar offers Cancel, Select all, Invert, Restore and Delete permanently.
 
 Selection updates visible checkmarks and actions in place. Tap an icon or hold a row, then tap more rows. **Invert** flips the selection in the same panel. Back cancels selection without a folder scan. Switching list and grid layouts reuses the loaded results.
@@ -54,7 +60,11 @@ Search from Home for all indexed files or from Browse for the current folder. Co
 
 Tap **Clean up** or the storage flower on Home. Review files of 100 MB or more, downloads older than 90 days, APK installers and zero-byte files. These categories can overlap. Hold a file to select it and use the Bin action to review the move. Storage is reclaimed after emptying the Bin.
 
-**Similar photos** compares small previews locally by shape, color and brightness patterns. Matches are suggestions and may include distinct images. Tap a thumbnail to enlarge it. Mark individual photos and review the selection before moving them. At least one image in each group stays. For identical content and automatic selection use **Exact duplicates**.
+**Similar photos** compares small previews locally by shape, color and brightness patterns. Open it from **Home → Clean up** for the entire library or **Browse → More options → Compare similar photos** for one folder and its subfolders.
+
+The first verified pair appears while scanning continues. Tap a thumbnail and swipe between photos, pinch to zoom or double-tap for a closer look. **Mark for Bin** selects a photo for review. Similar images may differ, so choose each one individually. At least one photo per group stays. New matches wait until you finish reviewing or moving a selection, then appear in the same list.
+
+The stop button in the upper right ends the scan and keeps the results found so far. Leaving the comparison screen closes that session. For identical content and automatic selection use **Exact duplicates**.
 
 When you move a photo to the Bin from its viewer, the top banner confirms the move. The next photo opens automatically, or the previous one if you reached the end.
 

@@ -51,7 +51,22 @@ final class FileCell extends LinearLayout {
     boolean gallery = tile && m.gallery();
     if (tile) {
       if (gallery) m.pad(this, 3, 3);
-      FrameLayout top = m.put(this, new FrameLayout(m), MATCH, gallery ? 116 : 72, 0);
+      FrameLayout top =
+          m.put(
+              this,
+              new FrameLayout(m) {
+                @Override
+                protected void onMeasure(int width, int height) {
+                  if (gallery && MeasureSpec.getSize(width) > 0)
+                    height =
+                        MeasureSpec.makeMeasureSpec(
+                            Math.min(m.dp(220), MeasureSpec.getSize(width)), MeasureSpec.EXACTLY);
+                  super.onMeasure(width, height);
+                }
+              },
+              MATCH,
+              gallery ? WRAP : 72,
+              0);
       top.addView(
           image,
           new FrameLayout.LayoutParams(
@@ -64,6 +79,7 @@ final class FileCell extends LinearLayout {
     LinearLayout desc = tile ? m.add(this, m.col()) : m.put(this, m.col(), 0, WRAP, 1);
     name = m.add(desc, m.one("", tile ? 13 : 16, m.fg, true));
     name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+    if (tile) name.setAutoSizeTextTypeUniformWithConfiguration(11, 13, 1, 2);
     if (!tile && m.navx.pref("fullName", false)) {
       name.setSingleLine(false);
       name.setMaxLines(4);
@@ -122,6 +138,12 @@ final class FileCell extends LinearLayout {
       updateSelection(false);
       return this;
     }
+    animate().cancel();
+    setAlpha(1);
+    setTranslationX(0);
+    setTranslationY(0);
+    setScaleX(1);
+    setScaleY(1);
     file = f;
     int k = metadata == null ? Disk.kind(f) : metadata.kind;
     folder = k < 0;
