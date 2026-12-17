@@ -38,7 +38,9 @@ Lilac stores these labels and styles privately on this device. They follow local
 
 ## Support
 
-Open **Settings → Support Lilac Files** for [UPI availability and other ways to help](../SUPPORT.md). All features are free.
+Open **Settings → Support Lilac Files → Donate with UPI**. Android opens your preferred UPI app or offers a choice. Enter an amount and verify **Sawaransh Mittal** before confirming in the payment app.
+
+If the app cannot open the link, use **Copy UPI ID** or scan the QR with another phone. You can also use [Buy Me a Coffee](https://buymeacoffee.com/sawaransh). [More ways to help](../SUPPORT.md).
 
 ## Reading and archives
 

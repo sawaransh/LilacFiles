@@ -4,7 +4,11 @@
   <p>Thanks for using Lilac Files. Your support helps me test on more Android devices,<br>fix bugs and keep building the app. Every feature is free.</p>
 </div>
 
+<p align="center"><a href="#donate-with-upi"><strong>Donate with UPI</strong></a> &nbsp; · &nbsp; <a href="https://buymeacoffee.com/sawaransh"><strong>Buy Me a Coffee ↗</strong></a></p>
+
 ## Donate with UPI
+
+In Lilac Files, open **Settings → Support Lilac Files → Donate with UPI** to open your preferred UPI app.
 
 **On your phone?** Copy the UPI ID below and paste it into your payment app. Choose any amount and check that the recipient is **Sawaransh Mittal** before confirming.
 

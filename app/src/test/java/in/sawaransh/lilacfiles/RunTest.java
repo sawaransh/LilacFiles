@@ -1843,9 +1843,25 @@ public class RunTest {
     m.settingsUi.open();
     click(m, "Support Lilac Files");
     Assert.assertEquals(11, m.settingsUi.screen);
-    click(m, "UPI donation options");
+    captureWindow(m.dialog.getWindow().getDecorView(), "support151");
+    click(m, "Donate with UPI");
+    android.content.Intent pay = Shadows.shadowOf(m).getNextStartedActivity();
+    Assert.assertEquals(android.content.Intent.ACTION_VIEW, pay.getAction());
+    Assert.assertNull(pay.getPackage());
     Assert.assertEquals(
-        "https://github.com/sawaransh/LilacFiles/blob/main/SUPPORT.md",
+        "upi://pay?pa=mittal.sawaransh@okicici&pn=Sawaransh%20Mittal&aid=uGICAgKCEl92rQQ",
+        pay.getDataString());
+    click(m, "Copy UPI ID");
+    Assert.assertEquals(
+        pay.getData().getQueryParameter("pa"),
+        m.getSystemService(android.content.ClipboardManager.class)
+            .getPrimaryClip()
+            .getItemAt(0)
+            .getText()
+            .toString());
+    click(m, "Buy Me a Coffee");
+    Assert.assertEquals(
+        "https://buymeacoffee.com/sawaransh",
         Shadows.shadowOf(m).getNextStartedActivity().getDataString());
     m.settingsUi.back();
     click(m, "About & GitHub updates");

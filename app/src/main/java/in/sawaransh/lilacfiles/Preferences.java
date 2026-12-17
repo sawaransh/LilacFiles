@@ -7,6 +7,7 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.*;
+import android.net.Uri;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -107,6 +108,85 @@ final class Preferences {
   void done(Runnable r) {
     m.close();
     r.run();
+  }
+
+  private static final String UPI_ID = "mittal.sawaransh@okicici";
+  private static final Uri UPI =
+      Uri.parse("upi://pay?pa=" + UPI_ID + "&pn=Sawaransh%20Mittal&aid=uGICAgKCEl92rQQ");
+  private static final Uri COFFEE = Uri.parse("https://buymeacoffee.com/sawaransh");
+
+  private void openSupport(Uri uri, TextView notice) {
+    notice.setVisibility(View.GONE);
+    try {
+      m.startActivity(new Intent(Intent.ACTION_VIEW, uri));
+    } catch (ActivityNotFoundException | SecurityException e) {
+      notice.setText(
+          uri.equals(UPI)
+              ? "Couldn’t open a UPI app. Copy the ID below or scan the code using another phone."
+              : "Couldn’t open Buy Me a Coffee. Check your browser settings.");
+      notice.setVisibility(View.VISIBLE);
+    }
+  }
+
+  private void support() {
+    LinearLayout card = m.add(box, m.col());
+    card.setGravity(Gravity.CENTER);
+    m.pad(card, 14, 16);
+    card.setBackground(m.shape(m.panel, 26));
+    m.add(card, m.label("Thanks for using Lilac", 19, m.fg, true)).setGravity(Gravity.CENTER);
+    m.gap(card, 6);
+    m.add(card, m.label("Your support helps keep Lilac Files free.", 14, m.sub, false))
+        .setGravity(Gravity.CENTER);
+    m.gap(card, 14);
+    TextView notice = m.label("", 14, m.accent, true);
+    notice.setVisibility(View.GONE);
+    m.add(
+        card,
+        m.pill(
+            ic_favorite_fill,
+            "Donate with UPI",
+            m.accent,
+            m.onAccent,
+            () -> openSupport(UPI, notice)));
+    m.gap(card, 10);
+    m.add(
+            card,
+            m.label(
+                "Choose any amount in your UPI app. Verify the recipient is Sawaransh Mittal.",
+                14,
+                m.sub,
+                false))
+        .setGravity(Gravity.CENTER);
+    m.gap(card, 12);
+    ImageView qr = m.put(card, new ImageView(m), 192, 192, 0);
+    qr.setImageResource(R.drawable.support_qr);
+    qr.setContentDescription("Scan to pay Sawaransh Mittal with UPI");
+    m.gap(card, 8);
+    TextView id = m.add(card, m.label(UPI_ID, 15, m.fg, true));
+    id.setGravity(Gravity.CENTER);
+    id.setTextIsSelectable(true);
+    m.gap(card, 8);
+    m.put(
+        card,
+        m.pill(
+            ic_content_copy,
+            "Copy UPI ID",
+            m.chip,
+            m.onChip,
+            () -> {
+              m.getSystemService(ClipboardManager.class)
+                  .setPrimaryClip(ClipData.newPlainText("UPI ID", UPI_ID));
+              notice.setText("UPI ID copied");
+              notice.setVisibility(View.VISIBLE);
+            }),
+        WRAP,
+        WRAP,
+        0);
+    notice.setGravity(Gravity.CENTER);
+    m.pad(notice, 8, 8);
+    m.add(box, notice);
+    m.gap(box, 10);
+    item(ic_open_in_new, "Buy Me a Coffee", 3, () -> openSupport(COFFEE, notice));
   }
 
   void updateSwitch(String key, String label, boolean def) {
@@ -311,8 +391,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Preview batch renames, search by tag and personalize folders with icons and colors."
-                  + " Set update preferences here or find Support under the Settings logo.");
+              "Support Lilac Files directly in your UPI app, scan the QR code, copy the UPI ID or"
+                  + " choose Buy Me a Coffee. Tap Support under the Settings logo.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);
@@ -325,28 +405,7 @@ final class Preferences {
           m.hint(box, "Material Symbols Rounded · Apache 2.0");
           break;
         case 11:
-          LinearLayout header = m.add(box, m.col());
-          header.setGravity(Gravity.CENTER);
-          m.pad(header, 18, 22);
-          header.setBackground(m.shape(m.panel, 26));
-          m.put(header, m.icon(ic_favorite_fill, m.accent), 38, 38, 0);
-          m.gap(header, 10);
-          m.add(header, m.label("Thanks for using Lilac", 19, m.fg, true))
-              .setGravity(Gravity.CENTER);
-          m.hint(
-              header,
-              "Your support helps me spend more time improving Lilac Files. Every feature is"
-                  + " free.");
-          group("Donate");
-          m.hint(
-              box,
-              "Check UPI availability and payment details on the official project page. Always"
-                  + " verify the recipient in your payment app.");
-          item(
-              ic_heart_outline,
-              "UPI donation options",
-              3,
-              () -> m.updates.browse("/blob/main/SUPPORT.md"));
+          support();
           group("Other ways to help");
           item(ic_star, "Star the project on GitHub", 1, () -> m.updates.browse(""));
           item(ic_open_in_new, "Share feedback", 2, () -> m.updates.browse("/issues"));

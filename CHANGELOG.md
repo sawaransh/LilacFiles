@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.15.1](https://github.com/sawaransh/LilacFiles/releases/tag/v1.15.1) · 2026-12-17
+
+Android version code 20.
+
+- Open your preferred UPI app directly from Settings → Support Lilac Files.
+- Scan the offline QR code or copy the UPI ID.
+- Choose Buy Me a Coffee as an alternative.
+
 ## [1.15.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.15.0) · 2026-12-17
 
 Android version code 19.
