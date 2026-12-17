@@ -31,6 +31,8 @@ public class RunTest {
     controller = Robolectric.buildActivity(Main.class).setup();
     Main m = controller.get();
     m.root.mkdirs();
+    // Keep tests offline, including those that advance time through the launch check.
+    m.prefs.edit().putLong("lastCheck", System.currentTimeMillis()).apply();
     return m;
   }
 
@@ -1757,5 +1759,177 @@ public class RunTest {
     Assert.assertNull(m.dialog);
     Assert.assertEquals(initial + 1, m.prefs.getInt("photoColumns", -1));
     Assert.assertFalse(m.prefs.contains("fileColumns"));
+  }
+
+  @Test
+  public void renamePreviewAndConflicts() throws Exception {
+    Main m = start();
+    File a = new File(m.root, "Beach 1.jpg"),
+        b = new File(m.root, "Beach 2.jpg"),
+        c = new File(m.root, "Summer 001.jpg");
+    a.createNewFile();
+    b.createNewFile();
+    c.createNewFile();
+    BatchRename editor = new BatchRename(m, java.util.List.of(a, b));
+    Assert.assertThrows(IOException.class, () -> editor.plan(0, "Summer", "1"));
+    Assert.assertThrows(IOException.class, () -> editor.plan(1, "2", "1"));
+    Assert.assertThrows(IOException.class, () -> editor.plan(2, "../", ""));
+    Assert.assertEquals("Trip 2.jpg", editor.plan(1, "Beach", "Trip").get(b).getName());
+    Assert.assertEquals("A Beach 1 copy.jpg", editor.plan(2, "A ", " copy").get(a).getName());
+    Assert.assertEquals("Travel 013.jpg", editor.plan(0, "Travel", "12").get(b).getName());
+    editor.open("Holiday");
+    waitFor(m, "Rename");
+    captureWindow(m.dialog.getWindow().getDecorView(), "rename15");
+    File collision = new File(m.root, "Holiday 002.jpg");
+    collision.createNewFile();
+    click(m, "Rename");
+    waitJob(m);
+    Assert.assertTrue(collision.exists() && a.exists() && b.exists());
+    Assert.assertFalse(new File(m.root, "Holiday 001.jpg").exists());
+  }
+
+  @Test
+  public void tagsFolderStyleAndBin() throws Exception {
+    Main m = start();
+    File dir = new File(m.root, "Sketches");
+    dir.mkdirs();
+    File f = new File(dir, "Draft.png");
+    f.createNewFile();
+    m.prefs.edit().putString("tag:" + f, "Sketch").apply();
+    m.organize.edit(java.util.List.of(dir, f));
+    click(m, "Save tags");
+    Assert.assertTrue(m.organize.tags(dir).isEmpty());
+    m.organize.apply(java.util.List.of(dir, f), java.util.Map.of("Design review", true));
+    Assert.assertEquals(2, m.organize.tags(f).size());
+    m.organize.folder(dir);
+    click(m, "Rose");
+    click(m, "Heart");
+    captureWindow(m.dialog.getWindow().getDecorView(), "folder15");
+    click(m, "Apply");
+    int style = m.prefs.getInt("style:" + dir, 0);
+    Assert.assertTrue(style > 0);
+    m.organize.library();
+    click(m, "Design review  ·  2");
+    snap(m, "tagged15");
+    Assert.assertEquals(2, m.listView.getCount());
+    m.openDir(m.root);
+    File dest = new File(m.root, "Portfolio");
+    Disk.transfer(dir, dest, true);
+    m.relink(dir, dest);
+    Assert.assertTrue(m.organize.tags(new File(dest, f.getName())).contains("sketch"));
+    Assert.assertTrue(m.organize.tags(f).isEmpty());
+    m.remove(java.util.List.of(dest), false);
+    click(m, "Move to bin");
+    waitJob(m);
+    Assert.assertFalse(m.organize.catalog().containsKey("Sketch"));
+    m.go(3);
+    snap(m, "bin15");
+    File stored = (File) m.listView.getItemAtPosition(0);
+    dest.mkdirs();
+    m.restore(java.util.List.of(stored));
+    waitJob(m);
+    File restored = new File(m.root, "Portfolio (1)");
+    Assert.assertTrue(restored.isDirectory());
+    Assert.assertEquals(style, m.prefs.getInt("style:" + restored, 0));
+    Assert.assertTrue(m.organize.tags(new File(restored, f.getName())).contains("Sketch"));
+    Assert.assertFalse(m.prefs.contains("style:" + stored));
+  }
+
+  @Test
+  public void supportAndUpdateControls() throws Exception {
+    Main m = start();
+    Assert.assertTrue(m.updates.prompts());
+    Assert.assertFalse(m.updates.automatic());
+    m.settingsUi.open();
+    click(m, "Support Lilac Files");
+    Assert.assertEquals(11, m.settingsUi.screen);
+    click(m, "UPI donation options");
+    Assert.assertEquals(
+        "https://github.com/sawaransh/LilacFiles/blob/main/SUPPORT.md",
+        Shadows.shadowOf(m).getNextStartedActivity().getDataString());
+    m.settingsUi.back();
+    click(m, "About & GitHub updates");
+    captureWindow(m.dialog.getWindow().getDecorView(), "updates15");
+    Assert.assertEquals(7, m.settingsUi.screen);
+    int toggles = 0;
+    for (int i = 0; i < m.settingsUi.box.getChildCount(); i++) {
+      View v = m.settingsUi.box.getChildAt(i);
+      if (v instanceof android.widget.Switch) {
+        v.performClick();
+        toggles++;
+      }
+    }
+    Assert.assertEquals(2, toggles);
+    Assert.assertTrue(m.updates.automatic());
+    Assert.assertFalse(m.updates.prompts());
+    m.close();
+    idle();
+    m.updates.asset = new org.json.JSONObject().put("size", 1024);
+    m.updates.tag = "v1.16.0";
+    m.updates.prompt();
+    Assert.assertNull(m.dialog);
+    m.prefs.edit().putBoolean("githubCheck", true).putBoolean("autoUpdate", false).apply();
+    m.updates.prompt();
+    click(m, "Review update");
+    Assert.assertEquals(7, m.settingsUi.screen);
+    Assert.assertFalse(m.updates.downloading);
+  }
+
+  @Test
+  public void tagEditorUpdatesInPlace() throws Exception {
+    Main m = start();
+    File f = new File(m.root, "Agenda.pdf");
+    f.createNewFile();
+    m.openDir(m.root);
+    snap(m, "untagged15");
+    android.widget.GridView original = m.listView;
+    m.menu(f);
+    click(m, "Tags");
+    click(m, "Work");
+    captureWindow(m.dialog.getWindow().getDecorView(), "tags15");
+    click(m, "Save tags");
+    idle();
+    Assert.assertSame(original, m.listView);
+    Assert.assertTrue(m.organize.tags(f).contains("work"));
+    FileCell row = (FileCell) m.listView.getChildAt(0);
+    Assert.assertTrue(row.detail.getText().toString().contains("#Work"));
+    m.organize.edit(java.util.List.of(f));
+    click(m, "Work");
+    click(m, "Save tags");
+    Assert.assertTrue(m.organize.tags(f).isEmpty());
+    Assert.assertFalse(row.detail.getText().toString().contains("#Work"));
+  }
+
+  @Test
+  public void corruptedCachedUpdateCannotInstall() throws Exception {
+    Main m = start();
+    String tag = "v99.0.0", name = "Lilac-Files-99.0.0.apk";
+    org.json.JSONObject asset =
+        new org.json.JSONObject()
+            .put("name", name)
+            .put("size", 3)
+            .put("digest", "sha256:" + "0".repeat(64))
+            .put(
+                "browser_download_url",
+                "https://github.com/" + Updates.REPO + "/releases/download/" + tag + "/" + name);
+    File cache = m.updates.staged(tag);
+    java.nio.file.Files.writeString(cache.toPath(), "bad");
+    m.prefs
+        .edit()
+        .putBoolean("githubCheck", false)
+        .putBoolean("autoUpdate", true)
+        .putString("lastRelease", tag)
+        .putString("releaseAsset", asset.toString())
+        .apply();
+    m.updates.check(false);
+    for (int i = 0; i < 50 && m.updates.downloading; i++) {
+      Thread.sleep(20);
+      idle();
+    }
+    Assert.assertTrue(m.updates.status.contains("Checksum mismatch"));
+    Assert.assertNull(m.updates.verified);
+    Assert.assertFalse(cache.exists());
+    Assert.assertNull(m.dialog);
+    Assert.assertNull(Shadows.shadowOf(m).getNextStartedActivity());
   }
 }

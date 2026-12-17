@@ -7,12 +7,21 @@
     <a href="https://github.com/sawaransh/LilacFiles/releases/latest"><strong>Download the latest APK</strong></a>
     &nbsp; · &nbsp; <a href="docs/guide.md">User guide</a>
     &nbsp; · &nbsp; <a href="CHANGELOG.md">Release notes</a>
+    &nbsp; · &nbsp; <a href="SUPPORT.md">Support Lilac Files</a>
   </p>
 </div>
 
 | Home | Browse | Split view |
 | :---: | :---: | :---: |
 | ![Home with storage, file categories and recent documents](docs/screenshots/home.png) | ![Internal storage in dark mode with the seven Browse actions](docs/screenshots/browse.png) | ![Documents and Download open in separate panels](docs/screenshots/split.png) |
+
+## Organize your files
+
+| Batch rename | Tags | Folder styles |
+| :---: | :---: | :---: |
+| ![Preview two numbered filenames](docs/screenshots/rename.png) | ![Tag a document for work](docs/screenshots/tags.png) | ![Preview a folder color and icon](docs/screenshots/folder.png) |
+
+Select several files and open **More → Batch rename**. Preview every change before you apply it. Add a tag like **Work** and search for `tag:work` to find related files across folders. [See how to organize files](docs/guide.md#organize-local-files).
 
 ## Read, organize and back up
 
@@ -28,7 +37,7 @@
 - **Read a PDF** from a folder or inside a ZIP. Drag the page slider or tap the page number. Local documents remember where you stopped.
 - **Create a ZIP** from a selection, choose the destination and browse the result. Extract one file or unpack the archive into a new folder.
 - **Back up a folder** from Settings → Data & Backup. Choose Google Drive in Android’s picker. Restore to a separate folder or import individual files. Backups are unencrypted and exclude Secure and Bin.
-- **Check for updates** from Settings → About & GitHub updates. Automatic checks are off by default. Enabling them checks on launch up to once daily. Tap Download update to fetch and verify the APK in Settings, then confirm installation in Android.
+- **Manage updates** in Settings → About & GitHub updates. See what changed in your installed version, control daily prompts and opt into automatic APK downloads. Android asks before installing.
 
 ## Try it in a minute
 
@@ -43,7 +52,7 @@
 | Open Locations | Swipe left across the Home header or tap the lilac flower. |
 | Show the floating bar | Scroll back up. The bar stays within reach during selection. |
 | Select a range | Hold a file and drag across rows or tiles. Drag back to shrink the range. Use **Select all** in the bottom bar for the whole folder. |
-| Organize a batch | Select several files and open **More** to rename them in sequence or create a ZIP. |
+| Organize a batch | Select several files and open **More** to rename them, apply tags or create a ZIP. |
 | Review photos | Swipe between images, pinch to zoom or swipe up at normal zoom for details. |
 | Skim a video | Drag horizontally to scrub. Swipe vertically on the left for brightness or on the right for volume. |
 | Make the controls yours | Open **Settings → Navigation bars** to drag rows, switch tools on or off and change labels or gestures. |

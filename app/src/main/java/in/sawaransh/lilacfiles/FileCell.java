@@ -27,6 +27,8 @@ final class FileCell extends LinearLayout {
   private int fill;
   private boolean picking, checked, folder;
   File file;
+  String details;
+  int metadataRevision;
 
   FileCell(Main m, boolean tile, boolean secondary) {
     super(m);
@@ -135,6 +137,7 @@ final class FileCell extends LinearLayout {
 
   FileCell bind(File f, HomeIndex.Entry metadata) {
     if (f.equals(file)) {
+      if (metadataRevision != m.organize.revision) updateMetadata();
       updateSelection(false);
       return this;
     }
@@ -153,14 +156,12 @@ final class FileCell extends LinearLayout {
     name.setText(shown);
     long modified = metadata == null ? f.lastModified() : metadata.time,
         length = metadata != null ? metadata.size : folder ? 0 : f.length();
-    String details = folder ? "Folder" : m.size(length);
+    details = folder ? "Folder" : m.size(length);
     if (!tile)
       details +=
           "   ·   "
               + DateUtils.formatDateTime(
                   m, modified, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
-    detail.setText(details);
-
     if (thumbnail != null) thumbnail.cancel(false);
     image.animate().cancel();
     image.setAlpha(1f);
@@ -181,6 +182,7 @@ final class FileCell extends LinearLayout {
       inset = tile ? 5 : 2;
     }
     m.pad(image, inset, inset);
+    updateMetadata();
     if (m.navx.pref("thumb", true) && (k == 0 || k == 1) && m.page != 3)
       thumbnail = m.thumb(image, f, k == 1, modified, length);
     if (selectable && m.page == 1) {
@@ -191,6 +193,18 @@ final class FileCell extends LinearLayout {
     picking = !m.selecting; // Force a complete reset when a recycled view changes files.
     updateSelection(false);
     return this;
+  }
+
+  void updateMetadata() {
+    metadataRevision = m.organize.revision;
+    if (folder) m.organize.styleImage(image, m.prefs.getInt("style:" + file, 0), tile);
+    java.util.Set<String> tags = m.organize.tags(file);
+    detail.setVisibility(tags.isEmpty() && tile && m.gallery() ? GONE : VISIBLE);
+    detail.setText(
+        tags.isEmpty()
+            ? details
+            : "#" + String.join("  #", tags) + (tile ? "" : "  ·  " + details));
+    detail.setTextColor(tags.isEmpty() ? m.sub : m.accent);
   }
 
   void updateSelection(boolean animate) {

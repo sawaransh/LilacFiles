@@ -18,7 +18,7 @@ final class Preferences {
   Dialog owner;
   int screen = -1;
   boolean refreshOnClose;
-  final int[] scrollPositions = new int[11];
+  final int[] scrollPositions = new int[12];
 
   Preferences(Main m) {
     this.m = m;
@@ -109,6 +109,25 @@ final class Preferences {
     r.run();
   }
 
+  void updateSwitch(String key, String label, boolean def) {
+    Switch toggle = m.put(box, new Switch(m), MATCH, 56, 0);
+    toggle.setText(label);
+    toggle.setTextSize(16);
+    toggle.setTextColor(m.fg);
+    m.pad(toggle, 13, 0);
+    int[][] states = {{android.R.attr.state_checked}, {}};
+    toggle.setTrackTintList(
+        new android.content.res.ColorStateList(states, new int[] {m.accent, m.line}));
+    toggle.setThumbTintList(
+        new android.content.res.ColorStateList(states, new int[] {m.onAccent, m.sub}));
+    toggle.setChecked(m.prefs.getBoolean(key, def));
+    toggle.setOnCheckedChangeListener(
+        (v, on) -> {
+          m.prefs.edit().putBoolean(key, on).apply();
+          if (on) m.updates.check(false);
+        });
+  }
+
   void show(int page) {
     int previous = screen;
     if (previous >= 0) scrollPositions[previous] = sc.getScrollY();
@@ -127,6 +146,13 @@ final class Preferences {
 
       m.gap(brand, 14);
       m.put(brand, m.label("Lilac Files", 21, m.fg, true), WRAP, WRAP, 0);
+      m.gap(brand, 10);
+      m.put(
+          brand,
+          m.pill(ic_heart_outline, "Support Lilac Files", m.chip, m.onChip, () -> show(11)),
+          WRAP,
+          WRAP,
+          0);
       group("Management");
       item(ic_lock_fill, "Secure Folder", 3, () -> done(() -> m.go(6)));
       group("Data & Backup");
@@ -157,7 +183,8 @@ final class Preferences {
                     "About",
                     "Main navigation",
                     "Browse tools",
-                    "Behaviour"
+                    "Behaviour",
+                    "Support Lilac Files"
                   }
                   [page],
               20,
@@ -280,16 +307,49 @@ final class Preferences {
           m.navx.toggle(box, "thumb", "Show thumbnails", true);
           break;
         case 7:
+          m.hint(box, appTitle() + " · Android file manager");
+          group("What’s new in this version");
           m.hint(
               box,
-              appTitle()
-                  + "\n"
-                  + "File manager for Android\n\n"
-                  + "Material Symbols Rounded · Apache 2.0");
+              "Preview batch renames, search by tag and personalize folders with icons and colors."
+                  + " Set update preferences here or find Support under the Settings logo.");
           group("GitHub updates");
-          m.navx.toggle(box, "githubCheck", "Check on launch, once a day", false);
+          updateSwitch("githubCheck", "Update prompts", true);
+          updateSwitch("autoUpdate", "Auto-update", false);
+          m.hint(
+              box,
+              "Either switch enables a daily check when you open Lilac. Auto-update downloads"
+                  + " releases using your current connection. Android asks before installation.");
           m.updates.controls(this);
           item(ic_open_in_new, "View release on GitHub", 2, m.updates::releases);
+          m.hint(box, "Material Symbols Rounded · Apache 2.0");
+          break;
+        case 11:
+          LinearLayout header = m.add(box, m.col());
+          header.setGravity(Gravity.CENTER);
+          m.pad(header, 18, 22);
+          header.setBackground(m.shape(m.panel, 26));
+          m.put(header, m.icon(ic_favorite_fill, m.accent), 38, 38, 0);
+          m.gap(header, 10);
+          m.add(header, m.label("Thanks for using Lilac", 19, m.fg, true))
+              .setGravity(Gravity.CENTER);
+          m.hint(
+              header,
+              "Your support helps me spend more time improving Lilac Files. Every feature is"
+                  + " free.");
+          group("Donate");
+          m.hint(
+              box,
+              "Check UPI availability and payment details on the official project page. Always"
+                  + " verify the recipient in your payment app.");
+          item(
+              ic_heart_outline,
+              "UPI donation options",
+              3,
+              () -> m.updates.browse("/blob/main/SUPPORT.md"));
+          group("Other ways to help");
+          item(ic_star, "Star the project on GitHub", 1, () -> m.updates.browse(""));
+          item(ic_open_in_new, "Share feedback", 2, () -> m.updates.browse("/issues"));
           break;
         case 10:
           m.navx.preferences(box);

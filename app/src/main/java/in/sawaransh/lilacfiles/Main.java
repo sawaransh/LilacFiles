@@ -73,6 +73,7 @@ public class Main extends Activity {
   int resumeAt;
   boolean autoplay = true, paused, wasPlaying;
 
+  final Organize organize = new Organize(this);
   final Secure secure = new Secure(this);
   final Preferences settingsUi = new Preferences(this);
   float sectionX, sectionY;
@@ -382,7 +383,7 @@ public class Main extends Activity {
       if (page == 0 && hidden == homeIndex.hidden) homeIndex.request(this);
       else refresh();
     }
-    if (first) updates.check(false);
+    updates.resume();
     first = false;
   }
 
@@ -1395,7 +1396,7 @@ public class Main extends Activity {
           "Search files and folders",
           (recursive ? "All subfolders of " : "Only in ")
               + title(scope)
-              + ". Try invoice ext:pdf or in:camera.");
+              + ". Try invoice ext:pdf, in:camera or tag:work.");
       return;
     }
     ui.postDelayed(
@@ -1408,9 +1409,10 @@ public class Main extends Activity {
           Motion.enter(progress, 0, dp(-6));
         },
         180);
-    if (p == 5) homeIndex.request(this);
+    boolean byTag = p == 5 && q.startsWith("tag:");
+    if (p == 5 && !byTag) homeIndex.request(this);
     HomeIndex.Result snapshot = homeIndex.searchable;
-    if (p == 5 && snapshot == null) return;
+    if (p == 5 && !byTag && snapshot == null) return;
     loading =
         scan.submit(
             () -> {
@@ -1447,27 +1449,45 @@ public class Main extends Activity {
                 Set<File> dirs = new HashSet<>();
                 int mode = p == 5 && preset == 1 ? 2 : (p == 4 && k == -1) || p == 3 ? 1 : s;
                 if (p == 5) {
-                  HomeIndex.Result local = snapshot;
-                  File origin = base;
-                  if (snapshot.limited && !scope.equals(base)) {
-                    origin = scope;
-                    local = HomeIndex.collect(scope, show);
-                    if (local == null) return;
+                  if (byTag) {
+                    organize
+                        .index(base, show, q.substring(4).trim())
+                        .search(
+                            base,
+                            scope,
+                            recursive,
+                            q,
+                            kindFilter,
+                            minFilter,
+                            days,
+                            preset,
+                            data,
+                            meta,
+                            dirs,
+                            mode % 4);
+                  } else {
+                    HomeIndex.Result local = snapshot;
+                    File origin = base;
+                    if (snapshot.limited && !scope.equals(base)) {
+                      origin = scope;
+                      local = HomeIndex.collect(scope, show);
+                      if (local == null) return;
+                    }
+                    local.index.search(
+                        origin,
+                        scope,
+                        recursive,
+                        q,
+                        kindFilter,
+                        minFilter,
+                        days,
+                        preset,
+                        data,
+                        meta,
+                        dirs,
+                        mode % 4);
+                    limited = local.limited;
                   }
-                  local.index.search(
-                      origin,
-                      scope,
-                      recursive,
-                      q,
-                      kindFilter,
-                      minFilter,
-                      days,
-                      preset,
-                      data,
-                      meta,
-                      dirs,
-                      mode % 4);
-                  limited = local.limited;
                 } else
                   for (File f : data) {
                     if (Thread.currentThread().isInterrupted()) return;
@@ -2110,6 +2130,8 @@ public class Main extends Activity {
             stars().contains(dir.getPath()) ? "Remove folder bookmark" : "Bookmark this folder",
             () -> star(Collections.singletonList(dir)));
       option(l, ic_add, "New tab", () -> navx.newTab(root));
+      if (!dir.equals(root)) option(l, ic_palette, "Customize folder", () -> organize.folder(dir));
+      option(l, ic_tag_outline, "File tags", organize::library);
       option(l, ic_tab, "Manage tabs", this::tabsSheet);
       option(
           l,
@@ -2192,6 +2214,18 @@ public class Main extends Activity {
       option(l, ic_delete_forever, "Delete permanently", () -> remove(one, true));
       return;
     }
+    if (dialog instanceof MediaStage) {
+      MediaStage stage = (MediaStage) dialog;
+      optionRow(
+          l,
+          ic_tag_outline,
+          "Tags",
+          () -> {
+            stage.hideMenu();
+            organize.media(f);
+          });
+    } else option(l, ic_tag_outline, "Tags", () -> organize.edit(one));
+    if (f.isDirectory()) option(l, ic_palette, "Customize folder", () -> organize.folder(f));
     if (f.isDirectory())
       option(
           l,
@@ -2279,11 +2313,21 @@ public class Main extends Activity {
   }
 
   void relink(File old, File dest) {
-    Set<String> values = stars(), updated = new HashSet<>();
-    for (String s : values) {
-      if (s.equals(old.getPath()) || s.startsWith(old.getPath() + "/")) {
-        if (dest != null) updated.add(dest.getPath() + s.substring(old.getPath().length()));
-      } else updated.add(s);
+    relink(Collections.singletonMap(old, dest));
+  }
+
+  void relink(Map<File, File> paths) {
+    Organize.relocate(prefs, paths);
+    Set<String> updated = new HashSet<>();
+    outer:
+    for (String s : stars()) {
+      for (File f = new File(s); f != null; f = f.getParentFile()) {
+        if (!paths.containsKey(f)) continue;
+        File dest = paths.get(f);
+        if (dest != null) updated.add(dest.getPath() + s.substring(f.getPath().length()));
+        continue outer;
+      }
+      updated.add(s);
     }
     prefs.edit().putStringSet("stars", updated).apply();
   }
@@ -2632,7 +2676,9 @@ public class Main extends Activity {
                 Disk.inside(b.getParentFile(), orig) && !Disk.inside(b, orig), "Invalid path");
             Disk.safe(parent);
             Disk.check(parent.isDirectory() || parent.mkdirs(), "Original folder unavailable");
-            Disk.transfer(f, Disk.unique(parent, orig.getName()), true);
+            File restored = Disk.unique(parent, orig.getName());
+            Disk.transfer(f, restored, true);
+            Organize.relocate(prefs, Collections.singletonMap(f, restored));
             box.delete();
             prefs.edit().remove("bin:" + box).apply();
           }

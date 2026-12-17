@@ -194,11 +194,8 @@ final class Tools {
       m.option(l, ic_delete, "Move to bin", () -> m.remove(files, false));
     }
     m.option(l, ic_folder_zip_fill, "Compress to ZIP", () -> m.compress(files));
-    m.option(
-        l,
-        ic_edit,
-        "Rename in sequence",
-        () -> m.ask("Base name", "File", prefix -> rename(files, prefix)));
+    m.option(l, ic_edit, "Batch rename", () -> rename(files, "File"));
+    m.option(l, ic_tag_outline, "Tags", () -> m.organize.edit(files));
     m.option(l, ic_share, "Share files", () -> share(files));
     if (m.selectionScope() != null) m.option(l, ic_select_all, "Invert selection", this::invert);
   }
@@ -239,44 +236,7 @@ final class Tools {
   }
 
   void rename(List<File> files, String prefix) {
-    try {
-      Disk.check(m.top(files).size() == files.size(), "Deselect nested files first.");
-      ArrayList<File> targets = new ArrayList<>();
-      int i = 0;
-      for (File f : files) {
-        int dot = f.getName().lastIndexOf('.');
-        String ext = f.isFile() && dot > 0 ? f.getName().substring(dot) : "";
-        File target =
-            Disk.child(f.getParentFile(), prefix + String.format(Locale.ROOT, " %03d", ++i) + ext);
-        Disk.check(!target.exists(), "Name already exists: " + target.getName());
-        targets.add(target);
-      }
-      m.confirm(
-          "Rename " + files.size() + " items?",
-          files.get(0).getName()
-              + " → "
-              + targets.get(0).getName()
-              + "\n…\n"
-              + files.get(files.size() - 1).getName()
-              + " → "
-              + targets.get(targets.size() - 1).getName(),
-          "Rename",
-          () ->
-              m.job(
-                  () -> {
-                    ArrayList<Undo.Change> changes = new ArrayList<>();
-                    for (int n = 0; n < files.size(); n++) {
-                      Disk.transfer(files.get(n), targets.get(n), true);
-                      m.relink(files.get(n), targets.get(n));
-                      changes.add(new Undo.Change(files.get(n), targets.get(n)));
-                    }
-                    m.undo.record("rename", changes);
-                    return "Renamed " + files.size() + " items";
-                  },
-                  null));
-    } catch (Exception e) {
-      m.toast(m.error(e));
-    }
+    new BatchRename(m, files).open(prefix);
   }
 
   void insights() {

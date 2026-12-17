@@ -60,6 +60,7 @@ final class Deletion implements Runnable {
         int end = Math.min(start + 128, items.size());
         List<File> chunk = items.subList(start, end);
         // Persist every restore path before moving any files in this batch.
+        Map<File, File> metadata = new HashMap<>();
         Map<File, File> boxes = new LinkedHashMap<>();
         if (!permanent) {
           SharedPreferences.Editor records = prefs.edit();
@@ -92,6 +93,7 @@ final class Deletion implements Runnable {
                   "Invalid bin entry");
               Disk.safe(box);
               Disk.erase(file);
+              metadata.put(file, null);
               removed.add(file);
               if (box.delete()) cleanup.remove("bin:" + box);
             } else {
@@ -125,6 +127,7 @@ final class Deletion implements Runnable {
               Disk.check(box.mkdirs(), "Cannot create bin folder");
               File target = new File(box, file.getName());
               Disk.transfer(file, target, true);
+              metadata.put(file, target);
               removed.add(file);
             }
           } catch (IOException | RuntimeException ex) {
@@ -144,6 +147,7 @@ final class Deletion implements Runnable {
             last = now;
           }
         }
+        Organize.relocate(prefs, metadata);
         cleanup.apply();
       }
     } catch (IOException | RuntimeException e) {

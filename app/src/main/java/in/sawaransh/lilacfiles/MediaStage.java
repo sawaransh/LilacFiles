@@ -139,28 +139,7 @@ final class MediaStage extends Dialog {
   }
 
   void tag() {
-    String key = "tag:" + file;
-    EditText field = new EditText(m);
-    field.setText(m.prefs.getString(key, ""));
-    field.setSingleLine();
-    field.setHint("Tag name");
-    field.setPadding(m.dp(22), m.dp(16), m.dp(22), m.dp(16));
-    new android.app.AlertDialog.Builder(
-            m,
-            m.dark
-                ? android.R.style.Theme_Material_Dialog_Alert
-                : android.R.style.Theme_Material_Light_Dialog_Alert)
-        .setTitle("File tag")
-        .setView(field)
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton(
-            "Save",
-            (d, i) -> {
-              String value = field.getText().toString().trim();
-              m.prefs.edit().putString(key, value).apply();
-              notifyUser(value.isEmpty() ? "Tag removed" : "Tag saved");
-            })
-        .show();
+    m.organize.media(file);
   }
 
   void updateHeart() {

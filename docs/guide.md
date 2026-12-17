@@ -20,7 +20,25 @@ Install Google Drive and sign in. Open **Settings → Data & Backup**. Android�
 
 ## Updates
 
-Choose **Settings → About & GitHub updates → Check now** to request public release metadata from GitHub. No file contents are sent. The optional launch check is disabled by default. It checks again on a subsequent launch after 24 hours. Tap **Download update** to download the new APK in Settings. Lilac checks the SHA-256 digest, package name, version and signing certificate before opening the Android installer. If Android requests permission to install from Lilac Files, allow it, return to Settings and tap **Install**.
+**Settings → About & GitHub updates** shows the installed version and its release highlights offline. **Check now** requests stable release information from GitHub. File contents stay on the device.
+
+- **Update prompts** are on by default. Lilac respects an existing preference to disable launch checks. Choose **Review update** to go to Settings or **Later** to dismiss the prompt.
+- **Auto-update** is off by default. Turn it on to download the next APK over your current connection, including mobile data. With either switch enabled, Lilac checks GitHub when you open the app, up to once a day after a successful check. Turn both off for manual checks only.
+- Lilac verifies the SHA-256 digest, package name, version and signing certificate. For a prepared update, tap **Install**. If Android requests permission to install from Lilac Files, allow it, return to Settings and tap **Install** again. Android handles confirmation.
+
+## Organize local files
+
+**Batch rename** appears under **More** when you select multiple items. **Number** assigns a base name and a starting number in selection order. **Replace** changes literal, case-sensitive text. **Affixes** adds a prefix, suffix or both. File extensions stay intact. Scroll through the preview, then tap **Rename**. Resolve name conflicts or deselect nested items before continuing. Open **Browse → More → Undo rename** to reverse the last batch while those files remain unchanged.
+
+**Tags** works on a single item or a selection. Tap an existing tag, or type one and press **Save tags**. A count shows when only some selected items have a tag. Leave it alone to preserve those assignments, tap once to tag every selected item or tap again to remove it from all of them. You can also use the tag icon in the photo or video viewer. Tap the flower on Home and choose **File tags**, or enter a query like `tag:design review`. A search started in Browse uses the current folder.
+
+**Customize folder** appears in a local folder’s menu. Choose a color and icon, preview the result and tap **Apply**. To return to the default, tap **Reset** and **Apply**.
+
+Lilac stores these labels and styles privately on this device. They follow local items moved or renamed in Lilac and return with Bin restores. Copies, exports and backups contain only the files. Moving or replacing a file outside Lilac can leave its labels associated with the old path. Clearing app data removes them.
+
+## Support
+
+Open **Settings → Support Lilac Files** for [UPI availability and other ways to help](../SUPPORT.md). All features are free.
 
 ## Reading and archives
 
@@ -86,9 +104,9 @@ Search by name or folder. A match brings up the entire group so you can compare 
 
 ## File operations
 
-1. Tap **Connect storage**. Browsing shared files requires Android’s All files access. Android still restricts some directories. Local file management works offline. The internet permission lets Lilac check GitHub releases when you request or enable checks.
+1. Tap **Connect storage**. Browsing shared files requires Android’s All files access. Android still restricts some directories. Local file management works offline. The internet permission lets Lilac check GitHub releases manually or when either update switch is enabled.
 2. In Browse, choose **More → New tab**. The tab strip appears when two or more tabs are open. Long-press a tab to clone, reorder or close tabs. Tap the folder title to enter a path. Long-press it to copy the path.
-3. Tap a file name to open it. Tap the icon or hold the row to select it. Hold and drag across rows or tiles to select a range. Drag back to shrink it, or start on a selected item to deselect a range. Hold near the top or bottom to scroll. You can also hold another row to extend the selection. Select multiple items and use **More** for sequential rename, ZIP, share and invert.
+3. Tap a file name to open it. Tap the icon or hold the row to select it. Hold and drag across rows or tiles to select a range. Drag back to shrink it, or start on a selected item to deselect a range. Hold near the top or bottom to scroll. You can also hold another row to extend the selection. Select multiple items and use **More** for batch rename, tags, ZIP, share and invert.
 4. Tap the split icon to browse two folders. Tap the inactive header to switch the active panel. Hold a file icon and drag onto a folder or panel header, then choose **Copy here** or **Move here**. Alternatively select items and use the transfer button in the destination header.
 5. Open **More** to undo the last move or rename. Copies get a numbered suffix on name collisions. A stopped batch keeps already completed changes. Keep the app open during transfers.
 6. In **Settings → Behaviour**, choose pull-down behaviour, per-folder layout, thumbnails, haptics and other controls. Under **Look & Feel**, turn **Phone colours** on to replace the default lilac palette with your system colours. **Other storage & cloud** connects Android document providers. Import a copy for local editing, then use **Save a copy to…** to export.
@@ -124,6 +142,7 @@ The script looks for a private key and password file under `.signing/`. If absen
 | FileCell.java and Motion.java | Reusable file rows and tiles, selection feedback and transitions |
 | Navigator.java | Tab navigation, gestures, history, panels and drag targets |
 | Disk.java | Path checks, transfers and archive operations |
+| BatchRename.java and Organize.java | Rename previews, local tags and folder styles |
 | Tools.java and Undo.java | Search options, hash tools, batch actions and reversal of moves or renames |
 | Providers.java and Reader.java | Android storage providers, export and temporary read grants |
 | Builtins.java and Tables.java | Local previews, playback, archive browsing and SQLite viewer |

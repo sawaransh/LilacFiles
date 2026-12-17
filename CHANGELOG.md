@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.15.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.15.0) · 2026-12-17
+
+Android version code 19.
+
+- Preview numbered names, text replacements, prefixes and suffixes. Check conflicts before renaming and undo the last batch.
+- Tag local files and folders individually or in groups. Find them from File tags or search with `tag:work`.
+- Customize folders with eight icon choices and eight color options. Tags and styles follow moves, renames and Bin restores in Lilac.
+- Read installed release highlights in About, control update prompts and opt into automatic verified APK downloads. Android confirms installation.
+- Find support options beneath the Settings logo. UPI collection is pending activation.
+
 ## [1.14.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.14.0) · 2026-12-17
 
 Android version code 18.

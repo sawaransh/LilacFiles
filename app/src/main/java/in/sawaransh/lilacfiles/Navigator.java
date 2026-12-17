@@ -285,6 +285,7 @@ final class Navigator {
           m.category = -1;
           m.go(4);
         });
+    m.option(b, ic_tag_outline, "File tags", m.organize::library);
     m.option(b, ic_star, "Starred", () -> m.go(2));
     m.option(b, ic_delete, "Bin", () -> m.go(3));
     List<String> marks = new ArrayList<>(m.stars());

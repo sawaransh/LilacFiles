@@ -79,7 +79,11 @@ final class SearchIndex {
       int mode) {
     String prefix =
         root.equals(scope) ? "" : scope.getPath().substring(root.getPath().length() + 1) + "/";
-    String[] words = query.toLowerCase(Locale.ROOT).trim().split("\\s+");
+    // Tag queries already supply a list of matching paths, including folders.
+    String[] words =
+        query.startsWith("tag:")
+            ? new String[0]
+            : query.toLowerCase(Locale.ROOT).trim().split("\\s+");
     long since = System.currentTimeMillis() - days * DAY;
     outer:
     for (Item i : items) {
