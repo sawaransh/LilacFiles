@@ -273,12 +273,12 @@ final class MediaStage extends Dialog {
         items,
         ic_content_copy,
         "Copy to…",
-        () -> m.clipboard(Collections.singletonList(target), false));
+        () -> m.chooseDestination(Collections.singletonList(target), false));
     m.option(
         items,
         ic_drive_file_move,
         "Move to…",
-        () -> m.clipboard(Collections.singletonList(target), true));
+        () -> m.chooseDestination(Collections.singletonList(target), true));
     m.option(
         items, ic_delete, "Move to bin", () -> m.remove(Collections.singletonList(target), false));
     m.option(items, ic_more_horiz, "All file actions", () -> m.menu(target));
@@ -313,7 +313,7 @@ final class MediaStage extends Dialog {
 
   void transfer(boolean move) {
     m.close();
-    m.clipboard(Collections.singletonList(file), move);
+    m.chooseDestination(Collections.singletonList(file), move);
   }
 
   ImageView icon(LinearLayout bar, int id, String label, Runnable action) {

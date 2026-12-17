@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.9.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.9.0) · 2026-12-17
+
+Android version code 13.
+
+- The floating bar slides away on downward scroll and returns on reverse scroll. Selection keeps the bar visible.
+- Hold and drag across tiles or rows to select a range. Drag back to shrink it, or hold near an edge to scroll. Thumbnails shrink into a tinted frame with an animated check.
+- The flower and name now lead the Home header. Swipe left across the header or tap the flower to open Locations.
+
+## 1.8.1 · 2026-12-17
+
+Android version code 12.
+
+- Deleting updates the visible rows in place and keeps thumbnails, scroll position and the floating dock.
+- A thin progress bar appears at the top during deletion. The result appears above the dock.
+- Batched Bin records preserve restore paths. Deletion continues across rotation and reports partial failures.
+
+## 1.8.0 · 2026-12-17
+
+Android version code 11.
+
+- Grouped Browse controls into tonal Material buttons and simplified the folder path. The tab strip appears when multiple tabs are open.
+- Replaced the file clipboard and Tasks with direct destination picking for Copy and Move. Undo remains in More.
+- Retired Workspace. Use Settings → Data & Backup to recover previous files and the previous Bin separately before uninstalling. Shared storage browsing requires All files access.
+- Added folder selection for Drive backups, restores, imports, Secure exports and ZIP extraction.
+
 ## [1.7.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.7.0) · 2026-12-17
 
 Android version code 10. This release includes the 1.5.1 and 1.6.0 changes below.

@@ -112,8 +112,27 @@ final class Disk {
 
   static void erase(File f) throws IOException {
     safe(f);
-    if (f.isDirectory()) for (File child : list(f)) erase(child);
-    Files.delete(f.toPath());
+    // Walk deep trees without consuming the Java call stack or following links.
+    Files.walkFileTree(
+        f.toPath(),
+        new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+          @Override
+          public java.nio.file.FileVisitResult visitFile(
+              java.nio.file.Path path, java.nio.file.attribute.BasicFileAttributes attrs)
+              throws IOException {
+            check(!attrs.isSymbolicLink(), "Links are unsupported");
+            Files.delete(path);
+            return java.nio.file.FileVisitResult.CONTINUE;
+          }
+
+          @Override
+          public java.nio.file.FileVisitResult postVisitDirectory(
+              java.nio.file.Path path, IOException error) throws IOException {
+            if (error != null) throw error;
+            Files.delete(path);
+            return java.nio.file.FileVisitResult.CONTINUE;
+          }
+        });
   }
 
   static void transfer(File src, File dest, boolean moving) throws IOException {

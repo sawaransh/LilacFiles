@@ -19,7 +19,12 @@ final class Secure {
   }
 
   File folder() {
-    return new File(m.getFilesDir(), "Secure");
+    File base = m.getFilesDir();
+    try {
+      base = base.getCanonicalFile();
+    } catch (IOException ignored) { // Disk.safe will reject unresolved paths.
+    }
+    return new File(base, "Secure");
   }
 
   void lock() {
@@ -69,6 +74,7 @@ final class Secure {
     if (unlocked) m.button(h, ic_lock_fill, "Lock now", this::lock);
     ScrollView sc = m.put(m.frame, new ScrollView(m), MATCH, 0, 1);
     sc.setFillViewport(true);
+    m.dockMotion.watch(sc);
     LinearLayout box = m.body = m.col();
     sc.addView(box);
     m.pad(box, 20, 16);
@@ -91,9 +97,9 @@ final class Secure {
               m.label(
                   unlocked
                       ? "Use the lock button in a photo or video, or choose Copy to Secure in a"
-                            + " file menu."
+                          + " file menu."
                       : "Unlock with your device screen lock. Private copies are removed when you"
-                            + " uninstall Lilac.",
+                          + " uninstall Lilac.",
                   15,
                   m.sub,
                   false));
@@ -112,10 +118,10 @@ final class Secure {
           0);
       return;
     }
-    m.hint(box, "Copy files back to Workspace before uninstalling Lilac.");
+    m.hint(box, "Copy files out of Secure before uninstalling Lilac.");
     Arrays.sort(files, Comparator.comparing(File::getName));
     for (File f : files)
-      if (f.isFile())
+      if (f.isFile()) {
         m.option(
             box,
             ic_lock_fill,
@@ -126,14 +132,21 @@ final class Secure {
               m.option(
                   sheet,
                   ic_content_copy,
-                  "Copy to Workspace",
+                  "Copy to folder…",
                   () ->
-                      m.job(
-                          () -> {
-                            Disk.transfer(f, Disk.unique(m.vault, f.getName()), false);
-                            return "Copied to Workspace";
-                          },
-                          null));
+                      Folders.choose(
+                          m,
+                          "Copy out of Secure",
+                          "Copy here",
+                          folder -> {
+                            if (!unlocked) return;
+                            m.job(
+                                () -> {
+                                  Disk.transfer(f, Disk.unique(folder, f.getName()), false);
+                                  return "Copied to " + m.title(folder);
+                                },
+                                null);
+                          }));
               m.option(
                   sheet,
                   ic_delete_forever,
@@ -143,13 +156,18 @@ final class Secure {
                           "Delete private copy?",
                           f.getName(),
                           "Delete",
-                          () ->
-                              m.job(
-                                  () -> {
-                                    Disk.check(f.delete(), "Could not delete file");
-                                    return "Private copy deleted";
-                                  },
-                                  null)));
+                          () -> m.startDeletion(Collections.singletonList(f), true, true)));
             });
+        box.getChildAt(box.getChildCount() - 1).setTag(f);
+      }
+  }
+
+  void removeRows(Set<File> files) {
+    for (int i = m.body.getChildCount() - 1; i >= 0; i--)
+      if (files.contains(m.body.getChildAt(i).getTag())) m.body.removeViewAt(i);
+    if (m.body.getChildCount() == 1) {
+      m.body.removeAllViews();
+      m.hint(m.body, "No private copies");
+    }
   }
 }

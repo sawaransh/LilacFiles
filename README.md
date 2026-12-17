@@ -12,30 +12,32 @@
 
 | Home | Browse | Split view |
 | :---: | :---: | :---: |
-| ![Home with storage, file categories and recent documents](docs/screenshots/home.png) | ![Workspace in dark mode with the six Browse actions](docs/screenshots/browse.png) | ![Documents and Download open in separate panels](docs/screenshots/split.png) |
+| ![Home with storage, file categories and recent documents](docs/screenshots/home.png) | ![Internal storage in dark mode with the six Browse actions](docs/screenshots/browse.png) | ![Documents and Download open in separate panels](docs/screenshots/split.png) |
 
 ## Read, organize and back up
 
 | PDF reader | Navigation editor | Google Drive |
 | :---: | :---: | :---: |
-| ![PDF with page scrubber, zoom and rotation](docs/screenshots/reader.png) | ![Drag handles and Browse tool switches](docs/screenshots/navigation.png) | ![Workspace backup, restore and import options](docs/screenshots/backup.png) |
+| ![PDF with page scrubber, zoom and rotation](docs/screenshots/reader.png) | ![Drag handles and Browse tool switches](docs/screenshots/navigation.png) | ![Folder backup, restore and import options](docs/screenshots/backup.png) |
 
 - **Read a PDF** from a folder or inside a ZIP. Drag the page slider or tap the page number. Local documents remember where you stopped.
 - **Create a ZIP** from a selection, choose the destination and browse the result. Extract one file or unpack the archive into a new folder.
-- **Back up Workspace** from Settings → Data & Backup. Choose Google Drive in Android’s picker. Restore to a separate folder or import individual files. Backups are unencrypted and exclude Secure and Bin.
+- **Back up a folder** from Settings → Data & Backup. Choose Google Drive in Android’s picker. Restore to a separate folder or import individual files. Backups are unencrypted and exclude Secure and Bin.
 - **Check for updates** from Settings → About & GitHub updates. Automatic checks are off by default. Enabling them checks on launch up to once daily. Downloads and installs always require your action.
 
 ## Try it in a minute
 
-1. Install the APK from [Releases](https://github.com/sawaransh/LilacFiles/releases/latest). Open **Workspace** and tap **Import** to try it with copies of a few files.
-2. Open **Browse** and tap **+** beside the folder tab. Tap a tab to switch folders or use split view to see two at once. Swiping across the list changes app sections.
-3. Hold a file icon and drag it to the other panel’s header. Choose **Copy here** or **Move here**. Open **More → Tasks & clipboard** to review the operation or undo the last move.
+1. Install the APK from [Releases](https://github.com/sawaransh/LilacFiles/releases/latest). Tap **Connect storage** and grant Android’s All files access to browse shared folders.
+2. Open **Browse** and choose **More → New tab**. Tap a tab to switch folders or use split view to see two at once. Swiping across the list changes app sections.
+3. Hold a file icon and drag it to the other panel’s header. Choose **Copy here** or **Move here**. Open **More** to undo the last move.
 
 ## Everyday shortcuts
 
 | To do this | Try this |
 | --- | --- |
-| Select a range | Hold the first row, then hold the last. Use **Select all** in the bottom bar for the whole folder. |
+| Open Locations | Swipe left across the Home header or tap the lilac flower. |
+| Show the floating bar | Scroll back up. The bar stays within reach during selection. |
+| Select a range | Hold a file and drag across rows or tiles. Drag back to shrink the range. Use **Select all** in the bottom bar for the whole folder. |
 | Organize a batch | Select several files and open **More** to rename them in sequence or create a ZIP. |
 | Review photos | Swipe between images, pinch to zoom or swipe up at normal zoom for details. |
 | Skim a video | Drag horizontally to scrub. Swipe vertically on the left for brightness or on the right for volume. |
@@ -46,7 +48,7 @@
 
 | Folder tabs | Dark mode | Settings |
 | :---: | :---: | :---: |
-| ![Workspace in grid view with two tabs](docs/screenshots/lightgrid.png) | ![Home with the dark lavender palette](docs/screenshots/night.png) | ![Settings with navigation and appearance options](docs/screenshots/settings.png) |
+| ![Internal storage in grid view with two tabs](docs/screenshots/lightgrid.png) | ![Home with the dark lavender palette](docs/screenshots/night.png) | ![Settings with navigation and appearance options](docs/screenshots/settings.png) |
 
 </details>
 
@@ -56,12 +58,12 @@ Tap a local APK to open the Android installer. Android may request permission to
 
 ## Where your files live
 
-**Workspace** is private to the app. For direct access to shared folders, choose **Connect phone storage**. Android’s broad *All files access* permission is optional.
+Browse works directly in shared phone storage. Select files, tap **Copy** or **Move**, then pick a destination. Cancelling keeps your selection.
 
 **Secure** saves a separate copy behind the device credential. The original stays in place. Secure locks when the app pauses.
 
 > [!IMPORTANT]
-> Before uninstalling or clearing app data, copy anything you need out of Secure, export your Workspace files and restore any Bin items you want to keep. Clearing data removes private copies and the Bin’s record of original paths.
+> Before uninstalling or clearing app data, copy anything you need out of Secure, recover any older private files from **Settings → Data & Backup** and restore any Bin items you want to keep. Clearing data removes private copies and the Bin’s record of original paths.
 
 ## Build and test
 

@@ -27,7 +27,6 @@ final class Tools {
     if (m.navx.past.isEmpty()) m.hint(box, "Visited folders will appear here.");
     for (File f : m.navx.past)
       if (f.isDirectory()) m.option(box, ic_folder_open, m.title(f), () -> m.openDir(f));
-    m.option(box, ic_content_paste, "Tasks & clipboard", m.navx::tasks);
   }
 
   void clip(String s) {
@@ -167,7 +166,7 @@ final class Tools {
   void batch(List<File> files) {
     LinearLayout l = m.sheet("Selection");
     if (m.page == 1) {
-      m.option(l, ic_content_copy, "Copy", () -> m.clipboard(files, false));
+      m.option(l, ic_content_copy, "Copy", () -> m.chooseDestination(files, false));
       m.option(l, ic_delete, "Move to bin", () -> m.remove(files, false));
     }
     m.option(l, ic_folder_zip_fill, "Compress to ZIP", () -> m.compress(files));

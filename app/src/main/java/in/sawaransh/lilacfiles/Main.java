@@ -44,12 +44,12 @@ public class Main extends Activity {
         }
       };
   final Handler ui = new Handler(Looper.getMainLooper());
-  final ArrayList<File> tabs = new ArrayList<>(), clip = new ArrayList<>();
+  final ArrayList<File> tabs = new ArrayList<>();
   final LinkedHashSet<File> selected = new LinkedHashSet<>();
   SharedPreferences prefs;
-  File vault, phone, root, dir, importDir;
+  File root, dir, importDir;
   int page = 0, tab = 0, category, sort, epoch, prev, scrollAt, scrollY;
-  boolean grid, hidden, dark, all, move, busy, first = true;
+  boolean grid, hidden, dark, all, busy, first = true;
   int bg, panel, raised, fg, sub, accent, chip, onChip, onAccent, line;
   int[] pastels, tints;
   LinearLayout frame, body, header, selectionBar, footer, sortRow, rangeRow;
@@ -69,6 +69,10 @@ public class Main extends Activity {
   float sectionX, sectionY;
   boolean sectionSwipe, sectionDragging;
   Dock dock;
+  final DockMotion dockMotion = new DockMotion(this);
+  final RangeDrag rangeDrag = new RangeDrag(this);
+  View brand;
+  boolean brandSwipe;
   LinearLayout browseExtras;
   final Undo undo = new Undo(this);
   final Navigator navx = new Navigator(this);
@@ -90,7 +94,10 @@ public class Main extends Activity {
 
   @Override
   public boolean dispatchTouchEvent(MotionEvent e) {
-    if (sectionGesture(e) || navx.gesture(e)) {
+    boolean wasDragging = rangeDrag.dragging;
+    boolean range = rangeDrag.handle(e);
+    if (range && wasDragging) return true;
+    if (range || sectionGesture(e) || navx.gesture(e)) {
       MotionEvent cancel = MotionEvent.obtain(e);
       cancel.setAction(MotionEvent.ACTION_CANCEL);
       super.dispatchTouchEvent(cancel);
@@ -104,12 +111,17 @@ public class Main extends Activity {
     int action = e.getActionMasked();
     if (action == MotionEvent.ACTION_DOWN) {
       sectionDragging = false;
+      Rect bounds = new Rect();
+      brandSwipe =
+          brand != null
+              && brand.getGlobalVisibleRect(bounds)
+              && bounds.contains((int) e.getX(), (int) e.getY());
       sectionSwipe =
           page != 5
               && !selecting
               && dialog == null
               && dock != null
-              && e.getY() < footer.getTop()
+              && e.getY() < footer.getY()
               && navx.pref("dockSwipe", true);
       sectionX = e.getX();
       sectionY = e.getY();
@@ -128,10 +140,11 @@ public class Main extends Activity {
     }
     if (!sectionDragging && Math.abs(dx) > dp(14) && Math.abs(dx) > Math.abs(dy) * 1.55f) {
       sectionDragging = true;
+      dockMotion.show();
       if (navx.tracking) navx.releaseGesture();
     }
     float distance = dx * (frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1);
-    boolean drawer = page == 0 && distance < 0 && Dock.position(this) == 0;
+    boolean drawer = page == 0 && (brandSwipe || distance < 0 && Dock.position(this) == 0);
     if (action == MotionEvent.ACTION_MOVE && sectionDragging && dock != null)
       dock.preview(drawer ? 0 : distance / dp(128));
     if (action == MotionEvent.ACTION_UP) {
@@ -150,6 +163,7 @@ public class Main extends Activity {
   @Override
   protected void onPause() {
     paused = true;
+    rangeDrag.stop();
     if (secure.unlocked) secure.lock();
     if (dialog instanceof MediaStage) {
       Movie movie = ((MediaStage) dialog).movie;
@@ -164,7 +178,7 @@ public class Main extends Activity {
 
   boolean hasFullAccess() {
     try {
-      return phone != null && Environment.isExternalStorageManager();
+      return Environment.isExternalStorageManager();
     } catch (RuntimeException e) {
       return false;
     }
@@ -174,19 +188,13 @@ public class Main extends Activity {
   public void onCreate(Bundle state) {
     super.onCreate(state);
     prefs = getSharedPreferences("lilac", 0);
-    vault = new File(getFilesDir(), "Workspace");
-    vault.mkdirs();
     try {
-      vault = vault.getCanonicalFile();
-    } catch (IOException ignored) {
-    }
-    try {
-      phone = Environment.getExternalStorageDirectory().getCanonicalFile();
+      root = Environment.getExternalStorageDirectory().getCanonicalFile();
     } catch (Exception e) {
-      phone = null;
+      root = Environment.getExternalStorageDirectory().getAbsoluteFile();
     }
     all = hasFullAccess();
-    root = prefs.getBoolean("phone", true) && all ? phone : vault;
+
     grid = prefs.getBoolean("grid", false);
     hidden = prefs.getBoolean("hidden", false);
     sort = prefs.getInt("sort", 0);
@@ -202,10 +210,7 @@ public class Main extends Activity {
     tab = Math.min(tabs.size() - 1, prefs.getInt("index" + root, 0));
     dir = tabs.get(tab);
     navx.split = prefs.getBoolean("split", false);
-    page =
-        prefs.getBoolean("start", false) && (all || vault.list() != null && vault.list().length > 0)
-            ? 1
-            : 0;
+    page = all && prefs.getBoolean("start", false) ? 1 : 0;
     if (state != null && state.containsKey("other")) {
       navx.other = new File(state.getString("other"));
       navx.secondActive = state.getBoolean("side");
@@ -215,11 +220,9 @@ public class Main extends Activity {
       prev = state.getInt("prev");
       category = state.getInt("cat");
       query = state.getString("q", "");
-      move = state.getBoolean("move");
+      if (state.containsKey("driveFolder")) drive.folder = new File(state.getString("driveFolder"));
       scrollAt = state.getInt("scroll");
       scrollY = state.getInt("offset");
-      for (String path : state.getStringArrayList("clip"))
-        if (valid(new File(path))) clip.add(new File(path));
       if (state.containsKey("export")) providers.exportFile = new File(state.getString("export"));
       tools.recursive = prefs.getBoolean("recursive", true);
       tools.kind = state.getInt("kind", -1);
@@ -240,14 +243,29 @@ public class Main extends Activity {
           v.setPadding(b.left, b.top, b.right, b.bottom);
           return i;
         });
-    setContentView(frame);
+    FrameLayout window = new FrameLayout(this);
+    window.addView(frame, new FrameLayout.LayoutParams(MATCH, MATCH));
+    deleteProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+    deleteProgress.setVisibility(View.GONE);
+    window.addView(deleteProgress, new FrameLayout.LayoutParams(MATCH, dp(3), Gravity.TOP));
+    deleteStatus = label("", 14, fg, true);
+    deleteStatus.setGravity(Gravity.CENTER);
+    deleteStatus.setVisibility(View.GONE);
+    deleteStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    window.addView(
+        deleteStatus,
+        new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+    window.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> positionFeedback());
+    setContentView(window);
     colors();
     render();
+    if (getLastNonConfigurationInstance() instanceof Deletion)
+      ((Deletion) getLastNonConfigurationInstance()).attach(this);
     if (state != null && state.containsKey("media")) {
       resumeAt = state.getInt("resumeAt");
       autoplay = state.getBoolean("autoplay", true);
       File media = new File(state.getString("media"));
-      if (valid(media) && media.isFile()) open(media);
+      if (all && valid(media) && media.isFile()) open(media);
     }
   }
 
@@ -289,10 +307,7 @@ public class Main extends Activity {
     b.putInt("cat", category);
     b.putInt("prev", prev);
     b.putString("q", query);
-    b.putBoolean("move", move);
-    ArrayList<String> p = new ArrayList<>();
-    for (File f : clip) p.add(f.getPath());
-    b.putStringArrayList("clip", p);
+    if (drive.folder != null) b.putString("driveFolder", drive.folder.getPath());
     if (importDir != null) b.putString("import", importDir.getPath());
     if (listView != null) {
       b.putInt("scroll", listView.getFirstVisiblePosition());
@@ -307,8 +322,9 @@ public class Main extends Activity {
     boolean access = hasFullAccess();
     if (access != all) {
       all = access;
-      switchRoot(access ? phone : vault);
-    } else if (!first && !busy && dialog == null && page != 5) {
+      close();
+      resetStorage();
+    } else if (all && !first && !busy && dialog == null && page != 5) {
       homeIndex.invalidate();
       if (page == 0 && hidden == homeIndex.hidden) homeIndex.request(this);
       else refresh();
@@ -319,6 +335,7 @@ public class Main extends Activity {
 
   @Override
   public void onDestroy() {
+    if (deletion != null && deletion.owner == this) deletion.owner = null;
     close();
     viewers.stop();
     homeIndex.invalidate();
@@ -329,23 +346,20 @@ public class Main extends Activity {
     super.onDestroy();
   }
 
-  void switchRoot(File r) {
+  void resetStorage() {
     homeIndex.invalidate();
     homeScroll = null;
     homeIndex.result = displayedHome = null;
     homeRecent = null;
     navx.reset();
     undo.last = null;
-    prefs.edit().putBoolean("phone", r.equals(phone)).apply();
-    clip.clear();
     selected.clear();
-    root = r;
-    dir = r;
+    dir = root;
     tabs.clear();
-    tabs.add(r);
+    tabs.add(root);
     tab = 0;
     try {
-      JSONArray a = new JSONArray(prefs.getString("tabs" + r, "[]"));
+      JSONArray a = new JSONArray(prefs.getString("tabs" + root, "[]"));
       for (int i = 0; i < a.length(); i++) {
         File f = new File(a.getString(i));
         if (!f.equals(root) && valid(f) && f.isDirectory()) tabs.add(f);
@@ -530,6 +544,10 @@ public class Main extends Activity {
   }
 
   void go(int n) {
+    if (!all && n != 0 && n != 6) {
+      accessInfo();
+      return;
+    }
     hideKeyboard();
     selected.clear();
     page = n;
@@ -539,11 +557,15 @@ public class Main extends Activity {
   }
 
   void openDir(File f) {
+    if (!all) {
+      accessInfo();
+      return;
+    }
     navx.visit(f, true);
   }
 
   String title(File f) {
-    return f.equals(root) ? (root.equals(phone) ? "Internal storage" : "Workspace") : f.getName();
+    return f.equals(root) ? "Internal storage" : f.getName();
   }
 
   @Override
@@ -559,10 +581,7 @@ public class Main extends Activity {
       navx.history(true);
     else if (page == 1 && !dir.equals(root)) openDir(dir.getParentFile());
     else if (page != 0) go(0);
-    else if (!clip.isEmpty()) {
-      clip.clear();
-      updateFooter(true);
-    } else moveTaskToBack(true);
+    else moveTaskToBack(true);
   }
 
   void refresh() {
@@ -574,6 +593,10 @@ public class Main extends Activity {
   }
 
   void render() {
+    rangeDrag.stop();
+    dockMotion.reset();
+    brand = null;
+    if (!all && page != 6) page = 0;
     if (navx.tracking) navx.releaseGesture();
     epoch++;
     if (loading != null) loading.cancel(true);
@@ -603,6 +626,7 @@ public class Main extends Activity {
     else explorer();
     browseExtras = null;
     footer = add(frame, col());
+    footer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> positionFeedback());
     updateFooter(false);
   }
 
@@ -613,45 +637,17 @@ public class Main extends Activity {
       fade.setInterpolator(Motion.EASE);
       android.transition.TransitionManager.beginDelayedTransition(footer, fade);
     }
-    // Keep the pill mounted while the clipboard or transfer indicator changes above it.
+    // Keep the dock mounted during transfers.
     boolean reuse = page == 1 && animate && browseExtras != null && dock != null;
     if (!reuse) {
       footer.removeAllViews();
       browseExtras = page == 1 ? add(footer, col()) : null;
     } else browseExtras.removeAllViews();
     LinearLayout extras = page == 1 ? browseExtras : footer;
-    if (busy) {
+    if (busy && deletion == null) {
       ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
       bar.setIndeterminate(true);
       put(extras, bar, MATCH, 6, 0);
-    }
-    if (!clip.isEmpty()) {
-      LinearLayout tray = add(extras, row());
-      pad(tray, 12, 11);
-      tray.setBackgroundColor(raised);
-      button(
-          tray,
-          ic_close,
-          "Clear clipboard",
-          () -> {
-            clip.clear();
-            updateFooter(true);
-          });
-      put(tray, one(clip.size() + " selected", 14, fg, true), 0, WRAP, 1);
-      put(
-          tray,
-          pill(
-              ic_content_paste,
-              page == 1 ? (move ? "Move here" : "Copy here") : "Choose folder",
-              accent,
-              onAccent,
-              () -> {
-                if (page != 1) go(1);
-                else paste();
-              }),
-          WRAP,
-          WRAP,
-          0);
     }
     if (!reuse && (page != 5 || selecting)) {
       LinearLayout holder = add(footer, row());
@@ -661,6 +657,10 @@ public class Main extends Activity {
       put(holder, dock, WRAP, WRAP, 0);
     } else if (!reuse) dock = null;
     if (page == 1 && dock != null) dock.selectionState();
+    // Offset the measured dock height so the scrolling viewport extends behind it.
+    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) footer.getLayoutParams();
+    lp.topMargin = dock == null || page == 0 && !all ? 0 : -(dp(48) + dp(5) * 2 + dp(7) + dp(14));
+    footer.setLayoutParams(lp);
     navx.updateHeaders();
   }
 
@@ -739,6 +739,32 @@ public class Main extends Activity {
   }
 
   void home() {
+    if (!all) {
+      LinearLayout h = add(frame, row());
+      pad(h, 16, 8);
+      put(h, icon(mark, accent), 40, 40, 0);
+      gap(h, 10);
+      put(h, one("Lilac Files", 23, fg, true), 0, WRAP, 1);
+      button(h, ic_settings, "Settings", this::settings);
+      body = put(frame, col(), MATCH, 0, 1);
+      body.setGravity(Gravity.CENTER);
+      pad(body, 24, 12);
+      put(body, icon(ic_folder_open, accent), 56, 56, 0);
+      gap(body, 16);
+      put(body, label("Connect phone storage", 21, fg, true), WRAP, WRAP, 0);
+      TextView detail =
+          add(
+              body,
+              label(
+                  "Allow file access to browse folders, manage files and import backups.",
+                  15,
+                  sub,
+                  false));
+      detail.setGravity(Gravity.CENTER);
+      pad(detail, 8, 16);
+      put(body, pill(ic_storage, "Connect storage", chip, onChip, this::accessInfo), WRAP, WRAP, 0);
+      return;
+    }
     boolean sameScope = root.equals(homeIndex.root) && hidden == homeIndex.hidden;
     int options =
         Objects.hash(
@@ -756,6 +782,7 @@ public class Main extends Activity {
       homeRecent.setAlpha(1);
       put(frame, homeScroll, MATCH, 0, 1);
       body = (LinearLayout) homeScroll.getChildAt(0);
+      brand = body.getChildAt(0);
       if (homeIndex.result != null) bindHome(homeIndex.result);
       return;
     }
@@ -764,12 +791,16 @@ public class Main extends Activity {
     displayedHome = null;
     ScrollView scroll = homeScroll = put(frame, new ScrollView(this), MATCH, 0, 1);
     scroll.setVerticalScrollBarEnabled(false);
+    dockMotion.watch(scroll);
     body = col();
     scroll.addView(body);
     pad(body, 18, 10);
     LinearLayout h = add(body, row());
-    button(h, ic_menu, "Locations", navx::drawer);
-    put(h, icon(mark, accent), 42, 42, 0);
+    brand = h;
+    ImageView logo = put(h, icon(mark, accent), 46, 48, 0);
+    logo.setContentDescription("Locations");
+    touch(logo, 0, 24, navx::drawer);
+    gap(h, 6);
     TextView wordmark = put(h, one("Lilac Files", 25, fg, true), 0, 44, 1);
     wordmark.setAutoSizeTextTypeUniformWithConfiguration(14, 25, 1, 2);
     button(h, ic_search, "Search files", this::search);
@@ -791,16 +822,6 @@ public class Main extends Activity {
     add(left, one("of " + size(total) + " on device", 13, onChip, false));
     gap(hero, 8);
     gauge = put(hero, new Bloom(1f - free / (float) total, !sameScope), 90, 90, 0);
-    if (!all) {
-      gap(body, 9);
-      LinearLayout access = add(body, row());
-      pad(access, 16, 14);
-      touch(access, panel, 22, this::accessInfo);
-      put(access, icon(ic_lock_fill, accent), 22, 22, 0);
-      gap(access, 12);
-      put(access, label("Connect phone storage", 15, fg, true), 0, WRAP, 1);
-      put(access, icon(ic_arrow_forward, accent), 20, 20, 0);
-    }
     section(body, "Categories");
     TextView[] counts = homeCounts = new TextView[6];
     int columns = getResources().getConfiguration().screenWidthDp >= 700 ? 6 : 3;
@@ -834,18 +855,9 @@ public class Main extends Activity {
     LinearLayout quick = add(body, row());
     put(quick, pill(ic_upload_file, "Import", raised, onChip, () -> pick(root)), 0, WRAP, 1);
     gap(quick, 8);
-    boolean internal = root.equals(phone);
     put(
         quick,
-        pill(
-            internal ? ic_download : ic_create_new_folder,
-            internal ? "Downloads" : "New folder",
-            raised,
-            onChip,
-            () -> {
-              if (internal) openDir(new File(phone, "Download"));
-              else create(root);
-            }),
+        pill(ic_download, "Downloads", raised, onChip, () -> openDir(new File(root, "Download"))),
         0,
         WRAP,
         1);
@@ -883,7 +895,7 @@ public class Main extends Activity {
       if (prior == null || prior.counts[i] != n)
         homeCounts[i].setText(n + (n == 1 ? " file" : " files"));
     }
-    if (data.sameRows(prior)) return;
+    if (data.sameRows(prior) && homeRecent.getChildCount() > 0) return;
     homeRecent.removeAllViews();
     if (data.limited)
       add(homeRecent, label("Showing readable files from a partial scan.", 13, sub, false))
@@ -948,14 +960,30 @@ public class Main extends Activity {
     go(5);
   }
 
+  ImageView tonalButton(LinearLayout row, int id, String label, Runnable click, boolean selected) {
+    ImageView icon = button(row, id, label, click);
+    icon.setColorFilter(selected ? onChip : fg);
+    touch(icon, selected ? chip : panel, 24, click);
+    icon.setBackground(new InsetDrawable(icon.getBackground(), dp(4)));
+    pad(icon, 13, 13);
+    return icon;
+  }
+
+  LinearLayout actionGroup(LinearLayout row) {
+    LinearLayout group = put(row, row(), WRAP, 48, 0);
+    group.setBackground(new InsetDrawable(shape(panel, 24), 0, dp(4), 0, dp(4)));
+    return group;
+  }
+
   void explorer() {
     LinearLayout h = header = add(frame, row());
-    pad(h, 8, 4);
+    pad(h, 10, 6);
     selectionBar = add(frame, row());
-    pad(selectionBar, 8, 4);
+    pad(selectionBar, 10, page == 5 ? 4 : 6);
     selectionBar.setBackgroundColor(raised);
     selectionBar.setMinimumHeight(dp(page == 5 ? 58 : 56));
-    button(selectionBar, ic_close, "Cancel selection", this::clearSelection);
+    tonalButton(selectionBar, ic_close, "Cancel selection", this::clearSelection, true);
+    gap(selectionBar, 8);
     selectionCount = put(selectionBar, one("", 21, fg, true), 0, WRAP, 1);
     selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     if (page != 3)
@@ -965,7 +993,7 @@ public class Main extends Activity {
           selectionBar,
           ic_drive_file_move,
           "Move",
-          () -> clipboard(new ArrayList<>(selected), true));
+          () -> chooseDestination(new ArrayList<>(selected), true));
       // Preserve access to batch operations if More was customized away.
       boolean hasMore = false;
       for (int id : Dock.order(this, true)) if (id == 14) hasMore = true;
@@ -1016,15 +1044,17 @@ public class Main extends Activity {
             });
     } else {
       if (page == 1)
-        button(
+        tonalButton(
             h,
             ic_arrow_upward,
             "Up",
             () -> {
               if (dir.equals(root)) go(0);
               else openDir(dir.getParentFile());
-            });
-      else button(h, ic_arrow_back, "Back", this::back);
+            },
+            true);
+      else tonalButton(h, ic_arrow_back, "Back", this::back, true);
+      gap(h, 8);
       String name =
           page == 1
               ? title(dir)
@@ -1040,24 +1070,31 @@ public class Main extends Activity {
               return true;
             });
       }
-      if (page != 3) button(h, ic_search, "Search", this::search);
+      gap(h, 6);
+      LinearLayout actions = actionGroup(h);
+      if (page != 3) button(actions, ic_search, "Search", this::search);
       if (page == 1) {
         button(
-            h,
+            actions,
             navx.dual() ? ic_close_fullscreen : ic_vertical_split,
             "Dual panel",
             navx::dualToggle);
-        button(h, ic_tab, tabs.size() + " tabs", this::tabsSheet);
       }
-      button(h, ic_more_vert, "More options", this::options);
+      button(actions, ic_more_vert, "More options", this::options);
     }
-    if (page == 1 && !navx.dual() && navx.pref("tabs", true)) navx.bars();
+    boolean showTabs = page == 1 && !navx.dual() && navx.pref("tabs", true);
+    if (showTabs && tabs.size() > 1) navx.bars();
     if (page == 1 && !dir.equals(root) && !navx.dual() && navx.pref("crumbs", true)) {
-      HorizontalScrollView sc = put(frame, new HorizontalScrollView(this), MATCH, WRAP, 0);
+      LinearLayout pathRow = add(frame, row());
+      HorizontalScrollView sc = put(pathRow, new HorizontalScrollView(this), 0, WRAP, 1);
+      if (showTabs && tabs.size() == 1) {
+        tonalButton(pathRow, ic_add, "New tab", () -> navx.newTab(root), false);
+        gap(pathRow, 10);
+      }
       sc.setHorizontalScrollBarEnabled(false);
       LinearLayout crumbs = row();
       sc.addView(crumbs);
-      pad(crumbs, 12, 2);
+      pad(crumbs, 8, 0);
       ArrayDeque<File> path = new ArrayDeque<>();
       for (File f = dir; f != null; f = f.getParentFile()) {
         path.push(f);
@@ -1066,10 +1103,22 @@ public class Main extends Activity {
       for (File f : path) {
         if (crumbs.getChildCount() > 0) put(crumbs, icon(ic_chevron_right, sub), 16, 16, 0);
         TextView crumb =
-            put(crumbs, one(title(f), 14, f.equals(dir) ? onChip : sub, true), WRAP, 40, 0);
+            put(
+                crumbs,
+                one(title(f), 13, f.equals(dir) ? accent : sub, f.equals(dir)),
+                WRAP,
+                40,
+                0);
         pad(crumb, 12, 0);
         crumb.setMaxWidth(dp(200));
-        touch(crumb, f.equals(dir) ? chip : 0, 22, () -> openDir(f));
+        touch(
+            crumb,
+            0,
+            22,
+            () -> {
+              if (f.equals(dir)) navx.path();
+              else openDir(f);
+            });
       }
       sc.post(() -> sc.fullScroll(View.FOCUS_RIGHT));
     }
@@ -1079,8 +1128,8 @@ public class Main extends Activity {
       LinearLayout tools = sortRow = add(frame, row());
       rangeRow = add(frame, row());
       pad(rangeRow, 16, 1);
-      rangeRow.setMinimumHeight(dp(50));
-      put(rangeRow, one("Hold to select a range", 13, sub, false), 0, WRAP, 1);
+      rangeRow.setMinimumHeight(dp(58));
+      put(rangeRow, one("Hold and drag to select", 13, sub, false), 0, WRAP, 1);
       put(
           rangeRow,
           pill(ic_select_all, "Invert", raised, onChip, this.tools::invert),
@@ -1089,27 +1138,36 @@ public class Main extends Activity {
           0);
       tools.setVisibility(selecting ? View.GONE : View.VISIBLE);
       rangeRow.setVisibility(selecting ? View.VISIBLE : View.GONE);
-      pad(tools, 12, 1);
+      pad(tools, 12, 5);
       String txt =
           page == 3 ? "Bin options" : page == 4 && category < 0 ? "Newest first" : SORT[sort];
-      put(
-          tools,
-          pill(ic_sort, txt, 0, sub, page == 3 ? this::options : this::sorting),
-          WRAP,
-          WRAP,
-          0);
-      put(tools, new Space(this), 0, 1, 1);
-      if (gallery()) button(tools, ic_folder_open, "Albums", this::albums);
+      LinearLayout sortSlot = put(tools, row(), 0, WRAP, 1);
+      gap(tools, 6);
+      LinearLayout sortButton =
+          put(
+              sortSlot,
+              pill(ic_sort, txt, chip, onChip, page == 3 ? this::options : this::sorting),
+              WRAP,
+              WRAP,
+              0);
+      sortButton.setBackground(new InsetDrawable(sortButton.getBackground(), 0, dp(4), 0, dp(4)));
+      pad(sortButton, 14, 8);
+      sortButton.setContentDescription(txt);
+      LinearLayout views = actionGroup(tools);
+      if (gallery()) button(views, ic_folder_open, "Albums", this::albums);
       layoutToggle =
           button(
-              tools,
+              views,
               grid ? ic_view_list : ic_grid_view,
               grid ? "List view" : "Grid view",
               this::changeLayout);
       if (page == 1) {
-        button(tools, hidden ? ic_visibility : ic_visibility_off, "Hidden files", navx::hidden);
+        ImageView reveal =
+            button(views, hidden ? ic_visibility : ic_visibility_off, "Hidden files", navx::hidden);
+        reveal.setSelected(hidden);
+        reveal.setColorFilter(hidden ? accent : fg);
       }
-      button(tools, ic_refresh, "Refresh", this::refresh);
+      button(views, ic_refresh, "Refresh", this::refresh);
     }
     navx.setupBody();
   }
@@ -1139,7 +1197,37 @@ public class Main extends Activity {
     return new File(base, Disk.BIN);
   }
 
+  void emptyList(int p, boolean truncated) {
+    message(
+        p == 2 ? ic_star : p == 3 ? ic_delete : p == 5 ? ic_search : ic_folder_open,
+        p == 2
+            ? "No stars yet"
+            : p == 3
+                ? "Your bin is empty"
+                : p == 5 ? "No matches" : p == 1 ? "Empty folder" : "No files here",
+        truncated
+            ? "Search limit reached. Try a smaller folder."
+            : p == 2
+                ? "Star a file or folder from its menu."
+                : p == 3
+                    ? "Files stay here until you restore or permanently delete" + " them."
+                    : p == 5
+                        ? "Try a shorter name."
+                        : p == 1
+                            ? "Use + to create a folder or import files."
+                            : "Try another category or storage location.");
+  }
+
+  Set<File> omissions = new HashSet<>();
+
   void load() {
+    omissions = new HashSet<>();
+    if (page == 3 && deletion != null && !deletion.permanent) {
+      message(
+          ic_delete, "Moving files to bin", "Your items will appear here when the move finishes.");
+      return;
+    }
+
     int id = ++epoch, p = page, s = sort, k = category;
     int direction = slideDirection;
     slideDirection = 0;
@@ -1238,31 +1326,10 @@ public class Main extends Activity {
                 ui.post(
                     () -> {
                       if (id != epoch || isDestroyed()) return;
+                      if (!omissions.isEmpty()) data.removeIf(f -> Deletion.contains(omissions, f));
                       body.removeAllViews();
                       if (data.isEmpty()) {
-                        message(
-                            p == 2
-                                ? ic_star
-                                : p == 3 ? ic_delete : p == 5 ? ic_search : ic_folder_open,
-                            p == 2
-                                ? "No stars yet"
-                                : p == 3
-                                    ? "Your bin is empty"
-                                    : p == 5
-                                        ? "No matches"
-                                        : p == 1 ? "Empty folder" : "No files here",
-                            truncated
-                                ? "Search limit reached. Try a smaller folder."
-                                : p == 2
-                                    ? "Star a file or folder from its menu."
-                                    : p == 3
-                                        ? "Files stay here until you restore or permanently delete"
-                                            + " them."
-                                        : p == 5
-                                            ? "Try a shorter name."
-                                            : p == 1
-                                                ? "Use + to create a folder or import files."
-                                                : "Try another category or storage location.");
+                        emptyList(p, truncated);
                         return;
                       }
                       if (truncated)
@@ -1276,29 +1343,9 @@ public class Main extends Activity {
                       GridView g = put(body, new GridView(this), MATCH, 0, 1);
                       listView = g;
                       configureGrid(g);
+                      dockMotion.watch(g);
                       g.setSelector(new ColorDrawable(0));
-                      g.setAdapter(
-                          new BaseAdapter() {
-                            public int getCount() {
-                              return data.size();
-                            }
-
-                            public File getItem(int pos) {
-                              return data.get(pos);
-                            }
-
-                            public long getItemId(int pos) {
-                              return pos;
-                            }
-
-                            public View getView(int pos, View old, ViewGroup group) {
-                              FileCell cell =
-                                  old instanceof FileCell && ((FileCell) old).tile == grid
-                                      ? (FileCell) old
-                                      : new FileCell(Main.this, grid, false);
-                              return cell.bind(getItem(pos));
-                            }
-                          });
+                      g.setAdapter(new FileRows(this, data, false));
                       if (scrollAt > 0 || scrollY != 0)
                         g.setSelectionFromTop(Math.min(scrollAt, data.size() - 1), scrollY);
                       scrollAt = 0;
@@ -1349,6 +1396,7 @@ public class Main extends Activity {
     layoutToggle.setContentDescription(grid ? "List view" : "Grid view");
     layoutToggle.setTooltipText(layoutToggle.getContentDescription());
     if (listView == null) return;
+    dockMotion.show();
     int first = listView.getFirstVisiblePosition();
     configureGrid(listView);
     ((BaseAdapter) listView.getAdapter()).notifyDataSetChanged();
@@ -1442,6 +1490,7 @@ public class Main extends Activity {
   void selectionChanged(boolean active) {
     if (selecting != active) {
       selecting = active;
+      dockMotion.show();
       if (active && page == 5) hideKeyboard();
       header.setVisibility(active ? View.GONE : View.VISIBLE);
       selectionBar.setVisibility(active ? View.VISIBLE : View.GONE);
@@ -1451,7 +1500,7 @@ public class Main extends Activity {
         rangeRow.setVisibility(active ? View.VISIBLE : View.GONE);
         Motion.fade(active ? rangeRow : sortRow);
       }
-      if (page == 5 || dock == null || busy) updateFooter(true);
+      if (page == 5 || dock == null || (busy && deletion == null)) updateFooter(true);
       else if (page != 1) dock.selectionState();
     }
     if (page == 1 && dock != null) {
@@ -1460,7 +1509,8 @@ public class Main extends Activity {
     }
     if (active) {
       boolean empty = selected.isEmpty();
-      selectionCount.setText(empty ? "Select items to copy" : selected.size() + " selected");
+      selectionCount.setText(
+          empty && rangeDrag.grid == null ? "Select items to copy" : selected.size() + " selected");
       if (page == 1) {
         for (int i = 2; i < selectionBar.getChildCount(); i++)
           selectionBar.getChildAt(i).setVisibility(empty ? View.GONE : View.VISIBLE);
@@ -1670,19 +1720,23 @@ public class Main extends Activity {
   }
 
   void option(LinearLayout box, int icon, String name, Runnable action) {
+    optionRow(
+        box,
+        icon,
+        name,
+        () -> {
+          close();
+          action.run();
+        });
+  }
+
+  void optionRow(LinearLayout box, int icon, String name, Runnable action) {
     LinearLayout l = add(box, row());
     pad(l, 13, 14);
     put(l, icon(icon, accent), 23, 23, 0);
     gap(l, 15);
     put(l, one(name, 16, fg, false), 0, WRAP, 1);
-    touch(
-        l,
-        0,
-        20,
-        () -> {
-          close();
-          action.run();
-        });
+    touch(l, 0, 20, action);
   }
 
   void hint(LinearLayout box, String text) {
@@ -1749,8 +1803,7 @@ public class Main extends Activity {
     confirm(
         "Connect phone storage",
         "Android’s All files access lets Lilac read and change shared files across your phone. The"
-            + " optional GitHub checker never sends your files. To limit access, close this sheet"
-            + " and import individual files into Workspace.",
+            + " optional GitHub checker never sends your files.",
         "Open Android settings",
         this::permission);
   }
@@ -1853,7 +1906,6 @@ public class Main extends Activity {
               + " until you restore or delete them. Restore them before uninstalling.");
     if (page == 1) {
       if (!Dock.contains(Dock.order(this, true), 6)) option(l, ic_add, "New", this::createMenu);
-      option(l, ic_content_paste, "Tasks & clipboard", navx::tasks);
       undo.offer(l);
       if (!dir.equals(root))
         option(
@@ -1861,6 +1913,7 @@ public class Main extends Activity {
             ic_star,
             stars().contains(dir.getPath()) ? "Remove folder bookmark" : "Bookmark this folder",
             () -> star(Collections.singletonList(dir)));
+      option(l, ic_add, "New tab", () -> navx.newTab(root));
       option(l, ic_tab, "Manage tabs", this::tabsSheet);
       option(
           l,
@@ -1979,8 +2032,8 @@ public class Main extends Activity {
           });
     option(l, ic_star, stars().contains(f.getPath()) ? "Remove star" : "Star", () -> star(one));
     option(l, ic_edit, "Rename", () -> renameFile(f));
-    option(l, ic_content_copy, "Copy to…", () -> clipboard(one, false));
-    option(l, ic_drive_file_move, "Move to…", () -> clipboard(one, true));
+    option(l, ic_content_copy, "Copy to…", () -> chooseDestination(one, false));
+    option(l, ic_drive_file_move, "Move to…", () -> chooseDestination(one, true));
     option(l, ic_folder_zip_fill, "Compress to ZIP", () -> compress(one));
     if (f.isFile()) option(l, ic_compress, "Compress to GZIP", () -> viewers.gzip(f, false));
     option(
@@ -2037,6 +2090,7 @@ public class Main extends Activity {
       toast("Another operation is running");
       return;
     }
+    dockMotion.show();
     busy = true;
     if (selecting) clearSelection();
     else updateFooter(false);
@@ -2052,7 +2106,6 @@ public class Main extends Activity {
                   cache.evictAll();
                   if (success != null) success.run();
                   else refresh();
-                  navx.log(msg);
                   if (msg != null) toast(msg);
                 });
           } catch (Exception e) {
@@ -2062,7 +2115,6 @@ public class Main extends Activity {
                   busy = false;
                   homeIndex.invalidate();
                   refresh();
-                  navx.log(error(e));
                   hint(
                       sheet("Operation stopped"),
                       error(e) + "\nAny completed items have been kept.");
@@ -2071,15 +2123,13 @@ public class Main extends Activity {
         });
   }
 
-  void clipboard(List<File> files, boolean cut) {
-    clip.clear();
-    clip.addAll(files);
-    move = cut;
-    if (page != 1) go(1);
-    else {
-      if (selecting) clearSelection();
-      updateFooter(true);
-    }
+  void chooseDestination(List<File> files, boolean cut) {
+    List<File> items = new ArrayList<>(files);
+    Folders.choose(
+        this,
+        cut ? "Move to" : "Copy to",
+        cut ? "Move here" : "Copy here",
+        dest -> transferTo(items, cut, dest));
   }
 
   List<File> top(List<File> files) {
@@ -2094,23 +2144,18 @@ public class Main extends Activity {
     return result;
   }
 
-  void paste() {
-    pasteTo(dir);
-  }
-
-  void pasteTo(File dest) {
-    if (!valid(dest) || !dest.isDirectory()) {
+  void transferTo(List<File> files, boolean cut, File dest) {
+    if (!all || !valid(dest) || !dest.isDirectory()) {
       toast("Destination is unavailable");
       return;
     }
-    boolean cut = move;
-    List<File> items = top(clip);
+    List<File> items = top(files);
     if (busy || items.isEmpty()) return;
-    clip.clear();
     job(
         () -> {
           ArrayList<Undo.Change> changes = new ArrayList<>();
           for (File f : items) {
+            Disk.check(valid(f) && !f.equals(root), "Source unavailable");
             if (cut && dest.equals(f.getParentFile())) continue;
             File target = Disk.unique(dest, f.getName());
             Disk.transfer(f, target, cut);
@@ -2127,8 +2172,8 @@ public class Main extends Activity {
 
   void compress(List<File> files) {
     if (files.isEmpty()) return;
-    File source = files.get(0).getParentFile();
     List<File> items = top(files);
+    File source = items.get(0).getParentFile();
     LinearLayout b = sheet("Create ZIP");
     hint(
         b,
@@ -2145,16 +2190,13 @@ public class Main extends Activity {
     gap(b, 12);
     RadioGroup destinations = add(b, new RadioGroup(this));
     ArrayList<File> folders = new ArrayList<>();
-    for (File folder : new File[] {source, dir, vault}) {
+    for (File folder : new File[] {source, dir}) {
       if (folders.contains(folder) || items.contains(folder)) continue;
       folders.add(folder);
       RadioButton option = new RadioButton(this);
       option.setId(View.generateViewId());
       option.setTextColor(fg);
-      option.setText(
-          folder.equals(vault)
-              ? "Workspace"
-              : title(folder) + (folder.equals(source) ? " · Source folder" : " · Browse"));
+      option.setText(title(folder) + (folder.equals(source) ? " · Source folder" : " · Browse"));
       option.setMinimumHeight(dp(48));
       add(destinations, option);
     }
@@ -2202,7 +2244,6 @@ public class Main extends Activity {
   }
 
   void reveal(File folder) {
-    if (!valid(folder)) switchRoot(vault);
     openDir(folder);
   }
 
@@ -2219,9 +2260,62 @@ public class Main extends Activity {
         () -> reveal(output[0]));
   }
 
+  Deletion deletion;
+  ProgressBar deleteProgress;
+  TextView deleteStatus;
+  final Runnable hideStatus = () -> deleteStatus.setVisibility(View.GONE);
+
+  @Override
+  public Object onRetainNonConfigurationInstance() {
+    if (deletion != null && deletion.owner == this) deletion.owner = null;
+    return deletion;
+  }
+
+  void positionFeedback() {
+    if (footer == null) return;
+    deleteProgress.setTranslationY(frame.getPaddingTop());
+    deleteStatus.setTranslationY(-frame.getPaddingBottom() - footer.getHeight() - dp(8));
+  }
+
+  void showDeletionProgress(int done, int total) {
+    ui.removeCallbacks(hideStatus);
+    hideStatus.run();
+    positionFeedback();
+    ColorStateList tint = ColorStateList.valueOf(accent);
+    deleteProgress.setProgressTintList(tint);
+    deleteProgress.setIndeterminateTintList(tint);
+    deleteProgress.setProgressBackgroundTintList(ColorStateList.valueOf(chip));
+    deleteProgress.setIndeterminate(done == 0);
+    deleteProgress.setMax(total);
+    deleteProgress.setProgress(done);
+    deleteProgress.setContentDescription(
+        (deletion.permanent ? "Deleting" : "Moving to bin") + " · " + done + " / " + total);
+    deleteProgress.setVisibility(View.VISIBLE);
+  }
+
+  void deletionNotice(String msg, boolean error) {
+    ui.removeCallbacks(hideStatus);
+    positionFeedback();
+    deleteStatus.setTextColor(onChip);
+    deleteStatus.setText(msg);
+    deleteStatus.setBackground(shape(chip, 22));
+    pad(deleteStatus, 18, 10);
+    deleteStatus.setMaxWidth(
+        Math.max(dp(160), getResources().getDisplayMetrics().widthPixels - dp(40)));
+    deleteStatus.setMaxLines(3);
+    deleteStatus.setEllipsize(TextUtils.TruncateAt.END);
+    deleteStatus.setVisibility(View.VISIBLE);
+    Motion.fade(deleteStatus);
+    ui.postDelayed(hideStatus, error ? 5000 : 1800);
+  }
+
   void remove(List<File> files, boolean forever) {
-    File b = bin(root);
-    List<File> items = top(files);
+    if (files.isEmpty()) return;
+    if (busy) {
+      deletionNotice("Another operation is running", true);
+      return;
+    }
+    List<File> items = top(new ArrayList<>(new LinkedHashSet<>(files)));
     String n = items.size() == 1 ? items.get(0).getName() : items.size() + " items";
     confirm(
         forever ? "Permanently delete?" : "Move to bin?",
@@ -2229,43 +2323,75 @@ public class Main extends Activity {
             ? n + " will be deleted. This cannot be undone."
             : n + " can be restored from Lilac’s bin.",
         forever ? "Delete permanently" : "Move to bin",
-        () ->
-            job(
-                () -> {
-                  Disk.safe(b);
-                  for (File f : items) {
-                    if (forever) {
-                      File box = f.getParentFile();
-                      Disk.check(
-                          b.equals(box.getParentFile()) && prefs.contains("bin:" + box),
-                          "Invalid bin entry");
-                      Disk.erase(f);
-                      box.delete();
-                      prefs.edit().remove("bin:" + box).apply();
-                    } else {
-                      Disk.check(
-                          Disk.inside(b.getParentFile(), f)
-                              && !Disk.inside(b, f)
-                              && !f.equals(b.getParentFile()),
-                          "Outside storage location");
-                      File box = new File(b, UUID.randomUUID().toString());
-                      Disk.check(box.mkdirs(), "Cannot create bin folder");
-                      Disk.check(
-                          prefs.edit().putString("bin:" + box, f.getPath()).commit(),
-                          "Cannot save original path");
-                      try {
-                        Disk.transfer(f, new File(box, f.getName()), true);
-                      } catch (Exception e) {
-                        box.delete();
-                        prefs.edit().remove("bin:" + box).apply();
-                        throw e;
-                      }
-                      relink(f, null);
-                    }
-                  }
-                  return forever ? "Deleted" : "Moved to bin";
-                },
-                null));
+        () -> startDeletion(items, forever, false));
+  }
+
+  void startDeletion(List<File> items, boolean forever, boolean privateCopy) {
+    if (busy
+        || items.isEmpty()
+        || isFinishing()
+        || isDestroyed()
+        || privateCopy && !secure.unlocked) return;
+    dockMotion.show();
+    if (selecting) clearSelection();
+    Deletion task = new Deletion(this, items, forever, privateCopy);
+    task.attach(this);
+    writes.execute(task);
+  }
+
+  void finishDeletion(Deletion task) {
+    if (deletion != task || isDestroyed() || isFinishing()) return;
+    deletion = null;
+    task.owner = null;
+    busy = false;
+    deleteProgress.setVisibility(View.GONE);
+    rangeDrag.stop();
+    int completed = task.removed.size();
+    Set<File> removed = task.removed;
+    removed.addAll(task.missing);
+    if (task.privateCopy) {
+      if (page == 6 && secure.unlocked) secure.removeRows(removed);
+      deletionNotice(
+          task.failures == 0 ? "Private copy deleted" : "Could not delete private copy",
+          task.failures > 0);
+      return;
+    }
+    if (!removed.isEmpty()) {
+      homeIndex.invalidate();
+      if (!task.permanent) {
+        Set<String> starred = stars();
+        if (starred.removeIf(path -> Deletion.contains(removed, new File(path))))
+          prefs.edit().putStringSet("stars", starred).apply();
+      }
+      if (selected.removeIf(f -> Deletion.contains(removed, f)) && header != null)
+        selectionChanged();
+      if (homeIndex.result != null)
+        homeIndex.result.recent.removeIf(entry -> Deletion.contains(removed, entry.file));
+      if (homeRecent != null)
+        for (int i = homeRecent.getChildCount() - 1; i >= 0; i--) {
+          View row = homeRecent.getChildAt(i);
+          if (row instanceof FileCell && Deletion.contains(removed, ((FileCell) row).file))
+            homeRecent.removeViewAt(i);
+        }
+      if (page == 0 && all) homeIndex.request(this);
+      if (Deletion.contains(removed, dir)
+          || navx.dual() && Deletion.contains(removed, navx.other)) {
+        if (Deletion.contains(removed, dir)) {
+          dir = root;
+          tabs.set(tab, root);
+          saveTabs();
+        }
+        if (navx.dual() && Deletion.contains(removed, navx.other)) navx.other = root;
+        if (page == 1) render();
+      }
+      if (listView == null || navx.dual() && navx.second == null) omissions.addAll(removed);
+      FileRows.prune(listView, removed);
+      FileRows.prune(navx.second, removed);
+    }
+    if (page == 3 && !task.permanent) load();
+    if (task.failures > 0)
+      deletionNotice(completed + " of " + task.items.size() + " completed · " + task.reason, true);
+    else deletionNotice(task.permanent ? "Deleted" : "Moved to bin", false);
   }
 
   void restore(List<File> files) {
@@ -2292,6 +2418,10 @@ public class Main extends Activity {
   }
 
   void pick(File folder) {
+    if (!all) {
+      accessInfo();
+      return;
+    }
     importDir = folder;
     try {
       startActivityForResult(
@@ -2320,7 +2450,7 @@ public class Main extends Activity {
     if (code != 8 || result != RESULT_OK || data == null || importDir == null) return;
     File target = importDir;
     importDir = null;
-    if (!valid(target) && !target.equals(vault)) {
+    if (!valid(target)) {
       toast("Select the destination again");
       return;
     }
@@ -2347,7 +2477,6 @@ public class Main extends Activity {
           return "Imported " + uris.size();
         },
         () -> {
-          if (target.equals(vault) && !root.equals(vault)) switchRoot(vault);
           openDir(target);
         });
   }

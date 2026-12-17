@@ -11,14 +11,27 @@ import org.robolectric.*;
 import org.robolectric.annotation.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 37, qualifiers = "w412dp-h892dp-420dpi")
+@Config(shadows = RunTest.Storage.class, sdk = 37, qualifiers = "w412dp-h892dp-420dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class RunTest {
   org.robolectric.android.controller.ActivityController<Main> controller;
 
+  @Implements(Environment.class)
+  public static class Storage extends org.robolectric.shadows.ShadowEnvironment {
+    static boolean allowed;
+
+    @Implementation
+    public static boolean isExternalStorageManager() {
+      return allowed;
+    }
+  }
+
   Main start() {
+    Storage.allowed = true;
     controller = Robolectric.buildActivity(Main.class).setup();
-    return controller.get();
+    Main m = controller.get();
+    m.root.mkdirs();
+    return m;
   }
 
   @After
@@ -56,7 +69,10 @@ public class RunTest {
     m.homeIndex.worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
     m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS);
-    View v = name.equals("settings") ? m.settingsUi.sc : m.frame;
+    View v =
+        java.util.List.of("settings", "backup", "navigation").contains(name)
+            ? m.settingsUi.sc
+            : m.frame;
     int w = name.equals("wide") ? 2260 : 1080, h = name.equals("wide") ? 1080 : 2260;
     v.measure(
         View.MeasureSpec.makeMeasureSpec(w, 1073741824),
@@ -103,7 +119,7 @@ public class RunTest {
     m.prefs.edit().putBoolean("dyn", false).putInt("mode", 1).apply();
     m.colors();
     for (String n : new String[] {"Music", "Documents", "Pictures", "Download"})
-      new File(m.vault, n).mkdirs();
+      new File(m.root, n).mkdirs();
     int index = 0;
     for (String n :
         new String[] {
@@ -114,7 +130,7 @@ public class RunTest {
           "Travel guide.pdf",
           "Highlights.mp4"
         }) {
-      File sample = new File(m.vault, n);
+      File sample = new File(m.root, n);
       try (RandomAccessFile data = new RandomAccessFile(sample, "rw")) {
         data.setLength(new int[] {652188, 3850, 5043110, 923311, 2100000, 19808143}[index]);
       }
@@ -169,9 +185,9 @@ public class RunTest {
     waitJob(m);
     Assert.assertTrue(pdf.exists());
     m.openDir(m.root);
-    m.clipboard(items, false);
+
     m.openDir(new File(m.root, "Pictures"));
-    m.paste();
+    m.transferTo(items, false, m.dir);
     waitJob(m);
     Assert.assertTrue(new File(m.dir, "Matchday.pdf").exists());
     m.openDir(m.root);
@@ -381,7 +397,7 @@ public class RunTest {
     waitJob(m);
     Assert.assertTrue(new File(docs, "Table 001.csv").isFile());
     Assert.assertTrue(new File(downloads, "Table 002.csv").isFile());
-    m.navx.tasks();
+    m.options();
     click(m, "Undo rename");
     click(m, "Undo");
     waitJob(m);
@@ -518,13 +534,14 @@ public class RunTest {
     m.toggle(f);
     Assert.assertTrue(action(m.footer, "Copy").isEnabled());
     action(m.footer, "Copy").performClick();
-    Assert.assertEquals(java.util.List.of(f), m.clip);
+    Assert.assertTrue(m.selected.contains(f));
     Assert.assertSame(bar, dock(m));
-    Assert.assertNotNull(action(m.footer, "Copy here"));
-    Assert.assertFalse(m.move);
+    Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Copy here"));
+    m.close();
+    m.clearSelection();
     Assert.assertEquals(epoch, m.epoch);
     dock(m).choose(5);
-    Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Tasks & clipboard"));
+    Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Tasks & clipboard"));
     m.close();
     dock(m).choose(4);
     Assert.assertEquals(3, m.page);
@@ -552,10 +569,16 @@ public class RunTest {
   @Test
   public void backupAndRestoreThroughDocumentStreams() throws Exception {
     Main m = start();
-    File nested = new File(m.vault, "Nested");
+    m.settings();
+    click(m, "Data & Backup");
+    snap(m, "backup");
+    m.close();
+    File source = new File(m.root, "Backup");
+    m.drive.folder = source;
+    File nested = new File(source, "Nested");
     Assert.assertTrue(nested.mkdirs());
     java.nio.file.Files.writeString(new File(nested, "hidden.txt").toPath(), "workspace data");
-    File bin = new File(m.vault, Disk.BIN);
+    File bin = new File(source, Disk.BIN);
     bin.mkdirs();
     new File(bin, "skip.txt").createNewFile();
     android.net.Uri uri = android.net.Uri.parse("content://test.provider/backup.zip");
@@ -567,9 +590,10 @@ public class RunTest {
     Assert.assertTrue(bytes.size() > 0);
     Shadows.shadowOf(m.getContentResolver())
         .registerInputStream(uri, new ByteArrayInputStream(bytes.toByteArray()));
+    m.drive.folder = m.root;
     m.onActivityResult(DriveBackup.RESTORE, Main.RESULT_OK, result);
     waitJob(m);
-    Assert.assertEquals("Restored Workspace", m.dir.getName());
+    Assert.assertEquals("Restored files", m.dir.getName());
     Assert.assertEquals(
         "workspace data",
         java.nio.file.Files.readString(new File(m.dir, "Nested/hidden.txt").toPath()));
@@ -592,7 +616,7 @@ public class RunTest {
     snap(m, "shortTools");
     Assert.assertEquals(1, dock(m).getChildCount());
     m.go(2);
-    File one = new File(m.vault, "A.txt");
+    File one = new File(m.root, "A.txt");
     one.createNewFile();
     m.toggle(one);
     Assert.assertEquals(5, dock(m).getChildCount());
@@ -611,10 +635,11 @@ public class RunTest {
     click(m, "Label the current page");
     Assert.assertFalse(dock(m).captions);
     click(m, "Browse tools");
+    snap(m, "navigation");
     click(m, "More");
     Assert.assertEquals(5, Dock.order(m, true).length);
-    click(m, "Tasks");
-    Assert.assertEquals(8, Dock.order(m, true)[5]);
+    click(m, "History");
+    Assert.assertEquals(9, Dock.order(m, true)[5]);
     click(m, "Reset to default");
     Assert.assertArrayEquals(Dock.browse, Dock.order(m, true));
     m.settingsUi.back();
@@ -731,8 +756,8 @@ public class RunTest {
     other.performClick();
     tile.performClick();
     Assert.assertTrue(action(m.footer, "Copy").performClick());
-    Assert.assertEquals(java.util.List.of(other.file), m.clip);
-    Assert.assertTrue(m.selected.isEmpty());
+    Assert.assertTrue(m.selected.contains(other.file));
+    Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Copy here"));
     Assert.assertEquals(generation, m.epoch);
   }
 
@@ -895,5 +920,364 @@ public class RunTest {
     try (OutputStream out = new FileOutputStream("Lilac-Files-Preview.png")) {
       preview.compress(Bitmap.CompressFormat.PNG, 100, out);
     }
+  }
+
+  @Test
+  public void directTransfersKeepActiveFolder() throws Exception {
+    Main m = start();
+    File folder = new File(m.root, "Destination");
+    Assert.assertTrue(folder.mkdir());
+    File src = new File(m.root, "sample.txt");
+    Assert.assertTrue(src.createNewFile());
+    m.go(1);
+    m.chooseDestination(java.util.List.of(src), false);
+    click(m, "Destination");
+    click(m, "Copy here");
+    waitJob(m);
+    Assert.assertEquals(m.root, m.dir);
+    Assert.assertTrue(new File(folder, "sample.txt").exists());
+    m.chooseDestination(java.util.List.of(src), true);
+    click(m, "Destination");
+    click(m, "Move here");
+    waitJob(m);
+    Assert.assertFalse(src.exists());
+    Assert.assertTrue(new File(folder, "sample (1).txt").exists());
+    m.prefs.edit().putString("browseLayout", "0,8,6,14").apply();
+    Assert.assertArrayEquals(new int[] {0, 6, 14}, Dock.order(m, true));
+  }
+
+  @Test
+  public void privateFilesStayPrivateUntilRecovery() throws Exception {
+    Main m = start();
+    File old = Folders.previous(m);
+    Assert.assertFalse(old.exists());
+    Assert.assertTrue(old.mkdirs());
+    File box = new File(Folders.oldBin(m), "deleted");
+    Assert.assertTrue(box.mkdirs());
+    Assert.assertTrue(new File(box, "deleted.txt").createNewFile());
+    File src = new File(old, "notes.txt");
+    Assert.assertTrue(src.createNewFile());
+    controller.pause();
+    Storage.allowed = false;
+    controller.resume();
+    Assert.assertFalse(m.all);
+    m.go(1);
+    Assert.assertEquals(0, m.page);
+    m.close();
+    controller.pause();
+    Storage.allowed = true;
+    controller.resume();
+    Assert.assertTrue(m.all);
+    Assert.assertFalse(new File(m.root, "Recovered files").exists());
+    m.settings();
+    click(m, "Data & Backup");
+    click(m, "Recover previous files");
+    click(m, "Choose folder");
+    click(m, "Recover here");
+    waitJob(m);
+    Assert.assertTrue(src.exists());
+    Assert.assertTrue(new File(m.root, "Recovered files/notes.txt").exists());
+    Assert.assertFalse(new File(m.root, "Recovered files/" + Disk.BIN).exists());
+    m.settings();
+    click(m, "Data & Backup");
+    click(m, "Recover previous Bin");
+    click(m, "Choose folder");
+    click(m, "Recover here");
+    waitJob(m);
+    Assert.assertTrue(new File(m.root, "Recovered Bin/deleted.txt").exists());
+  }
+
+  @Test
+  public void deletingPreservesGridCacheAndDock() throws Exception {
+    Main m = start();
+    for (int i = 0; i < 60; i++) new File(m.root, "Image" + i + ".jpg").createNewFile();
+    m.openDir(m.root);
+    snap(m, "beforeDelete");
+    android.widget.GridView grid = m.listView;
+    Dock bar = m.dock;
+    grid.scrollListBy(m.dp(285));
+    idle();
+    int first = grid.getFirstVisiblePosition(), offset = grid.getChildAt(0).getTop();
+    File item = (File) grid.getItemAtPosition(first + 2);
+    Bitmap cached = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888);
+    m.cache.put("kept", cached);
+    int epoch = m.epoch;
+    m.toggle(item);
+    m.remove(java.util.List.of(item), false);
+    Assert.assertTrue(action(m.dialog.getWindow().getDecorView(), "Move to bin").performClick());
+    Assert.assertTrue(m.busy);
+    Assert.assertEquals(View.VISIBLE, m.deleteProgress.getVisibility());
+    Assert.assertSame(grid, m.listView);
+    Assert.assertSame(bar, m.dock);
+    waitJob(m);
+    Assert.assertEquals(epoch, m.epoch);
+    Assert.assertSame(grid, m.listView);
+    Assert.assertSame(bar, m.dock);
+    Assert.assertEquals(59, grid.getCount());
+    Assert.assertEquals(first, grid.getFirstVisiblePosition());
+    Assert.assertEquals(offset, grid.getChildAt(0).getTop());
+    Assert.assertSame(cached, m.cache.get("kept"));
+    Assert.assertEquals(View.GONE, m.deleteProgress.getVisibility());
+    Assert.assertEquals("Moved to bin", m.deleteStatus.getText().toString());
+    Assert.assertTrue(m.deleteStatus.getY() + m.deleteStatus.getHeight() <= m.footer.getTop());
+  }
+
+  @Test
+  public void missingSourceDoesNotAbortBatchOrExposeUntrackedItems() throws Exception {
+    Main m = start();
+    m.remove(java.util.List.of(), false);
+    Assert.assertNull(m.dialog);
+    File missing = new File(m.root, "gone"),
+        keep = new File(m.root, "keep"),
+        file = new File(m.root, "move");
+    missing.createNewFile();
+    keep.createNewFile();
+    file.createNewFile();
+    m.go(1);
+    snap(m, "mixedDelete");
+    Assert.assertTrue(missing.delete());
+    m.remove(java.util.List.of(missing, file, file), false);
+    click(m, "Move to bin");
+    waitJob(m);
+    Assert.assertFalse(m.busy);
+    Assert.assertTrue(keep.exists());
+    Assert.assertFalse(file.exists());
+    Assert.assertEquals(1, m.listView.getCount());
+    Assert.assertTrue(m.deleteStatus.getText().toString().startsWith("1 of 2"));
+    m.go(3);
+    snap(m, "mixedBin");
+    Assert.assertEquals(1, m.listView.getCount());
+    File stored = (File) m.listView.getItemAtPosition(0);
+    Assert.assertEquals(file.getPath(), m.prefs.getString("bin:" + stored.getParentFile(), null));
+    m.remove(java.util.List.of(keep), true);
+    click(m, "Delete permanently");
+    waitJob(m);
+    Assert.assertTrue(keep.exists());
+    m.remove(java.util.List.of(stored), true);
+    click(m, "Delete permanently");
+    waitJob(m);
+    Assert.assertFalse(stored.exists());
+    Assert.assertNull(m.listView);
+    Assert.assertFalse(m.prefs.contains("bin:" + stored.getParentFile()));
+  }
+
+  @Test
+  public void rotationDuringBatchKeepsProgressAndBinRecords() throws Exception {
+    Main m = start();
+    java.util.ArrayList<File> files = new java.util.ArrayList<>();
+    for (int i = 0; i < 135; i++) {
+      File f = new File(m.root, "test" + i);
+      f.createNewFile();
+      files.add(f);
+    }
+    m.go(1);
+    snap(m, "rotating");
+    CountDownLatch latch = new CountDownLatch(1);
+    Main.writes.submit(() -> latch.await(8, TimeUnit.SECONDS));
+    try {
+      m.startDeletion(files, false, false);
+      controller.recreate();
+      m = controller.get();
+      Assert.assertTrue(m.busy);
+      Assert.assertEquals(View.VISIBLE, m.deleteProgress.getVisibility());
+    } finally {
+      latch.countDown();
+    }
+    waitJob(m);
+    Assert.assertFalse(m.busy);
+    m.go(3);
+    snap(m, "rotatedBin");
+    Assert.assertEquals(135, m.listView.getCount());
+    m.selectAll();
+    m.remove(new java.util.ArrayList<>(m.selected), true);
+    click(m, "Delete permanently");
+    waitJob(m);
+    Assert.assertFalse(m.busy);
+    Assert.assertNull(m.listView);
+  }
+
+  @Test
+  public void deletingInSplitUpdatesBothPanels() throws Exception {
+    Main m = start();
+    File dir = new File(m.root, "Sample");
+    dir.mkdir();
+    File a = new File(dir, "first"), b = new File(dir, "second");
+    a.createNewFile();
+    b.createNewFile();
+    m.navx.other = dir;
+    m.navx.split = true;
+    m.openDir(dir);
+    snap(m, "deleteSplit");
+    Assert.assertNotNull(m.navx.second);
+    m.startDeletion(java.util.List.of(a), false, false);
+    waitJob(m);
+    Assert.assertEquals(1, m.listView.getCount());
+    Assert.assertEquals(1, m.navx.second.getCount());
+    m.startDeletion(java.util.List.of(b), false, false);
+    waitJob(m);
+    Assert.assertNull(m.listView);
+    Assert.assertNull(m.navx.second);
+  }
+
+  @Test
+  public void deleteFromPreviewPreservesGallery() throws Exception {
+    Main m = start();
+    File file = new File(m.root, "Preview.png");
+    try (FileOutputStream out = new FileOutputStream(file)) {
+      Bitmap.createBitmap(70, 50, Bitmap.Config.ARGB_8888)
+          .compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+    java.nio.file.Files.copy(file.toPath(), new File(m.root, "Keep.png").toPath());
+    m.category = 0;
+    m.go(4);
+    snap(m, "previewDelete");
+    android.widget.GridView gallery = m.listView;
+    Dock dock = m.dock;
+    m.open(file);
+    awaitPreview(m);
+    click(m, "Move to bin");
+    click(m, "Move to bin");
+    waitJob(m);
+    Assert.assertNull(m.dialog);
+    Assert.assertFalse(file.exists());
+    Assert.assertSame(dock, m.dock);
+    Assert.assertSame(gallery, m.listView);
+    Assert.assertEquals(1, gallery.getCount());
+  }
+
+  @Test
+  public void deletePrivateCopyAndKeepOriginal() throws Exception {
+    Main m = start();
+    File folder = m.secure.folder();
+    folder.mkdirs();
+    File file = new File(folder, "Private.txt"), original = new File(m.root, "Private.txt");
+    file.createNewFile();
+    original.createNewFile();
+    m.secure.unlocked = true;
+    m.go(6);
+    idle();
+    Assert.assertTrue(action(m.body, file.getName()).performClick());
+    click(m, "Delete private copy");
+    click(m, "Delete");
+    waitJob(m);
+    Assert.assertFalse(file.exists());
+    Assert.assertTrue(original.isFile());
+    Assert.assertNull(action(m.body, file.getName()));
+    Assert.assertFalse(m.busy);
+  }
+
+  @Test
+  public void homeDeleteUpdatesRecentRows() throws Exception {
+    Main m = start();
+    File file = new File(m.root, "Recent.txt");
+    file.createNewFile();
+    m.homeIndex.invalidate();
+    m.render();
+    snap(m, "recentDelete");
+    View home = m.body;
+    m.remove(java.util.List.of(file), false);
+    click(m, "Move to bin");
+    waitJob(m);
+    snap(m, "recentDeleted");
+    Assert.assertSame(home, m.body);
+    Assert.assertTrue(m.homeIndex.result.recent.isEmpty());
+    Assert.assertTrue(m.homeRecent.getChildCount() > 0);
+  }
+
+  void finger(Main m, int action, View target) {
+    int[] xy = new int[2];
+    target.getLocationOnScreen(xy);
+    long now = SystemClock.uptimeMillis();
+    MotionEvent event =
+        MotionEvent.obtain(
+            now, now, action, xy[0] + target.getWidth() / 2f, xy[1] + target.getHeight() / 2f, 0);
+    m.dispatchTouchEvent(event);
+    event.recycle();
+  }
+
+  @Test
+  public void rangeDragReversesAndPreservesEarlierSelections() throws Exception {
+    Main m = start();
+    for (int i = 0; i < 36; i++) new File(m.root, "Petal" + i + ".png").createNewFile();
+    m.category = 0;
+    m.go(4);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    android.widget.GridView grid = m.listView;
+    FileCell start = (FileCell) grid.getChildAt(0),
+        end = (FileCell) grid.getChildAt(5),
+        middle = (FileCell) grid.getChildAt(2);
+    File prior = ((FileCell) grid.getChildAt(4)).file;
+    m.toggle(prior);
+    idle();
+    finger(m, MotionEvent.ACTION_DOWN, start);
+    start.performLongClick();
+    finger(m, MotionEvent.ACTION_MOVE, end);
+    idle();
+    Assert.assertEquals(6, m.selected.size());
+    Assert.assertEquals(.81f, end.image.getScaleX(), .01f);
+    finger(m, MotionEvent.ACTION_MOVE, middle);
+    idle();
+    Assert.assertEquals(4, m.selected.size());
+    Assert.assertTrue(m.selected.contains(prior));
+    Assert.assertEquals(1f, end.image.getScaleX(), .01f);
+    finger(m, MotionEvent.ACTION_UP, middle);
+    Assert.assertNull(m.rangeDrag.grid);
+    Assert.assertSame(grid, m.listView);
+    Assert.assertEquals(4, m.page);
+    finger(m, MotionEvent.ACTION_DOWN, start);
+    start.performLongClick();
+    finger(m, MotionEvent.ACTION_MOVE, middle);
+    finger(m, MotionEvent.ACTION_UP, middle);
+    idle();
+    Assert.assertEquals(java.util.Set.of(prior), m.selected);
+    m.clearSelection();
+    idle();
+    Assert.assertEquals(View.INVISIBLE, start.mark.getVisibility());
+    Assert.assertEquals(1f, start.image.getScaleX(), .01f);
+  }
+
+  @Test
+  public void dockTucksAwayAndReturnsWithoutMovingContent() throws Exception {
+    Main m = start();
+    for (int i = 0; i < 65; i++) new File(m.root, "Note" + i + ".txt").createNewFile();
+    m.openDir(m.root);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    android.widget.GridView grid = m.listView;
+    grid.scrollListBy(m.dp(260));
+    idle();
+    int height = grid.getHeight();
+    Dock bar = m.dock;
+    m.dockMotion.scroll(grid, m.dp(20));
+    idle();
+    Assert.assertTrue(m.footer.getTranslationY() >= m.footer.getHeight());
+    m.dockMotion.scroll(grid, -m.dp(20));
+    idle();
+    Assert.assertEquals(0, m.footer.getTranslationY(), .1);
+    m.dockMotion.scroll(grid, m.dp(20));
+    idle();
+    m.toggle((File) grid.getItemAtPosition(4));
+    idle();
+    Assert.assertEquals(0, m.footer.getTranslationY(), .1);
+    m.dockMotion.scroll(grid, m.dp(20));
+    idle();
+    Assert.assertEquals(0, m.footer.getTranslationY(), .1);
+    Assert.assertSame(bar, m.dock);
+    Assert.assertEquals(height, grid.getHeight());
+  }
+
+  @Test
+  public void homeHeaderSwipeOpensLocations() throws Exception {
+    Main m = start();
+    snap(m, "brandSwipe");
+    android.widget.ImageView logo = (android.widget.ImageView) action(m.frame, "Locations");
+    Assert.assertEquals(0, ((ViewGroup) m.brand).indexOfChild(logo));
+    finger(m, MotionEvent.ACTION_DOWN, action(m.frame, "Settings"));
+    finger(m, MotionEvent.ACTION_MOVE, logo);
+    finger(m, MotionEvent.ACTION_UP, logo);
+    waitFor(m, "Downloads");
+    Assert.assertEquals(0, m.page);
+    Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Starred"));
   }
 }

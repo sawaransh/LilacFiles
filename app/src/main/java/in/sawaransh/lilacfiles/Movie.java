@@ -134,7 +134,6 @@ final class Movie {
     m.gap(transport, 42);
     control(transport, ic_fast, "Forward 10 seconds", () -> jump(10000));
     gestures();
-    gestures();
     video.setOnErrorListener(
         (p, a, b) -> {
           if (!dead) s.failed(s.file);
@@ -142,6 +141,7 @@ final class Movie {
         });
     video.setOnCompletionListener(
         p -> {
+          if (dead) return;
           if (s.info.getVisibility() != View.VISIBLE) s.controls(true);
           sync();
         });
@@ -176,7 +176,7 @@ final class Movie {
     video.setVideoPath(s.file.getPath());
     video.setOnInfoListener(
         (mp, what, extra) -> {
-          if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) s.notifyUser("Buffering…");
+          if (!dead && what == MediaPlayer.MEDIA_INFO_BUFFERING_START) s.notifyUser("Buffering…");
           return false;
         });
   }
@@ -381,7 +381,11 @@ final class Movie {
     dead = true;
     s.root.removeCallbacks(tick);
     s.root.removeCallbacks(hide);
-    video.stopPlayback();
+    // A delete can dismiss the viewer before playback has finished preparing.
+    video.setOnPreparedListener(null);
+    video.setOnCompletionListener(null);
+    video.setOnInfoListener(null);
+    video.suspend();
     player = null;
     if (!m.isChangingConfigurations() && !m.isFinishing())
       m.setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);

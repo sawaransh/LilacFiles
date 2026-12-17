@@ -90,7 +90,10 @@ final class FileCell extends LinearLayout {
             else m.menu(file);
           });
     }
-    if (selectable && !gallery) image.setOnClickListener(v -> m.toggle(file));
+    if (selectable && !gallery) {
+      image.setOnClickListener(v -> m.toggle(file));
+      image.setOnLongClickListener(v -> performLongClick());
+    }
     setOnClickListener(
         v -> {
           if (m.selecting) m.toggle(file);
@@ -104,7 +107,8 @@ final class FileCell extends LinearLayout {
     setOnLongClickListener(
         v -> {
           if (m.page == 0) m.menu(file);
-          else if (!m.selecting || !m.tools.range(file)) m.toggle(file);
+          else if (!m.rangeDrag.begin(this) && (!m.selecting || !m.tools.range(file)))
+            m.toggle(file);
           return true;
         });
   }
@@ -153,7 +157,7 @@ final class FileCell extends LinearLayout {
     if (m.navx.pref("thumb", true) && (k == 0 || k == 1) && m.page != 3)
       thumbnail = m.thumb(image, f, k == 1, modified, length);
     if (selectable && m.page == 1) {
-      m.navx.drag(image, f);
+      if (!tile || m.navx.dual()) m.navx.drag(image, f);
       setOnDragListener(null);
       if (folder) m.navx.drop(this, f);
     }
@@ -171,17 +175,58 @@ final class FileCell extends LinearLayout {
     setStateDescription(picking ? (picked ? "Selected" : "Not selected") : null);
     String action = (picked ? "Deselect " : "Select ") + file.getName();
     if (selectable && !(tile && m.gallery())) image.setContentDescription(action);
-    mark.setVisibility(tile && !picking ? INVISIBLE : VISIBLE);
-    mark.setImageResource(
-        !picking ? ic_more_vert : picked ? ic_check_circle_fill : ic_radio_button_unchecked);
-    mark.setColorFilter(picked ? m.accent : m.sub);
-    if (!tile) mark.setContentDescription(picking ? action : "Options for " + file.getName());
+    boolean moving = animate && Motion.enabled();
     mark.animate().cancel();
-    mark.setScaleX(1);
-    mark.setScaleY(1);
+    if (tile && !picking && moving) {
+      mark.animate()
+          .scaleX(.65f)
+          .scaleY(.65f)
+          .alpha(0)
+          .setDuration(120)
+          .setInterpolator(Motion.EASE)
+          .withEndAction(
+              () -> {
+                if (!picking) mark.setVisibility(INVISIBLE);
+              })
+          .start();
+    } else {
+      mark.setAlpha(1f);
+      mark.setVisibility(tile && !picking ? INVISIBLE : VISIBLE);
+      mark.setImageResource(
+          !picking ? ic_more_vert : picked ? ic_check_circle_fill : ic_radio_button_unchecked);
+      mark.setColorFilter(picked ? m.accent : m.sub);
+      if (!tile) mark.setContentDescription(picking ? action : "Options for " + file.getName());
+      if (moving) {
+        mark.setScaleX(picked ? .58f : .82f);
+        mark.setScaleY(mark.getScaleX());
+        mark.animate()
+            .scaleX(1)
+            .scaleY(1)
+            .setDuration(190)
+            .setInterpolator(new android.view.animation.OvershootInterpolator(1.3f))
+            .start();
+      } else {
+        mark.setScaleX(1);
+        mark.setScaleY(1);
+      }
+    }
+    image.animate().cancel();
+    float factor = picked ? (tile ? .81f : .9f) : 1f;
+    if (moving) {
+      image
+          .animate()
+          .scaleX(factor)
+          .scaleY(factor)
+          .setDuration(picked ? 150 : 185)
+          .setInterpolator(Motion.EASE)
+          .start();
+    } else {
+      image.setScaleX(factor);
+      image.setScaleY(factor);
+    }
     if (highlight != null) highlight.cancel();
-    int target = picked ? m.chip : m.panel;
-    if (animate && Motion.enabled() && fill != target) {
+    int target = picked ? (tile ? m.blend(m.panel, m.accent, .42f) : m.chip) : m.panel;
+    if (moving && fill != target) {
 
       highlight = ValueAnimator.ofArgb(fill, target);
       highlight.setInterpolator(Motion.EASE);

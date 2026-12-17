@@ -170,34 +170,29 @@ final class Preferences {
               box,
               "Choose Drive and your account in the Android file picker. If Drive is missing,"
                   + " install it and sign in first.");
+          item(ic_cloud, "Back up a folder", 1, () -> done(() -> m.drive.choose(true)));
+          item(ic_history, "Restore a ZIP backup", 0, () -> done(() -> m.drive.choose(false)));
           item(
-              ic_cloud,
-              "Back up Workspace",
-              1,
-              () ->
-                  done(
-                      () ->
-                          m.confirm(
-                              "Back up Workspace?",
-                              "This unencrypted ZIP includes hidden Workspace files. Secure, Bin"
-                                  + " and phone storage are excluded. Maximum 2 GiB and 10,000"
-                                  + " entries. Choose Drive in the picker.",
-                              "Choose destination",
-                              () -> m.drive.pick(true))));
-          item(
-              ic_history,
-              "Restore a ZIP backup",
-              0,
-              () ->
-                  done(
-                      () ->
-                          m.confirm(
-                              "Restore to Workspace?",
-                              "Pick a ZIP in Drive. Files go into a new folder without overwriting"
-                                  + " your originals.",
-                              "Choose ZIP",
-                              () -> m.drive.pick(false))));
-          item(ic_download, "Import files from Drive", 2, () -> done(() -> m.pick(m.vault)));
+              ic_download,
+              "Import files from Drive",
+              2,
+              () -> done(() -> Folders.choose(m, "Import to", "Import here", m::pick)));
+          boolean oldFiles = Folders.hasPreviousFiles(m), oldBin = Folders.hasPreviousBin(m);
+          if (oldFiles || oldBin) {
+            group("Previous files");
+            if (oldFiles)
+              item(
+                  ic_folder_open,
+                  "Recover previous files",
+                  oldBin ? 1 : 3,
+                  () -> done(() -> Folders.recover(m)));
+            if (oldBin)
+              item(
+                  ic_delete,
+                  "Recover previous Bin",
+                  oldFiles ? 2 : 3,
+                  () -> done(() -> Folders.recoverBin(m)));
+          }
           group("Other providers");
           item(ic_cloud, "Other storage & cloud", 3, m.providers::locations);
           m.hint(
@@ -262,22 +257,10 @@ final class Preferences {
           break;
         case 6:
           item(
-              ic_folder_open,
-              m.root.equals(m.vault) ? "Workspace · Active" : "Switch to Workspace",
-              1,
-              () -> done(() -> m.switchRoot(m.vault)));
-          item(
               ic_storage,
-              !m.all
-                  ? "Connect phone storage"
-                  : m.root.equals(m.phone) ? "Phone storage · Active" : "Switch to phone storage",
-              0,
-              () ->
-                  done(
-                      () -> {
-                        if (m.all) m.switchRoot(m.phone);
-                        else m.accessInfo();
-                      }));
+              m.all ? "Internal storage" : "Connect phone storage",
+              1,
+              () -> done(() -> m.openDir(m.root)));
           item(ic_tune, "Manage storage permission", 2, () -> done(m::permission));
           group("Thumbnails");
           item(
@@ -368,6 +351,7 @@ final class Preferences {
 
   void tint(View v, Map<Integer, Integer> colors) {
     Drawable d = v.getBackground();
+    if (d instanceof InsetDrawable) d = ((InsetDrawable) d).getDrawable();
     if (d instanceof RippleDrawable) d = ((RippleDrawable) d).getDrawable(0);
     if (d instanceof GradientDrawable) {
       GradientDrawable g = (GradientDrawable) d;

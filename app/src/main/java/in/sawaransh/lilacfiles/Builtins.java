@@ -186,8 +186,11 @@ final class Builtins {
           () -> archive(f, prefix.substring(0, prefix.lastIndexOf('/', prefix.length() - 2) + 1)));
     else {
       m.option(b, ic_unarchive, "Extract all", () -> m.extract(f));
-      if (!f.getParentFile().equals(m.vault))
-        m.option(b, ic_folder_open, "Extract to Workspace", () -> m.extractTo(f, m.vault));
+      m.option(
+          b,
+          ic_folder_open,
+          "Extract to…",
+          () -> Folders.choose(m, "Extract to", "Extract here", dest -> m.extractTo(f, dest)));
       external(b, f);
     }
     TextView status = m.add(b, m.label("Reading archive…", 14, m.sub, false));
@@ -294,18 +297,22 @@ final class Builtins {
                                 archive, prefix, name, archive.getParentFile(), 2147483648L)
                             .getName(),
                 () -> m.openDir(archive.getParentFile())));
-    if (!archive.getParentFile().equals(m.vault))
-      m.option(
-          b,
-          ic_folder_open,
-          "Extract to Workspace",
-          () ->
-              m.job(
-                  () ->
-                      "Extracted "
-                          + Disk.extractEntry(archive, prefix, name, m.vault, 2147483648L)
-                              .getName(),
-                  () -> m.reveal(m.vault)));
+    m.option(
+        b,
+        ic_folder_open,
+        "Extract to…",
+        () ->
+            Folders.choose(
+                m,
+                "Extract to",
+                "Extract here",
+                dest ->
+                    m.job(
+                        () ->
+                            "Extracted "
+                                + Disk.extractEntry(archive, prefix, name, dest, 2147483648L)
+                                    .getName(),
+                        () -> m.reveal(dest))));
     m.option(b, ic_arrow_back, "Back to archive", () -> archive(archive, prefix));
   }
 

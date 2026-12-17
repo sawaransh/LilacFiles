@@ -22,7 +22,7 @@ final class Dock extends LinearLayout {
     ic_arrow_upward,
     ic_add,
     ic_select_all,
-    ic_content_paste,
+    0,
     ic_history,
     ic_search,
     ic_tab,
@@ -44,7 +44,7 @@ final class Dock extends LinearLayout {
     "Up",
     "New",
     "Select all",
-    "Tasks",
+    "",
     "History",
     "Search",
     "Tabs",
@@ -62,7 +62,7 @@ final class Dock extends LinearLayout {
   static final int[] browse = {0, 13, 6, 7, 4, 14};
   static final String TOOL_KEY = "browseSlot";
 
-  static final int[] allTools = {0, 13, 6, 7, 4, 14, 5, 8, 9, 10, 11, 12};
+  static final int[] allTools = {0, 13, 6, 7, 4, 14, 5, 9, 10, 11, 12};
 
   static String key(boolean tools) {
     return tools ? "browseLayout" : "mainLayout";
@@ -75,11 +75,17 @@ final class Dock extends LinearLayout {
       int[] previous = defaults.clone();
       for (int i = 0; i < previous.length; i++)
         previous[i] = m.prefs.getInt((tools ? TOOL_KEY : "dest") + i, previous[i]);
-      return previous;
+      if (!contains(previous, 8)) return previous;
+      int[] kept = Arrays.stream(previous).filter(id -> id != 8).toArray();
+      return kept.length == 0 ? defaults.clone() : kept;
     }
     try {
       int[] result =
-          Arrays.stream(saved.split(",")).mapToInt(Integer::parseInt).distinct().toArray();
+          Arrays.stream(saved.split(","))
+              .mapToInt(Integer::parseInt)
+              .filter(id -> id != 8)
+              .distinct()
+              .toArray();
       if (result.length < (tools ? 1 : 2) || result.length > defaults.length)
         return defaults.clone();
       for (int id : result)
@@ -110,6 +116,7 @@ final class Dock extends LinearLayout {
     int direction = Integer.compare(index, position(m));
     m.navx.remember();
     m.go(page);
+    if (m.page != page) return;
     if (m.frame.getLayoutDirection() == LAYOUT_DIRECTION_RTL) direction = -direction;
     for (int i = 0; i < m.frame.getChildCount(); i++) {
       View part = m.frame.getChildAt(i);
@@ -391,7 +398,7 @@ final class Dock extends LinearLayout {
     }
     switch (picking ? actions[i] : ids[i]) {
       case 15:
-        m.clipboard(new ArrayList<>(m.selected), true);
+        m.chooseDestination(new ArrayList<>(m.selected), true);
         break;
       case 16:
         m.clearSelection();
@@ -423,9 +430,6 @@ final class Dock extends LinearLayout {
         if (m.listView == null) m.toast("No items to select");
         else m.selectAll();
         break;
-      case 8:
-        m.navx.tasks();
-        break;
       case 9:
         m.tools.history();
         break;
@@ -439,7 +443,7 @@ final class Dock extends LinearLayout {
         m.navx.dualToggle();
         break;
       case 13:
-        if (!m.selected.isEmpty()) m.clipboard(new ArrayList<>(m.selected), false);
+        if (!m.selected.isEmpty()) m.chooseDestination(new ArrayList<>(m.selected), false);
         else m.beginCopy();
         break;
       case 14:

@@ -1,0 +1,102 @@
+package in.sawaransh.lilacfiles;
+
+import android.view.View;
+import android.view.accessibility.AccessibilityManager;
+import android.widget.*;
+
+/** Scroll the content behind the dock. Only translate the dock, never resize the viewport. */
+final class DockMotion {
+  private final Main m;
+  private boolean hidden;
+  private int travel;
+  private View source;
+
+  DockMotion(Main m) {
+    this.m = m;
+  }
+
+  void reset() {
+    if (m.footer != null) m.footer.animate().cancel();
+    hidden = false;
+    source = null;
+    travel = 0;
+  }
+
+  void watch(GridView grid) {
+    grid.setClipToPadding(false);
+    grid.setPadding(0, 0, 0, m.dp(82));
+    grid.setOnScrollListener(
+        new AbsListView.OnScrollListener() {
+          int first = -1, top;
+          boolean scrolling;
+
+          public void onScrollStateChanged(AbsListView view, int state) {
+            scrolling = state != SCROLL_STATE_IDLE;
+            if (state == SCROLL_STATE_TOUCH_SCROLL) travel = 0;
+          }
+
+          public void onScroll(AbsListView view, int position, int visible, int count) {
+            if (view.getChildCount() == 0) {
+              first = -1;
+              return;
+            }
+            View row = view.getChildAt(0);
+            int y = row.getTop();
+            if (scrolling && first >= 0) {
+              int rows = (position - first) / Math.max(1, grid.getNumColumns());
+              scroll(grid, top - y + rows * (row.getHeight() + grid.getVerticalSpacing()));
+            }
+            first = position;
+            top = y;
+          }
+        });
+  }
+
+  void watch(ScrollView scroll) {
+    scroll.setPadding(0, 0, 0, m.dp(82));
+    scroll.setClipToPadding(false);
+    scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> scroll(v, y - oldY));
+  }
+
+  void scroll(View view, int delta) {
+    if (m.footer == null
+        || m.dock == null
+        || m.selecting
+        || m.busy
+        || m.dialog != null
+        || !view.isShown()) return;
+    if (!view.canScrollVertically(-1) || !view.canScrollVertically(1)) {
+      show();
+      return;
+    }
+    if (delta == 0) return;
+    if (source != view || Integer.signum(travel) != Integer.signum(delta)) travel = 0;
+    source = view;
+    travel += delta;
+    if (Math.abs(travel) >= m.dp(9)) {
+      setHidden(travel > 0);
+      travel = 0;
+    }
+  }
+
+  void show() {
+    travel = 0;
+    setHidden(false);
+  }
+
+  private void setHidden(boolean hide) {
+    if (hidden == hide || m.footer == null) return;
+    if (hide && m.getSystemService(AccessibilityManager.class).isTouchExplorationEnabled()) return;
+    hidden = hide;
+    View bar = m.footer;
+    bar.animate().cancel();
+    float target = hide ? bar.getHeight() + m.frame.getPaddingBottom() + m.dp(4) : 0;
+    if (Motion.enabled() && bar.isLaidOut())
+      bar.animate()
+          .translationY(target)
+          .setDuration(hide ? 165 : 210)
+          .setInterpolator(Motion.EASE)
+          .start();
+    else bar.setTranslationY(target);
+  }
+}

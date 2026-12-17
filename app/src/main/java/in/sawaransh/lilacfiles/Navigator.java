@@ -26,7 +26,6 @@ final class Navigator {
   boolean split, secondActive;
   GridView second;
   LinearLayout activeActions, otherActions;
-  final ArrayList<String> tasks = new ArrayList<>();
 
   Navigator(Main m) {
     this.m = m;
@@ -260,6 +259,10 @@ final class Navigator {
   }
 
   void drawer() {
+    if (!m.all) {
+      m.accessInfo();
+      return;
+    }
     LinearLayout b = m.sheet("Locations", true);
     FrameLayout.LayoutParams lp =
         (FrameLayout.LayoutParams) ((View) b.getParent()).getLayoutParams();
@@ -271,21 +274,7 @@ final class Navigator {
     ((View) b.getParent()).setLayoutParams(lp);
     m.option(b, ic_home, "Home", () -> m.go(0));
     m.option(b, ic_storage, m.title(m.root), () -> m.openDir(m.root));
-    if (m.root.equals(m.phone))
-      m.option(b, ic_download, "Downloads", () -> m.openDir(new File(m.root, "Download")));
-    m.option(
-        b,
-        ic_lock_fill,
-        m.all
-            ? (m.root.equals(m.phone) ? "Workspace" : "Internal storage")
-            : "Connect phone storage",
-        () -> {
-          if (!m.all) m.accessInfo();
-          else {
-            m.switchRoot(m.root.equals(m.phone) ? m.vault : m.phone);
-            m.go(1);
-          }
-        });
+    m.option(b, ic_download, "Downloads", () -> m.openDir(new File(m.root, "Download")));
     m.option(b, ic_open_in_new, "Other storage & cloud", m.providers::locations);
     m.option(
         b,
@@ -306,56 +295,9 @@ final class Navigator {
     }
     m.hint(b, "Tools");
     m.option(b, ic_difference, "Duplicate files", m.tools::duplicates);
-    m.option(b, ic_content_paste, "Tasks & clipboard", this::tasks);
     m.option(b, ic_settings, "Settings", m::settings);
     if (!past.isEmpty()) m.hint(b, "Visited folders");
     for (File f : past) if (f.exists()) m.option(b, ic_schedule, m.title(f), () -> m.openDir(f));
-  }
-
-  void tasks() {
-    LinearLayout b = m.sheet("Tasks & clipboard");
-    m.undo.offer(b);
-    if (m.busy) m.hint(b, "File operation in progress…");
-    if (!m.clip.isEmpty()) {
-      m.option(
-          b,
-          ic_content_paste,
-          (m.move ? "Move" : "Copy") + " " + m.clip.size() + " here",
-          () -> {
-            if (m.page == 1) m.paste();
-            else m.go(1);
-          });
-      m.option(
-          b,
-          ic_close,
-          "Clear clipboard",
-          () -> {
-            m.clip.clear();
-            m.updateFooter(true);
-          });
-      for (File f : new ArrayList<>(m.clip))
-        m.option(
-            b,
-            ic_close,
-            "Remove " + f.getName(),
-            () -> {
-              m.clip.remove(f);
-              m.updateFooter(true);
-              tasks();
-            });
-    } else m.hint(b, "Copy or move files to add them here.");
-    if (!tasks.isEmpty()) m.hint(b, "This session");
-    for (String task : tasks) m.hint(b, task);
-  }
-
-  void log(String msg) {
-    if (msg == null) return;
-    tasks.add(
-        0,
-        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new Date())
-            + "   "
-            + msg);
-    if (tasks.size() > 20) tasks.remove(20);
   }
 
   String viewKey(String key) {
@@ -412,9 +354,10 @@ final class Navigator {
       m.touch(
           item,
           active ? m.chip : m.panel,
-          18,
+          24,
           () -> {
             if (!active) switchTab(n);
+            else m.tabsSheet();
           });
       item.setSelected(active);
 
@@ -431,7 +374,7 @@ final class Navigator {
       if (active) strip.post(() -> strip.scrollTo(Math.max(0, item.getLeft() - m.dp(24)), 0));
       m.gap(bar, 5);
     }
-    m.button(bar, ic_add, "New tab", () -> newTab(m.root));
+    m.tonalButton(bar, ic_add, "New tab", () -> newTab(m.root), false);
   }
 
   void tabMenu(int n) {
@@ -555,34 +498,17 @@ final class Navigator {
           m.ui.post(
               () -> {
                 if (ticket != m.epoch || m.isDestroyed()) return;
+                if (!m.omissions.isEmpty()) data.removeIf(f -> Deletion.contains(m.omissions, f));
                 if (data.isEmpty()) {
                   m.hint(right, msg == null ? "Empty folder · Drop files here" : msg);
                   return;
                 }
                 second = m.put(right, new GridView(m), MATCH, 0, 1);
                 second.setNumColumns(1);
+                m.dockMotion.watch(second);
                 second.setVerticalSpacing(m.dp(2));
                 second.setSelector(new ColorDrawable(0));
-                second.setAdapter(
-                    new BaseAdapter() {
-                      public int getCount() {
-                        return data.size();
-                      }
-
-                      public File getItem(int i) {
-                        return data.get(i);
-                      }
-
-                      public long getItemId(int i) {
-                        return i;
-                      }
-
-                      public View getView(int i, View old, ViewGroup parent) {
-                        FileCell cell =
-                            old instanceof FileCell ? (FileCell) old : new FileCell(m, false, true);
-                        return cell.bind(data.get(i));
-                      }
-                    });
+                second.setAdapter(new FileRows(m, data, true));
               });
         });
   }
@@ -621,8 +547,6 @@ final class Navigator {
     if (!m.selected.isEmpty())
       m.button(
           h, ic_move_to_inbox, "Send here", () -> chooseTransfer(new ArrayList<>(m.selected), f));
-    else if (!m.clip.isEmpty())
-      m.button(h, ic_content_paste, "Paste in " + m.title(f), () -> m.pasteTo(f));
     else if (!active) m.button(h, ic_swap_horiz, "Activate panel", this::activateOther);
   }
 
@@ -665,25 +589,7 @@ final class Navigator {
     if (!m.valid(dest) || !dest.isDirectory()) return;
     LinearLayout b = m.sheet("Transfer " + files.size() + " item" + (files.size() > 1 ? "s" : ""));
     m.hint(b, "Destination\n" + dest);
-    m.option(
-        b,
-        ic_content_copy,
-        "Copy here",
-        () -> {
-          m.clip.clear();
-          m.clip.addAll(files);
-          m.move = false;
-          m.pasteTo(dest);
-        });
-    m.option(
-        b,
-        ic_drive_file_move,
-        "Move here",
-        () -> {
-          m.clip.clear();
-          m.clip.addAll(files);
-          m.move = true;
-          m.pasteTo(dest);
-        });
+    m.option(b, ic_content_copy, "Copy here", () -> m.transferTo(files, false, dest));
+    m.option(b, ic_drive_file_move, "Move here", () -> m.transferTo(files, true, dest));
   }
 }

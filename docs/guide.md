@@ -2,9 +2,9 @@
 
 ## Navigation
 
-Home opens by default. Swipe across the page or drag across the bottom bar to switch sections. With the default order, swipe right on Home for Locations. Only the current section displays its name by default. Browse replaces the destinations with six icons in order — **Home**, **Copy**, **New**, **Select all**, **Bin** and **More**. Tap Copy, choose files, then tap Copy again to put them on the clipboard. Without a selection, Bin opens the list of removed items. With files selected, Bin asks for confirmation before moving them there. Use Move in the top bar to transfer selected files. Tap a folder tab to switch folders. The Up arrow goes to the parent folder or returns Home from the storage root. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
+Home opens by default. Swipe across the page or drag across the bottom bar to switch sections. Swipe left across the Home header or tap the flower to open Locations. With the default order, swiping right on Home also opens Locations. The floating bar slides away as you scroll down and returns when you reverse direction. It stays visible during selection. Only the current section displays its name by default. Browse replaces the destinations with six icons in order — **Home**, **Copy**, **New**, **Select all**, **Bin** and **More**. Tap Copy, choose files, then tap Copy again to choose a destination and confirm with **Copy here**. Without a selection, Bin opens the list of removed items. With files selected, Bin asks for confirmation before moving them there. Use Move in the top bar to transfer selected files. Tap a folder tab to switch folders. The Up arrow goes to the parent folder or returns Home from the storage root. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
 
-Secure stores separate app-private copies. Your original stays where it was. Unlock with your device credential to copy files back to Workspace or remove them. Secure locks on pause. Clearing data or uninstalling Lilac removes these copies.
+Secure stores separate app-private copies. Your original stays where it was. Unlock with your device credential to copy files to a shared folder or remove them. Secure locks on pause. Clearing data or uninstalling Lilac removes these copies.
 
 ## Customize the bars
 
@@ -14,9 +14,9 @@ In **Settings → Navigation bars**, open **Main navigation** or **Browse tools*
 
 Install Google Drive and sign in. Open **Settings → Data & Backup**. Android’s file picker lets you select the storage provider in its side menu. Select Drive and your destination account each time. Lilac keeps no Google password or account token.
 
-- **Back up Workspace** saves a dated, unencrypted ZIP with subfolders and hidden files. It excludes Secure, the Bin, other phone storage and app settings. The backup supports up to 10,000 entries and 2 GiB uncompressed. Leave free space for a temporary ZIP. Keep the app open and check that Drive finishes syncing before deleting any local copy.
-- **Restore a ZIP backup** unpacks to a new Restored Workspace folder. Existing files stay in place. A repeated restore creates a numbered folder.
-- **Import files from Drive** copies selected files into Workspace. You can also use **Save a copy to…** from a file menu to export a single file.
+- **Back up a folder** lets you choose a subfolder and saves a dated, unencrypted ZIP with subfolders and hidden files. It excludes Secure, the Bin, files outside the selected folder and app settings. The backup supports up to 10,000 entries and 2 GiB uncompressed. Leave free space for a temporary ZIP. Keep the app open and check that Drive finishes syncing before deleting any local copy.
+- **Restore a ZIP backup** unpacks to a new **Restored files** folder in the location you choose. Existing files stay in place. A repeated restore creates a numbered folder.
+- **Import files from Drive** copies selected files to a folder you choose. You can also use **Save a copy to…** from a file menu to export a single file.
 
 ## Updates
 
@@ -50,14 +50,14 @@ Drag a sheet down by its handle to dismiss it. Swipe between photos or PDF pages
 
 ## File operations
 
-1. Open **Workspace** to try it without a storage permission. Tap **Import** to copy files selected through Android. To work directly with the phone's shared files choose **Connect phone storage**. All files access is optional and broad. Android still restricts some directories. Local file management works offline. The internet permission lets Lilac check GitHub releases when you request or enable checks.
-2. In Browse, tap **+** to add a tab. Long-press a tab to clone, reorder or close tabs. Tap the folder title to enter a path. Long-press it to copy the path.
-3. Tap a file name to open it. Tap the icon or hold the row to select it. Hold another row to extend the selection across a range. Select multiple items and use **More** for sequential rename, ZIP, share and invert.
+1. Tap **Connect storage**. Browsing shared files requires Android’s All files access. Android still restricts some directories. Local file management works offline. The internet permission lets Lilac check GitHub releases when you request or enable checks.
+2. In Browse, choose **More → New tab**. The tab strip appears when two or more tabs are open. Long-press a tab to clone, reorder or close tabs. Tap the folder title to enter a path. Long-press it to copy the path.
+3. Tap a file name to open it. Tap the icon or hold the row to select it. Hold and drag across rows or tiles to select a range. Drag back to shrink it, or start on a selected item to deselect a range. Hold near the top or bottom to scroll. You can also hold another row to extend the selection. Select multiple items and use **More** for sequential rename, ZIP, share and invert.
 4. Tap the split icon to browse two folders. Tap the inactive header to switch the active panel. Hold a file icon and drag onto a folder or panel header, then choose **Copy here** or **Move here**. Alternatively select items and use the transfer button in the destination header.
-5. Open **More → Tasks & clipboard** for the clipboard, a session log and one level of undo for a move or rename. Copies get a numbered suffix on name collisions. A stopped batch keeps already completed changes. Keep the app open during transfers.
+5. Open **More** to undo the last move or rename. Copies get a numbered suffix on name collisions. A stopped batch keeps already completed changes. Keep the app open during transfers.
 6. In **Settings → Behaviour**, choose pull-down behaviour, per-folder layout, thumbnails, haptics and other controls. Under **Look & Feel**, turn **Phone colours** on to replace the default lilac palette with your system colours. **Other storage & cloud** connects Android document providers. Import a copy for local editing, then use **Save a copy to…** to export.
 
-**Before uninstalling or clearing data**, export files you need from Workspace and restore items from the Bin. Workspace is app-private. Lilac stores each root's bin in `.LilacBin` with original paths recorded in app preferences. Clearing data loses that mapping.
+**Before uninstalling or clearing data**, use **Settings → Data & Backup → Recover previous files** if you used Workspace in earlier versions. This copies your private files, including hidden items, into a new shared folder. **Recover previous Bin** copies deleted items separately. These options appear only when previous data exists. Restore any current Bin items you need. Lilac stores these in `.LilacBin` with original paths recorded in app preferences. Clearing data loses that mapping.
 
 ## Building and testing
 
@@ -76,7 +76,7 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"
 ./build.sh
 ```
 
-The script looks for a private key and password file under `.signing/`. If absent it creates a new pair. Keep this directory private and back it up separately. A new key or Gradle debug key cannot update the supplied APK in place. Export Workspace files before changing signing identities.
+The script looks for a private key and password file under `.signing/`. If absent it creates a new pair. Keep this directory private and back it up separately. A new key or Gradle debug key cannot update the supplied APK in place. Recover any older private files before changing signing identities.
 
 ## Code map
 
