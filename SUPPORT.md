@@ -1,10 +1,25 @@
-# Support Lilac Files
-
-Thanks for using Lilac Files. Your support helps me test Android devices, fix bugs and spend more time building the app. Every feature is free.
+<div align="center">
+  <img src="docs/icon.svg" width="76" alt="">
+  <h1>Support Lilac Files</h1>
+  <p>Thanks for using Lilac Files. Your support helps me test on more Android devices,<br>fix bugs and keep building the app. Every feature is free.</p>
+</div>
 
 ## Donate with UPI
 
-UPI donations are not yet active. Once the receiving address is ready, it will appear here. Please ignore payment requests in issues and comments.
+**On your phone?** Copy the UPI ID below and paste it into your payment app. Choose any amount and check that the recipient is **Sawaransh Mittal** before confirming.
+
+```text
+mittal.sawaransh@okicici
+```
+
+<div align="center">
+  <p><strong>On another screen?</strong> Scan with your UPI app.</p>
+  <img src="docs/upi.png" width="320" alt="UPI payment QR code for Sawaransh Mittal, mittal.sawaransh@okicici">
+  <p><a href="docs/upi.png">View full-size QR code</a></p>
+</div>
+
+> [!NOTE]
+> Please ignore payment requests in issues or comments. You never need to share a transaction screenshot.
 
 ## Other ways to help
 
