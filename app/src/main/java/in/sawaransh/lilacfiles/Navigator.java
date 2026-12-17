@@ -484,12 +484,22 @@ final class Navigator {
           List<File> data = new ArrayList<>();
           String err = null;
           try {
-            for (File f : Disk.list(dest))
-              if (!f.getName().equalsIgnoreCase(Disk.BIN)
-                  && (hidden || !f.isHidden())
-                  && !Files.isSymbolicLink(f.toPath())) data.add(f);
+            Set<File> folders = new HashSet<>();
+            try (java.nio.file.DirectoryStream<java.nio.file.Path> paths =
+                Files.newDirectoryStream(dest.toPath())) {
+              for (java.nio.file.Path path : paths) {
+                if (Thread.currentThread().isInterrupted() || ticket != m.epoch) return;
+                File f = path.toFile();
+                if (!f.getName().equalsIgnoreCase(Disk.BIN)
+                    && (hidden || !f.isHidden())
+                    && !Files.isSymbolicLink(path)) {
+                  data.add(f);
+                  if (f.isDirectory()) folders.add(f);
+                }
+              }
+            }
             data.sort(
-                Comparator.<File>comparingInt(f -> f.isDirectory() ? 0 : 1)
+                Comparator.<File>comparingInt(f -> folders.contains(f) ? 0 : 1)
                     .thenComparing(File::getName, String.CASE_INSENSITIVE_ORDER));
           } catch (Exception e) {
             err = m.error(e);

@@ -26,7 +26,7 @@ final class BarEditor {
     m.hint(
         screen.box,
         tools
-            ? "Drag the handles to reorder. Choose up to six tools."
+            ? "Drag the handles to reorder. Choose up to seven tools."
             : "Drag the handles to reorder. Home and Browse stay available.");
     m.add(screen.box, list);
     for (int id : enabled) row(list, id, true);
@@ -81,7 +81,7 @@ final class BarEditor {
     line.setOnClickListener(v -> toggle.performClick());
     toggle.setOnClickListener(
         v -> {
-          if (on && enabled.size() == 1 || !on && enabled.size() == 6) {
+          if (on && enabled.size() == 1 || !on && enabled.size() == Dock.browse.length) {
             toggle.setChecked(on);
             m.toast(on ? "Keep at least one tool" : "Turn off a tool before adding another");
             return;

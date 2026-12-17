@@ -12,7 +12,7 @@
 
 | Home | Browse | Split view |
 | :---: | :---: | :---: |
-| ![Home with storage, file categories and recent documents](docs/screenshots/home.png) | ![Internal storage in dark mode with the six Browse actions](docs/screenshots/browse.png) | ![Documents and Download open in separate panels](docs/screenshots/split.png) |
+| ![Home with storage, file categories and recent documents](docs/screenshots/home.png) | ![Internal storage in dark mode with the seven Browse actions](docs/screenshots/browse.png) | ![Documents and Download open in separate panels](docs/screenshots/split.png) |
 
 ## Read, organize and back up
 
@@ -23,7 +23,7 @@
 - **Read a PDF** from a folder or inside a ZIP. Drag the page slider or tap the page number. Local documents remember where you stopped.
 - **Create a ZIP** from a selection, choose the destination and browse the result. Extract one file or unpack the archive into a new folder.
 - **Back up a folder** from Settings → Data & Backup. Choose Google Drive in Android’s picker. Restore to a separate folder or import individual files. Backups are unencrypted and exclude Secure and Bin.
-- **Check for updates** from Settings → About & GitHub updates. Automatic checks are off by default. Enabling them checks on launch up to once daily. Downloads and installs always require your action.
+- **Check for updates** from Settings → About & GitHub updates. Automatic checks are off by default. Enabling them checks on launch up to once daily. Tap Download update to fetch and verify the APK in Settings, then confirm installation in Android.
 
 ## Try it in a minute
 

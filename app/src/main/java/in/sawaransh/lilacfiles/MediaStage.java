@@ -281,7 +281,17 @@ final class MediaStage extends Dialog {
         () -> m.chooseDestination(Collections.singletonList(target), true));
     m.option(
         items, ic_delete, "Move to bin", () -> m.remove(Collections.singletonList(target), false));
-    m.option(items, ic_more_horiz, "All file actions", () -> m.menu(target));
+    m.optionRow(
+        items,
+        ic_more_horiz,
+        "All file actions",
+        () -> {
+          items.removeAllViews();
+          m.optionRow(items, ic_close, "Close actions", this::hideMenu);
+          m.populateMenu(items, target);
+          panel.scrollTo(0, 0);
+          Motion.fade(items);
+        });
     panel.addOnLayoutChangeListener(
         new View.OnLayoutChangeListener() {
           public void onLayoutChange(

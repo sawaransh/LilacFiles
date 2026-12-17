@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.10.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.10.0) · 2026-12-17
+
+Android version code 14.
+
+- Stream large folder listings and limit queued thumbnail work to reduce memory pressure.
+- Keep the media viewer open when expanding All file actions.
+- Download and verify signed GitHub updates in Settings. Android asks for installation approval.
+- Balance message spacing above the dock and center the launcher and APK artwork.
+- Add Search to the default Browse tools with New in the center and Bin last. Existing custom layouts are preserved.
+
 ## [1.9.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.9.0) · 2026-12-17
 
 Android version code 13.

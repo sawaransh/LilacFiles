@@ -59,10 +59,10 @@ final class Dock extends LinearLayout {
   };
   static final int[] fileActions = {13, 15, 7, 4, 14};
   static final int[] binActions = {16, 7, 17, 18, 19};
-  static final int[] browse = {0, 13, 6, 7, 4, 14};
+  static final int[] browse = {0, 13, 10, 6, 7, 14, 4};
   static final String TOOL_KEY = "browseSlot";
 
-  static final int[] allTools = {0, 13, 6, 7, 4, 14, 5, 9, 10, 11, 12};
+  static final int[] allTools = {0, 13, 10, 6, 7, 14, 4, 5, 9, 11, 12};
 
   static String key(boolean tools) {
     return tools ? "browseLayout" : "mainLayout";
@@ -71,10 +71,13 @@ final class Dock extends LinearLayout {
   static int[] order(Main m, boolean tools) {
     int[] defaults = tools ? browse : new int[] {0, 1, 2, 3, 4};
     String saved = m.prefs.getString(key(tools), null);
+    if (tools && "0,13,6,7,4,14".equals(saved)) return browse.clone();
     if (saved == null) {
-      int[] previous = defaults.clone();
+      if (tools && !m.prefs.contains(TOOL_KEY + 0)) return browse.clone();
+      int[] previous = tools ? new int[] {0, 13, 6, 7, 4, 14} : defaults.clone();
       for (int i = 0; i < previous.length; i++)
         previous[i] = m.prefs.getInt((tools ? TOOL_KEY : "dest") + i, previous[i]);
+      if (tools && Arrays.equals(previous, new int[] {0, 13, 6, 7, 4, 14})) return browse.clone();
       if (!contains(previous, 8)) return previous;
       int[] kept = Arrays.stream(previous).filter(id -> id != 8).toArray();
       return kept.length == 0 ? defaults.clone() : kept;
@@ -255,7 +258,8 @@ final class Dock extends LinearLayout {
     float x = center(slide) * (1 - toolMix) + end * toolMix;
     x += (width / 2 - x) * actionMix;
     if (rtl()) x = width - x;
-    float half = ((step() + extra()) * (1 - toolMix) + m.dp(46) * toolMix) / 2;
+    float half =
+        ((step() + extra()) * (1 - toolMix) + Math.min(m.dp(46), toolStep - m.dp(2)) * toolMix) / 2;
     half += (m.dp(23) - half) * actionMix;
     paint.setColor(m.accent);
     if (plus < 0) paint.setAlpha(Math.round(255 * (1 - toolMix)));

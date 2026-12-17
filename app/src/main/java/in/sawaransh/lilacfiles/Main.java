@@ -31,14 +31,23 @@ public class Main extends Activity {
     ic_music_note_fill,
     ic_description_fill,
     ic_archive_fill,
-    ic_android,
+    lilac_badge,
     ic_article_fill
   };
   final ExecutorService scan = Executors.newSingleThreadExecutor(),
       images = Executors.newFixedThreadPool(2);
+  final ThreadPoolExecutor thumbs =
+      new ThreadPoolExecutor(
+          1,
+          1,
+          0,
+          TimeUnit.MILLISECONDS,
+          new ArrayBlockingQueue<>(48),
+          new ThreadPoolExecutor.DiscardOldestPolicy());
   static final ExecutorService writes = Executors.newSingleThreadExecutor();
   final LruCache<String, Bitmap> cache =
-      new LruCache<String, Bitmap>(20 * 1024 * 1024) {
+      new LruCache<String, Bitmap>(
+          (int) Math.min(16L << 20, Runtime.getRuntime().maxMemory() / 10)) {
         protected int sizeOf(String key, Bitmap b) {
           return b.getAllocationByteCount();
         }
@@ -341,6 +350,7 @@ public class Main extends Activity {
     homeIndex.invalidate();
     homeIndex.worker.shutdownNow();
     scan.shutdownNow();
+    thumbs.shutdownNow();
     images.shutdownNow();
     ui.removeCallbacksAndMessages(null);
     super.onDestroy();
@@ -505,7 +515,7 @@ public class Main extends Activity {
   ImageView icon(int id, int color) {
     ImageView i = new ImageView(this);
     i.setImageResource(id);
-    i.setColorFilter(color);
+    if (id != lilac_badge) i.setColorFilter(color);
     i.setScaleType(ImageView.ScaleType.FIT_CENTER);
     return i;
   }
@@ -535,7 +545,22 @@ public class Main extends Activity {
     return l;
   }
 
+  @Override
+  public void onTrimMemory(int level) {
+    super.onTrimMemory(level);
+    cache.evictAll();
+    thumbs.purge();
+  }
+
   void toast(String text) {
+    if (Looper.myLooper() == Looper.getMainLooper()
+        && dialog == null
+        && footer != null
+        && !paused
+        && !isDestroyed()) {
+      deletionNotice(text, false);
+      return;
+    }
     Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
   }
 
@@ -1263,10 +1288,16 @@ public class Main extends Activity {
                 ArrayList<File> data = new ArrayList<>();
                 boolean limited = false;
                 if (p == 1) {
-                  for (File f : Disk.list(current))
-                    if (!f.getName().equalsIgnoreCase(Disk.BIN)
-                        && (show || !f.isHidden())
-                        && !Files.isSymbolicLink(f.toPath())) data.add(f);
+                  try (java.nio.file.DirectoryStream<java.nio.file.Path> entries =
+                      Files.newDirectoryStream(current.toPath())) {
+                    for (java.nio.file.Path path : entries) {
+                      if (Thread.currentThread().isInterrupted()) return;
+                      File f = path.toFile();
+                      if (!f.getName().equalsIgnoreCase(Disk.BIN)
+                          && (show || !f.isHidden())
+                          && !Files.isSymbolicLink(path)) data.add(f);
+                    }
+                  }
                 } else if (p == 2) {
                   for (String path : stars()) {
                     File f = new File(path);
@@ -1352,6 +1383,16 @@ public class Main extends Activity {
                       scrollY = 0;
                       if (direction != 0) Motion.enter(g, dp(26 * direction), 0);
                     });
+              } catch (OutOfMemoryError pressure) {
+                cache.evictAll();
+                ui.post(
+                    () -> {
+                      if (id == epoch && !isDestroyed())
+                        message(
+                            ic_folder_open,
+                            "Low memory",
+                            "Close other apps and refresh this folder.");
+                    });
               } catch (Exception e) {
                 ui.post(
                     () -> {
@@ -1425,11 +1466,11 @@ public class Main extends Activity {
     }
     int ticket = epoch;
     boolean homeThumbnail = page == 0;
-    return images.submit(
+    return thumbs.submit(
         () -> {
           if ((!homeThumbnail && epoch != ticket) || isDestroyed()) return;
           try {
-            android.util.Size box = new android.util.Size(220, 220);
+            android.util.Size box = new android.util.Size(192, 192);
             Bitmap b =
                 video
                     ? android.media.ThumbnailUtils.createVideoThumbnail(f, box, null)
@@ -1444,6 +1485,8 @@ public class Main extends Activity {
                     bind.run();
                   });
             }
+          } catch (OutOfMemoryError pressure) {
+            cache.evictAll();
           } catch (Exception ignored) {
           }
         });
@@ -1983,7 +2026,10 @@ public class Main extends Activity {
   }
 
   void menu(File f) {
-    LinearLayout l = sheet(f.getName());
+    populateMenu(sheet(f.getName()), f);
+  }
+
+  void populateMenu(LinearLayout l, File f) {
     List<File> one = Collections.singletonList(f);
     if (page == 3) {
       hint(l, "Original location\n" + prefs.getString("bin:" + f.getParentFile(), "Unknown"));
@@ -2274,7 +2320,9 @@ public class Main extends Activity {
   void positionFeedback() {
     if (footer == null) return;
     deleteProgress.setTranslationY(frame.getPaddingTop());
-    deleteStatus.setTranslationY(-frame.getPaddingBottom() - footer.getHeight() - dp(8));
+    int inset = frame.getPaddingBottom();
+    int gap = dock == null ? dp(8) : Math.max(0, inset + dp(14) - dp(7));
+    deleteStatus.setTranslationY(-inset - footer.getHeight() - gap);
   }
 
   void showDeletionProgress(int done, int total) {
@@ -2484,7 +2532,10 @@ public class Main extends Activity {
   void installApk(File file) {
     try {
       Disk.check(
-          valid(file) && file.isFile() && file.canRead() && Disk.ext(file).equals("apk"),
+          (valid(file) || file.equals(updates.verified))
+              && file.isFile()
+              && file.canRead()
+              && Disk.ext(file).equals("apk"),
           "APK unavailable");
       Disk.safe(file);
       // The system installer handles per-install approval as well as trusted sources.

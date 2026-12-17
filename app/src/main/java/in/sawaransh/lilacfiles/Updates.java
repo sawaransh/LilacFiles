@@ -1,15 +1,17 @@
 package in.sawaransh.lilacfiles;
 
 import android.content.*;
+import android.content.pm.*;
 import android.net.Uri;
 import android.widget.*;
 import java.io.*;
 import java.net.URL;
+import java.security.MessageDigest;
 import java.util.*;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONObject;
 
-/** Checks public release metadata only. Downloads and installation stay outside this feature. */
+/** Update checks never initiate downloads. Android confirms each installation. */
 final class Updates {
   static final String REPO = "sawaransh/LilacFiles";
   final Main m;
@@ -39,7 +41,7 @@ final class Updates {
     }
   }
 
-  static String latest() throws Exception {
+  static JSONObject latest() throws Exception {
     HttpsURLConnection c =
         (HttpsURLConnection)
             new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
@@ -58,65 +60,229 @@ final class Updates {
           throw new IOException();
         String tag = release.getString("tag_name");
         if (!tag.matches("v?[0-9]{1,8}([.][0-9]{1,8}){2}")) throw new IOException();
-        return tag;
+        return release;
       }
     } finally {
       c.disconnect();
     }
   }
 
-  void check(boolean manual) {
-    if (checking) {
-      if (manual) m.toast("Already checking GitHub");
-      return;
+  File verified;
+  String tag = "", status = "Check for a new version without leaving Settings.";
+  JSONObject asset;
+  boolean downloading;
+  int progress;
+  ProgressBar meter;
+  TextView note;
+
+  boolean visible() {
+    Preferences p = m.settingsUi;
+    return !m.isDestroyed()
+        && !m.isFinishing()
+        && p.screen == 7
+        && p.owner != null
+        && m.dialog == p.owner;
+  }
+
+  void refresh() {
+    if (visible()) m.settingsUi.show(7);
+  }
+
+  void controls(Preferences p) {
+    note = m.add(p.box, m.label(status, 14, m.sub, false));
+    m.pad(note, 10, 12);
+    meter = m.add(p.box, new ProgressBar(m, null, android.R.attr.progressBarStyleHorizontal));
+    meter.setIndeterminate(checking);
+    meter.setProgress(progress);
+    meter.setVisibility(checking || downloading ? 0 : 8);
+    if (checking || downloading) return;
+    if (verified != null) p.item(R.drawable.ic_download, "Install " + tag, 1, this::install);
+    else if (asset != null)
+      p.item(R.drawable.ic_download, "Download update · " + tag, 1, this::download);
+    p.item(R.drawable.ic_sync, "Check now", asset == null ? 1 : 0, () -> check(true));
+  }
+
+  static JSONObject findApk(JSONObject release, String tag) throws Exception {
+    String expected = "Lilac-Files-" + tag.replaceFirst("^v", "") + ".apk";
+    org.json.JSONArray assets = release.getJSONArray("assets");
+    for (int i = 0; i < assets.length(); i++) {
+      JSONObject a = assets.getJSONObject(i);
+      if (expected.equals(a.optString("name"))
+          && a.optString("digest").matches("sha256:[0-9a-f]{64}")
+          && ("https://github.com/" + REPO + "/releases/download/" + tag + "/" + expected)
+              .equals(a.optString("browser_download_url"))) return a;
     }
+    return null;
+  }
+
+  void check(boolean manual) {
+    if (checking || downloading) return;
     long now = System.currentTimeMillis();
     if (!manual
         && (!m.prefs.getBoolean("githubCheck", false)
             || now - m.prefs.getLong("lastCheck", 0) < 86400000L)) return;
-    android.app.Dialog origin = m.dialog;
     checking = true;
-    if (manual) m.toast("Checking GitHub…");
+    status = "Checking GitHub…";
+    refresh();
     m.images.submit(
         () -> {
           try {
             String installed =
                 m.getPackageManager().getPackageInfo(m.getPackageName(), 0).versionName;
-            String tag = latest();
-            boolean available = newer(tag, installed);
+            JSONObject release = latest();
+            String next = release.getString("tag_name");
+            boolean available = newer(next, installed);
+            JSONObject apk = available ? findApk(release, next) : null;
             m.ui.post(
                 () -> {
+                  if (m.isDestroyed()) return;
                   checking = false;
-                  if (m.isDestroyed() || (!manual && !m.prefs.getBoolean("githubCheck", false)))
-                    return;
+                  if (!tag.equals(next)) verified = null;
+                  tag = next;
+                  asset = apk;
                   m.prefs.edit().putLong("lastCheck", now).putString("lastRelease", tag).apply();
-                  if (m.paused || m.isFinishing()) return;
-                  if (manual && origin != m.dialog) {
-                    m.toast(available ? "Update available · " + tag : "Up to date");
-                    return;
-                  }
-                  if (!manual && (!available || m.dialog != null || m.page != 0 || m.selecting)) {
-                    if (available) m.toast("Lilac Files " + tag + " available in Settings");
-                    return;
-                  }
-                  LinearLayout b = m.sheet(available ? "Update available" : "Up to date");
-                  m.hint(
-                      b,
-                      "Installed "
-                          + installed
-                          + "   ·   Latest "
-                          + tag
-                          + (available ? "\n\nChoose whether to download the APK on GitHub." : ""));
-                  m.option(b, R.drawable.ic_open_in_new, "View GitHub release", this::releases);
+                  status =
+                      !available
+                          ? "Up to date · " + installed
+                          : apk == null
+                              ? "No verifiable APK found for " + tag
+                              : tag + " available · " + m.size(apk.optLong("size"));
+                  refresh();
+                  if (!manual
+                      && available
+                      && !m.paused
+                      && m.dialog == null
+                      && m.prefs.getBoolean("githubCheck", false))
+                    m.toast("Lilac Files " + tag + " available in Settings");
                 });
-          } catch (Exception error) {
+          } catch (Exception e) {
             m.ui.post(
                 () -> {
                   checking = false;
-                  if (manual && !m.isDestroyed())
-                    m.toast("Couldn’t check GitHub. Try again later.");
+                  status = "Couldn’t check GitHub. Try again.";
+                  refresh();
                 });
           }
         });
+  }
+
+  void download() {
+    if (asset == null || checking || downloading) return;
+    downloading = true;
+    progress = 0;
+    status = "Downloading " + tag + "…";
+    refresh();
+    m.images.submit(
+        () -> {
+          File tmp = null;
+          try {
+            long size = asset.getLong("size");
+            Disk.check(size > 0 && size <= 128L * 1024 * 1024, "Unexpected download size");
+            tmp = File.createTempFile("update-", ".apk", m.getCacheDir()).getCanonicalFile();
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            HttpsURLConnection c =
+                (HttpsURLConnection)
+                    new URL(asset.getString("browser_download_url")).openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(20000);
+            try {
+              Disk.check(
+                  c.getResponseCode() == 200 && "https".equals(c.getURL().getProtocol()),
+                  "Download unavailable");
+              try (InputStream in = c.getInputStream();
+                  OutputStream out = new FileOutputStream(tmp)) {
+                byte[] bytes = new byte[32768];
+                long count = 0;
+                int last = -1;
+                for (int n; (n = in.read(bytes)) != -1; ) {
+                  count += n;
+                  Disk.check(
+                      count <= size && !Thread.currentThread().isInterrupted(),
+                      "Download interrupted");
+                  digest.update(bytes, 0, n);
+                  out.write(bytes, 0, n);
+                  int percent = (int) (100 * count / size);
+                  if (percent != last) {
+                    last = percent;
+                    m.ui.post(
+                        () -> {
+                          progress = percent;
+                          status =
+                              percent == 100
+                                  ? "Verifying update…"
+                                  : "Downloading " + tag + " · " + percent + "%";
+                          if (visible()) {
+                            meter.setProgress(progress, true);
+                            note.setText(status);
+                          }
+                        });
+                  }
+                }
+                Disk.check(count == size, "Incomplete update");
+              }
+            } finally {
+              c.disconnect();
+            }
+            String actual =
+                String.format(
+                    Locale.ROOT, "sha256:%064x", new java.math.BigInteger(1, digest.digest()));
+            Disk.check(actual.equals(asset.getString("digest")), "Checksum mismatch");
+            PackageManager pm = m.getPackageManager();
+            PackageInfo current =
+                pm.getPackageInfo(m.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+            PackageInfo incoming =
+                pm.getPackageArchiveInfo(tmp.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
+            Disk.check(
+                incoming != null
+                    && current.packageName.equals(incoming.packageName)
+                    && incoming.getLongVersionCode() > current.getLongVersionCode()
+                    && tag.replaceFirst("^v", "").equals(incoming.versionName)
+                    && incoming.signingInfo != null
+                    && current.signingInfo != null
+                    && Arrays.equals(
+                        incoming.signingInfo.getApkContentsSigners(),
+                        current.signingInfo.getApkContentsSigners()),
+                "Invalid update signature or version");
+            File ready = tmp;
+            m.ui.post(
+                () -> {
+                  downloading = false;
+                  verified = ready;
+                  status = "Verified · Android will ask you to confirm installation.";
+                  refresh();
+                  if (visible() && !m.paused) install();
+                });
+          } catch (Exception e) {
+            if (tmp != null) tmp.delete();
+            m.ui.post(
+                () -> {
+                  downloading = false;
+                  status = "Update unavailable · " + m.error(e);
+                  refresh();
+                });
+          }
+        });
+  }
+
+  void install() {
+    if (verified == null || !verified.isFile()) {
+      verified = null;
+      status = "Download the update again.";
+      refresh();
+      return;
+    }
+    if (!m.getPackageManager().canRequestPackageInstalls()) {
+      status = "Allow installs from Lilac Files in Android settings, then return and tap Install.";
+      refresh();
+      try {
+        m.startActivity(
+            new Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + m.getPackageName())));
+      } catch (RuntimeException denied) {
+        status = "Installation settings unavailable.";
+        refresh();
+      }
+    } else m.installApk(verified);
   }
 }

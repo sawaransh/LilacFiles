@@ -2,13 +2,13 @@
 
 ## Navigation
 
-Home opens by default. Swipe across the page or drag across the bottom bar to switch sections. Swipe left across the Home header or tap the flower to open Locations. With the default order, swiping right on Home also opens Locations. The floating bar slides away as you scroll down and returns when you reverse direction. It stays visible during selection. Only the current section displays its name by default. Browse replaces the destinations with six icons in order — **Home**, **Copy**, **New**, **Select all**, **Bin** and **More**. Tap Copy, choose files, then tap Copy again to choose a destination and confirm with **Copy here**. Without a selection, Bin opens the list of removed items. With files selected, Bin asks for confirmation before moving them there. Use Move in the top bar to transfer selected files. Tap a folder tab to switch folders. The Up arrow goes to the parent folder or returns Home from the storage root. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
+Home opens by default. Swipe across the page or drag across the bottom bar to switch sections. Swipe left across the Home header or tap the flower to open Locations. With the default order, swiping right on Home also opens Locations. The floating bar slides away as you scroll down and returns when you reverse direction. It stays visible during selection. Only the current section displays its name by default. Browse replaces the destinations with seven icons in order — **Home**, **Copy**, **Search**, **New**, **Select all**, **More** and **Bin**. Tap Copy, choose files, then tap Copy again to choose a destination and confirm with **Copy here**. Without a selection, Bin opens the list of removed items. With files selected, Bin asks for confirmation before moving them there. Use Move in the top bar to transfer selected files. Tap a folder tab to switch folders. The Up arrow goes to the parent folder or returns Home from the storage root. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
 
 Secure stores separate app-private copies. Your original stays where it was. Unlock with your device credential to copy files to a shared folder or remove them. Secure locks on pause. Clearing data or uninstalling Lilac removes these copies.
 
 ## Customize the bars
 
-In **Settings → Navigation bars**, open **Main navigation** or **Browse tools**. Drag the dotted handle to change the order. Switch a row off to move it to Available. Enable a replacement there. Home and Browse stay available. Browse supports one to six tools. Reset to default restores just the bar you are editing.
+In **Settings → Navigation bars**, open **Main navigation** or **Browse tools**. Drag the dotted handle to change the order. Switch a row off to move it to Available. Enable a replacement there. Home and Browse stay available. Browse supports one to seven tools. Reset to default restores just the bar you are editing.
 
 ## Google Drive backup and import
 
@@ -20,7 +20,7 @@ Install Google Drive and sign in. Open **Settings → Data & Backup**. Android�
 
 ## Updates
 
-Choose **Settings → About & GitHub updates → Check now** to request public release metadata from GitHub. No file contents are sent. The optional launch check is disabled by default. It checks again on a subsequent launch after 24 hours. Opening the release, downloading an APK and approving installation are separate manual actions.
+Choose **Settings → About & GitHub updates → Check now** to request public release metadata from GitHub. No file contents are sent. The optional launch check is disabled by default. It checks again on a subsequent launch after 24 hours. Tap **Download update** to download the new APK in Settings. Lilac checks the SHA-256 digest, package name, version and signing certificate before opening the Android installer. If Android requests permission to install from Lilac Files, allow it, return to Settings and tap **Install**.
 
 ## Reading and archives
 

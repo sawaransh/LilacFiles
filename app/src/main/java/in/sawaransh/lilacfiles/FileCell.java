@@ -153,6 +153,11 @@ final class FileCell extends LinearLayout {
     image.setBackground(
         folder ? null : m.shape(m.pastels[k], m.navx.pref("round", true) ? (tile ? 22 : 16) : 1));
     int inset = folder ? 3 : tile ? 16 : 11;
+    if (k == 5) {
+      image.clearColorFilter();
+      image.setBackground(null);
+      inset = tile ? 5 : 2;
+    }
     m.pad(image, inset, inset);
     if (m.navx.pref("thumb", true) && (k == 0 || k == 1) && m.page != 3)
       thumbnail = m.thumb(image, f, k == 1, modified, length);

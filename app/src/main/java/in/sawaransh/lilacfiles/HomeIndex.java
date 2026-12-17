@@ -61,24 +61,27 @@ final class HomeIndex {
     outer:
     while (!queue.isEmpty()) {
       if (Thread.currentThread().isInterrupted()) return null;
-      File[] children = queue.remove().listFiles();
-      if (children == null) continue;
-      for (File file : children) {
-        if (Thread.currentThread().isInterrupted()) return null;
-        if (++visited > 60000) {
-          result.limited = true;
-          break outer;
+      try (DirectoryStream<Path> children = Files.newDirectoryStream(queue.remove().toPath())) {
+        for (Path path : children) {
+          File file = path.toFile();
+          if (Thread.currentThread().isInterrupted()) return null;
+          if (++visited > 60000) {
+            result.limited = true;
+            break outer;
+          }
+          if (file.getName().equalsIgnoreCase(Disk.BIN) || (!hidden && file.isHidden())) continue;
+          try {
+            BasicFileAttributes attrs =
+                Files.readAttributes(
+                    file.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (attrs.isDirectory()) queue.add(file);
+            else if (attrs.isRegularFile()) result.accept(file, attrs);
+          } catch (IOException | SecurityException ignored) {
+            // Files may disappear or become unreadable while scanning.
+          }
         }
-        if (file.getName().equalsIgnoreCase(Disk.BIN) || (!hidden && file.isHidden())) continue;
-        try {
-          BasicFileAttributes attrs =
-              Files.readAttributes(
-                  file.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-          if (attrs.isDirectory()) queue.add(file);
-          else if (attrs.isRegularFile()) result.accept(file, attrs);
-        } catch (IOException | SecurityException ignored) {
-          // Files may disappear or become unreadable while scanning.
-        }
+      } catch (IOException | DirectoryIteratorException | SecurityException ignored) {
+        /* Skip unreadable folders. */
       }
     }
     result.free = base.getUsableSpace();

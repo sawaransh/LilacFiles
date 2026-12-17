@@ -282,10 +282,7 @@ final class Preferences {
                   + "Material Symbols Rounded · Apache 2.0");
           group("GitHub updates");
           m.navx.toggle(box, "githubCheck", "Check on launch, once a day", false);
-          m.hint(box, "Checks release information only. You decide when to download and install.");
-          String latest = m.prefs.getString("lastRelease", "");
-          if (!latest.isEmpty()) m.hint(box, "Last release found · " + latest);
-          item(ic_sync, "Check now", 1, () -> m.updates.check(true));
+          m.updates.controls(this);
           item(ic_open_in_new, "View release on GitHub", 2, m.updates::releases);
           break;
         case 10:

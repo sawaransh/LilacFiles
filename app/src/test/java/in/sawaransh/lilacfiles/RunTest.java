@@ -521,8 +521,8 @@ public class RunTest {
     snap(m, "dockBrowse");
     Assert.assertEquals(1, m.page);
     bar = dock(m);
-    String[] names = {"Home", "Copy", "New", "Select all", "Bin", "More"};
-    for (int i = 0; i < 6; i++)
+    String[] names = {"Home", "Copy", "Search", "New", "Select all", "More", "Bin"};
+    for (int i = 0; i < names.length; i++)
       Assert.assertEquals(names[i], bar.getChildAt(i).getContentDescription());
     int epoch = m.epoch;
     bar.choose(1);
@@ -543,7 +543,7 @@ public class RunTest {
     dock(m).choose(5);
     Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Tasks & clipboard"));
     m.close();
-    dock(m).choose(4);
+    dock(m).choose(6);
     Assert.assertEquals(3, m.page);
     Assert.assertTrue(f.exists());
   }
@@ -637,9 +637,9 @@ public class RunTest {
     click(m, "Browse tools");
     snap(m, "navigation");
     click(m, "More");
-    Assert.assertEquals(5, Dock.order(m, true).length);
+    Assert.assertEquals(6, Dock.order(m, true).length);
     click(m, "History");
-    Assert.assertEquals(9, Dock.order(m, true)[5]);
+    Assert.assertEquals(9, Dock.order(m, true)[6]);
     click(m, "Reset to default");
     Assert.assertArrayEquals(Dock.browse, Dock.order(m, true));
     m.settingsUi.back();
@@ -681,22 +681,22 @@ public class RunTest {
     new File(m.root, "one.txt").createNewFile();
     dock(m).choose(1);
     snap(m, "browse_tools14");
-    Assert.assertArrayEquals(new int[] {0, 13, 6, 7, 4, 14}, dock(m).ids);
+    Assert.assertArrayEquals(new int[] {0, 13, 10, 6, 7, 14, 4}, dock(m).ids);
     Assert.assertEquals(1, m.page);
     m.options();
     Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Select all"));
     m.close();
     Dock unchanged = dock(m);
     int topBefore = m.listView.getTop();
-    dock(m).choose(3);
+    dock(m).choose(4);
     Assert.assertEquals(1, m.selected.size());
     snap(m, "selectedDock");
     Assert.assertSame(unchanged, dock(m));
     Assert.assertEquals(topBefore, m.listView.getTop());
-    Assert.assertEquals(6, unchanged.getChildCount());
+    Assert.assertEquals(7, unchanged.getChildCount());
     Assert.assertEquals(0, m.footer.getTranslationY(), 0);
-    Assert.assertEquals("Move to bin", unchanged.getChildAt(4).getContentDescription());
-    unchanged.choose(4);
+    Assert.assertEquals("Move to bin", unchanged.getChildAt(6).getContentDescription());
+    unchanged.choose(6);
     Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Move to bin"));
     m.close();
     Assert.assertTrue(new File(m.root, "one.txt").exists());
@@ -834,6 +834,12 @@ public class RunTest {
     m.open(png);
     awaitPreview(m);
     MediaStage stage = (MediaStage) m.dialog;
+    click(m, "File actions");
+    click(m, "All file actions");
+    Assert.assertSame(stage, m.dialog);
+    Assert.assertNotNull(action(stage.root, "Copy path"));
+    stage.back();
+    Assert.assertSame(stage, m.dialog);
     Assert.assertTrue(stage.details.getText().toString().contains("70 × 50"));
     stage.photo.scale(3, 200, 300);
     Assert.assertEquals(3f, stage.photo.zoom, .001f);
@@ -1279,5 +1285,38 @@ public class RunTest {
     waitFor(m, "Downloads");
     Assert.assertEquals(0, m.page);
     Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Starred"));
+  }
+
+  @Test
+  public void largeFolderOpensAndDefaultToolsMigrate() throws Exception {
+    Main m = start();
+    m.prefs.edit().putString("browseLayout", "0,13,6,7,4,14").apply();
+    File folder = new File(m.root, "Large");
+    folder.mkdir();
+    for (int i = 0; i < 3500; i++) new File(folder, "file-" + i + ".txt").createNewFile();
+    m.openDir(folder);
+    snap(m, "largeFolder");
+    Assert.assertEquals(3500, m.listView.getCount());
+    Assert.assertArrayEquals(Dock.browse, m.dock.ids);
+    Assert.assertEquals(6, m.dock.ids[3]);
+    Assert.assertEquals(4, m.dock.ids[6]);
+  }
+
+  @Test
+  public void updateAssetMatchesReleaseAndDigest() throws Exception {
+    String tag = "v1.11.0", name = "Lilac-Files-1.11.0.apk";
+    org.json.JSONObject asset =
+        new org.json.JSONObject()
+            .put("name", name)
+            .put(
+                "browser_download_url",
+                "https://github.com/" + Updates.REPO + "/releases/download/" + tag + "/" + name)
+            .put("digest", "sha256:" + "c".repeat(64));
+    org.json.JSONObject release =
+        new org.json.JSONObject().put("assets", new org.json.JSONArray().put(asset));
+    Assert.assertSame(asset, Updates.findApk(release, tag));
+    Assert.assertNull(Updates.findApk(release, "v1.10.0"));
+    asset.put("digest", "");
+    Assert.assertNull(Updates.findApk(release, tag));
   }
 }
