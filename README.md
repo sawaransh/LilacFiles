@@ -31,7 +31,7 @@ Select several files and open **More → Batch rename**. Preview every change be
 
 - [**Search by name and folder**](docs/guide.md#search-and-storage-cleaner) with queries like `invoice ext:pdf in:download`. Tap **Clean up** on Home to review large files and similar photos.
 - [**Connect a folder**](docs/guide.md#connected-folders) to pin it to Home, preview images and browse subfolders. Available actions depend on your storage provider.
-- **Compare similar photos** while scanning continues. Swipe between full-screen previews, zoom into details and mark individual shots for review.
+- **Compare similar photos** while scanning continues. Hold a keeper or mark extras across groups by resolution, date or size. Review the selection before moving photos to the Bin.
 - **Pinch to resize** file and gallery grids. Follow batch deletion progress in the top banner.
 - [**Find duplicates**](docs/guide.md#find-duplicates) by content, compare folders and dates, then review extra copies before moving them to the Bin.
 - **Read a PDF** from a folder or inside a ZIP. Drag the page slider or tap the page number. Local documents remember where you stopped.

@@ -11,6 +11,7 @@ final class DuplicateScan {
     final File file;
     final long size, time;
     String hash;
+    long pixels;
 
     Copy(File f, BasicFileAttributes a) {
       file = f;

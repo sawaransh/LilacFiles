@@ -2,7 +2,7 @@
 
 ## Navigation
 
-Home opens by default. Swipe across the page or drag across the bottom bar to switch sections. Swipe left across the Home header or tap the flower to open Locations. With the default order, swiping right on Home also opens Locations. The floating bar slides away as you scroll down and returns when you reverse direction. It stays visible during selection. Only the current section displays its name by default. Browse replaces the destinations with seven icons in order — **Home**, **Copy**, **Search**, **New**, **Select all**, **More** and **Bin**. Tap Copy, choose files, then tap Copy again to choose a destination and confirm with **Copy here**. Without a selection, Bin opens the list of removed items. With files selected, Bin asks for confirmation before moving them there. Use Move in the top bar to transfer selected files. Tap a folder tab to switch folders. The Up arrow goes to the parent folder or returns Home from the storage root. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
+Home opens by default. Swipe across the page or drag across the bottom bar to switch sections. Swipe left across the Home header or tap the flower to open Locations. With the default order, swiping right on Home also opens Locations. The floating bar slides away as you scroll down and returns when you reverse direction. It stays visible during selection. Only the current section displays its name by default. The capsule follows your swipe into Browse. Shared icons slide into place as the other tools appear. Browse shows seven icons in order — **Home**, **Copy**, **Search**, **New**, **Select all**, **More** and **Bin**. Tap Copy, choose files, then tap Copy again to choose a destination and confirm with **Copy here**. Without a selection, Bin opens the list of removed items. With files selected, Bin asks for confirmation before moving them there. Use Move in the top bar to transfer selected files. Tap a folder tab to switch folders. The Up arrow goes to the parent folder or returns Home from the storage root. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
 
 Secure stores separate app-private copies. Your original stays where it was. Unlock with your device credential to copy files to a shared folder or remove them. Secure locks on pause. Clearing data or uninstalling Lilac removes these copies.
 
@@ -88,9 +88,13 @@ Tap **Clean up** or the storage flower on Home. Review files of 100 MB or more, 
 
 **Similar photos** compares small previews locally by shape, color and brightness patterns. Open it from **Home → Clean up** for the entire library or **Browse → More options → Compare similar photos** for one folder and its subfolders.
 
-The first verified pair appears while scanning continues. Tap a thumbnail and swipe between photos, pinch to zoom or double-tap for a closer look. **Mark for Bin** selects a photo for review. Similar images may differ, so choose each one individually. At least one photo per group stays. New matches wait until you finish reviewing or moving a selection, then appear in the same list.
+Start reviewing as soon as the first match appears. Similar photos can differ, so nothing is marked until you choose.
 
-The stop button in the upper right ends the scan and keeps the results found so far. Leaving the comparison screen closes that session. For identical content and automatic selection use **Exact duplicates**.
+1. Tap **Keep** to choose the photo with the most pixels, the newest, the oldest or the largest file. Dates use file modification time. Tap **Mark extras** to apply the rule to the groups currently shown. Searching matches whole groups, including photos outside the matching folder. Tap **Mark group** for just one group.
+2. To choose a keeper yourself, hold its row or thumbnail. You can also tap the thumbnail, swipe to compare and tap **Keep this**. Either action marks the rest of that group except starred photos. Tap individual rows to adjust marks. Bulk marking skips groups you edited manually. New arrivals stay unmarked.
+3. Tap **Review** to see all marked groups, including selections made before filtering. Tap a marked row to spare a photo. **Move to bin** rechecks the files before moving them. At least one photo stays in each group. Results that arrived during review appear afterward.
+
+The stop button in the upper right ends the scan and keeps the results found so far. Leaving the comparison screen closes that session. To look for byte-for-byte matches use **Exact duplicates**.
 
 When you move a photo to the Bin from its viewer, the top banner confirms the move. The next photo opens automatically, or the previous one if you reached the end.
 

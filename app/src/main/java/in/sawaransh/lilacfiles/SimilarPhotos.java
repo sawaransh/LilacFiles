@@ -54,6 +54,7 @@ final class SimilarPhotos {
         ImageDecoder.decodeBitmap(
             ImageDecoder.createSource(c.file),
             (decoder, info, source) -> {
+              c.pixels = (long) info.getSize().getWidth() * info.getSize().getHeight();
               ratio[0] = info.getSize().getWidth() / (float) info.getSize().getHeight();
               decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
               decoder.setTargetSize(9, 8);

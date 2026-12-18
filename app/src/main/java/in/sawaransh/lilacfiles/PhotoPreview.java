@@ -69,7 +69,10 @@ final class PhotoPreview {
           generation++;
           if (job != null) job.cancel(true);
           view.setImageDrawable(null);
-          if (review != null && review.preview == this) review.preview = null;
+          if (review != null && review.preview == this) {
+            review.preview = null;
+            review.applyMatches();
+          }
         });
     dialog.show();
   }
@@ -113,12 +116,29 @@ final class PhotoPreview {
           controls,
           m.pill(
               marked ? ic_undo : ic_delete,
-              marked ? "Unmark" : "Mark for Bin",
+              marked ? "Unmark" : review.similar ? "Mark" : "Mark for Bin",
               m.chip,
               m.onChip,
               () -> {
                 review.toggle(c);
                 actions();
+              }),
+          0,
+          WRAP,
+          1);
+    }
+    if (review.similar && !review.review) {
+      m.gap(controls, 6);
+      m.put(
+          controls,
+          m.pill(
+              0,
+              "Keep this",
+              m.accent,
+              m.onAccent,
+              () -> {
+                review.keepPhoto(c);
+                dialog.dismiss();
               }),
           0,
           WRAP,

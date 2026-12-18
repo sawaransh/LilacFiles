@@ -1467,7 +1467,7 @@ public class RunTest {
   }
 
   @Test
-  public void similarPhotosAreManualAndGuarded() throws Exception {
+  public void similarPhotosStartUnselectedAndGuarded() throws Exception {
     Main m = start();
     int n = 0;
     for (int color : new int[] {Color.RED, Color.rgb(248, 5, 3), Color.BLUE}) {
@@ -1486,7 +1486,7 @@ public class RunTest {
     Assert.assertEquals(1, photos.visible.size());
     Assert.assertEquals(2, photos.visible.get(0).files.size());
     Assert.assertTrue(photos.chosen.isEmpty());
-    Assert.assertNull(action(photos.footer, "Select extras"));
+    Assert.assertNotNull(action(photos.footer, "Mark extras"));
     DuplicateScan.Copy original = photos.visible.get(0).files.get(0),
         extra = photos.visible.get(0).files.get(1);
     DuplicateScan.Guard guard = new DuplicateScan.Guard(original, extra, true);
@@ -1985,5 +1985,97 @@ public class RunTest {
             .contains("Zoom & crop"));
     click(m, "Clear draft");
     Assert.assertEquals("", p.feedback.drafts.getString("idea.title"));
+  }
+
+  @Test
+  public void photoBatchProtectsManualChoicesStarsAndArrivals() throws Exception {
+    Main m = start();
+    Duplicates ui = new Duplicates(m, true, m.root);
+    ui.open();
+    ui.generation++;
+    ui.job.cancel(true);
+    DuplicateScan.Copy[] copies = new DuplicateScan.Copy[7];
+    for (int i = 0; i < 7; i++) {
+      File f = new File(m.root, (i < 4 ? "Beach " : "Garden ") + i + ".jpg");
+      try (FileOutputStream out = new FileOutputStream(f)) {
+        out.write(new byte[10 + i]);
+      }
+      f.setLastModified(1700000000000L + 10000L * i);
+      copies[i] =
+          new DuplicateScan.Copy(
+              f,
+              java.nio.file.Files.readAttributes(
+                  f.toPath(), java.nio.file.attribute.BasicFileAttributes.class));
+      copies[i].pixels = (i == 1 ? 48 : 12) * 1000000L;
+    }
+    m.prefs.edit().putStringSet("stars", java.util.Set.of(copies[0].file.getPath())).apply();
+    ui.incoming.add(new DuplicateScan.Match(copies[0], copies[1]));
+    ui.incoming.add(new DuplicateScan.Match(copies[0], copies[2]));
+    ui.incoming.add(new DuplicateScan.Match(copies[4], copies[5]));
+    ui.incoming.add(new DuplicateScan.Match(copies[4], copies[6]));
+    ui.applyMatches();
+    ui.search.setText("beach");
+    click(m, "Mark extras");
+    Assert.assertEquals(java.util.Set.of(copies[2]), ui.chosen);
+    ui.incoming.add(new DuplicateScan.Match(copies[0], copies[3]));
+    ui.applyMatches();
+    Assert.assertFalse(ui.chosen.contains(copies[3]));
+    ui.keepPhoto(copies[2]);
+    ui.search.setText("");
+    ui.rule = 2;
+    click(m, "Mark extras");
+    Assert.assertEquals(java.util.Set.of(copies[1], copies[3], copies[5], copies[6]), ui.chosen);
+    ui.rule = 1;
+    ui.selectPhotos();
+    Assert.assertTrue(ui.chosen.contains(copies[4]));
+    Assert.assertFalse(ui.chosen.contains(copies[6]));
+    Assert.assertFalse(ui.chosen.contains(copies[0]));
+    Assert.assertFalse(ui.chosen.contains(copies[2]));
+    ui.rule = 3;
+    Assert.assertSame(copies[3], ui.preferred(ui.visible.get(0)));
+    click(m, "Clear selection");
+    Assert.assertTrue(ui.chosen.isEmpty());
+    Assert.assertTrue(ui.manual.isEmpty());
+    for (DuplicateScan.Copy c : copies) Assert.assertTrue(c.file.exists());
+  }
+
+  @Test
+  public void dockMovesSharedIconsAndResizesContinuously() throws Exception {
+    Main m = start();
+    snap(m, "motionStart");
+    Dock d = m.dock;
+    DockPose home = new DockPose(), browse = new DockPose();
+    d.navigation(home, 0);
+    d.toolbar(browse, false);
+    float last = home.width;
+    for (int i = 0; i <= 10; i++) {
+      d.preview(i / 10f);
+      d.compose();
+      Assert.assertTrue(d.current.width >= last);
+      last = d.current.width;
+      for (int id : new int[] {0, 4}) {
+        Assert.assertEquals(1, d.current.alpha[id], .001);
+        Assert.assertEquals(
+            DockPose.lerp(home.x[id], browse.x[id], d.toolMix), d.current.x[id], .01);
+      }
+      if (i > 0) Assert.assertEquals(d.current.focus, d.current.x[6], .01);
+      if (i == 5) {
+        Assert.assertEquals(0, d.current.label[0], .01);
+        Assert.assertTrue(d.current.alpha[6] > .4f);
+        captureWindow(d, "dockMid153");
+      }
+    }
+    Assert.assertEquals(browse.width, last, .01);
+    d.preview(0);
+    d.compose();
+    Assert.assertEquals(home.width, d.current.width, .01);
+    DockPose swapped = new DockPose(), mid = new DockPose();
+    d.toolbar(swapped, false);
+    swapped.x[13] = browse.x[10];
+    swapped.x[10] = browse.x[13];
+    mid.blend(m, browse, swapped, .5f);
+    Assert.assertEquals((browse.x[13] + browse.x[10]) / 2, mid.x[13], .01);
+    Assert.assertEquals(1, mid.alpha[13], .01);
+    Assert.assertTrue(mid.y[13] * mid.y[10] < 0);
   }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.15.3](https://github.com/sawaransh/LilacFiles/releases/tag/v1.15.3) · 2026-12-18
+
+Android version code 22.
+
+- Pick one photo to keep with a long press or from the full-screen preview. Mark extras across matching groups by pixel count, modification date or file size. Bulk marking respects stars and manual choices.
+- Unmark individual photos during review. Newly discovered matches stay unmarked.
+- Animate the floating bar’s width, shared icons and indicator together when switching to Browse. Reordered tools pass around each other.
+
 ## [1.15.2](https://github.com/sawaransh/LilacFiles/releases/tag/v1.15.2) · 2026-12-17
 
 Android version code 21.

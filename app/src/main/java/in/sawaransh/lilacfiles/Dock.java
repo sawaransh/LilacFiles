@@ -141,6 +141,12 @@ final class Dock extends LinearLayout {
   boolean fromActive;
   boolean dragging;
   ValueAnimator animator;
+  final DockPose current = new DockPose(), nav = new DockPose(), target = new DockPose();
+  DockPose origin;
+  float crossing = 1;
+  // During a page swipe blend directly between the two endpoint layouts.
+  int swipePage = -1;
+  int outlineInset;
 
   Dock(Main m, Dock previous) {
     super(m);
@@ -154,7 +160,14 @@ final class Dock extends LinearLayout {
     ids = tools ? toolIds : destinations;
     active = position(m);
     captions = m.navx.pref("dockLabels", true);
-    setBackground(m.shape(m.raised, 32));
+    setOutlineProvider(
+        new ViewOutlineProvider() {
+          @Override
+          public void getOutline(View view, Outline outline) {
+            outline.setRoundRect(
+                outlineInset, 0, getWidth() - outlineInset, getHeight(), getHeight() / 2f);
+          }
+        });
     setElevation(m.dp(3));
     setPadding(m.dp(5), m.dp(5), m.dp(5), m.dp(5));
     setClipChildren(false);
@@ -163,9 +176,19 @@ final class Dock extends LinearLayout {
     buildTargets();
     slide = active;
     toolMix = tools ? 1 : 0;
-    if (!picking && previous != null && Arrays.equals(previous.destinations, destinations)) {
+    if (previous != null && previous.current.width > 0 && Motion.enabled()) {
       slide = previous.slide;
       toolMix = previous.toolMix;
+      actionMix = previous.actionMix;
+      if (previous.tools != tools
+          || previous.picking != picking
+          || previous.crossing < 1
+          || previous.captions != captions
+          || !Arrays.equals(previous.ids, ids)
+          || previous.toolMix > 0 && previous.toolMix < 1) {
+        origin = previous.current;
+        crossing = 0;
+      }
       settle();
     }
   }
@@ -181,35 +204,34 @@ final class Dock extends LinearLayout {
     }
   }
 
+  // A fixed canvas keeps layout, elevation and the touch regions stable as the capsule changes
+  // width.
   @Override
   protected void onMeasure(int w, int h) {
-    int preferred =
-        m.dp(
-            tools
-                ? Math.max(10 + 50 * toolIds.length, 10 + 32 * destinations.length)
-                : Math.max(260, 10 + 50 * ids.length + (captions ? 58 : 0)));
     super.onMeasure(
         MeasureSpec.makeMeasureSpec(
-            Math.min(preferred, MeasureSpec.getSize(w)), MeasureSpec.EXACTLY),
+            Math.min(m.dp(360), MeasureSpec.getSize(w)), MeasureSpec.EXACTLY),
         h);
   }
 
-  float emphasis(int i) {
-    return Math.max(0, 1 - Math.abs(slide - i));
+  float navWidth() {
+    return Math.min(
+        getWidth(), m.dp(Math.max(260, 10 + 50 * destinations.length + (captions ? 58 : 0))));
+  }
+
+  float toolsWidth() {
+    return Math.min(
+        getWidth(), m.dp(Math.max(10 + 50 * toolIds.length, 10 + 32 * destinations.length)));
   }
 
   float extra() {
     return captions
-        ? Math.min(m.dp(58), Math.max(0, getWidth() - m.dp(10 + 48 * destinations.length)))
+        ? Math.min(m.dp(58), Math.max(0, navWidth() - m.dp(10 + 48 * destinations.length)))
         : 0;
   }
 
   float step() {
-    return (getWidth() - 2 * getPaddingLeft() - extra()) / destinations.length;
-  }
-
-  float center(float page) {
-    return getPaddingLeft() + step() * (page + .5f) + extra() / 2;
+    return (navWidth() - 2 * getPaddingLeft() - extra()) / destinations.length;
   }
 
   boolean rtl() {
@@ -218,15 +240,16 @@ final class Dock extends LinearLayout {
 
   @Override
   protected void onLayout(boolean changed, int l, int t, int r, int b) {
-    // Set hit regions to the settled geometry. Animation only invalidates this small view.
-    int x = getPaddingLeft();
+    float width = tools ? toolsWidth() : navWidth();
+    float edge = (getWidth() - width) / 2 + getPaddingLeft();
+    int x = Math.round(edge);
     for (int i = 0; i < getChildCount(); i++) {
       int next =
-          tools || picking
-              ? getPaddingLeft()
-                  + Math.round(
-                      (getWidth() - 2 * getPaddingLeft()) * (i + 1) / (float) getChildCount())
-              : getPaddingLeft() + Math.round(step() * (i + 1) + (i >= active ? extra() : 0));
+          Math.round(
+              edge
+                  + (tools || picking
+                      ? (width - 2 * getPaddingLeft()) * (i + 1) / getChildCount()
+                      : step() * (i + 1) + (i >= active ? extra() : 0)));
       getChildAt(i)
           .layout(
               rtl() ? getWidth() - next : x,
@@ -235,94 +258,135 @@ final class Dock extends LinearLayout {
               getHeight() - getPaddingBottom());
       x = next;
     }
+    outlineInset = Math.round((getWidth() - (crossing < 1 ? origin.width : width)) / 2);
+    invalidateOutline();
   }
 
-  void glyph(Canvas c, int id, float x, int color, float alpha) {
-    if (alpha <= 0) return;
-    if (glyphs[id] == null) glyphs[id] = m.getDrawable(icons[id]).mutate();
-    Drawable d = glyphs[id];
-    int radius = m.dp(11.5f), cx = Math.round(x), cy = getHeight() / 2;
-    d.setBounds(cx - radius, cy - radius, cx + radius, cy + radius);
-    d.setTint(color);
-    d.setAlpha(Math.round(255 * alpha));
-    d.draw(c);
+  void navigation(DockPose pose, float page) {
+    pose.reset(navWidth());
+    float left = -pose.width / 2 + getPaddingLeft(), step = step(), extra = extra();
+    pose.focus = left + step * (page + .5f) + extra / 2;
+    pose.radius = (step + extra) / 2;
+    for (int i = 0; i < destinations.length; i++) {
+      int id = destinations[i];
+      float k = Math.max(0, 1 - Math.abs(page - i)), w = step + extra * k, cx = left + w / 2;
+      left += w;
+      if (captions && extra >= m.dp(30) && k > 0) {
+        text.setTextSize(m.dp(13));
+        float size =
+            m.dp(13)
+                * Math.min(
+                    1, (step + extra - m.dp(36)) / Math.max(1, text.measureText(labels[id])));
+        text.setTextSize(size);
+        cx -= (text.measureText(labels[id]) + m.dp(6)) * k * k / 2;
+        pose.size[id] = size;
+        pose.label[id] = Math.max(0, 2 * k - 1);
+      }
+      pose.icon(id, cx, m.blend(m.sub, m.onAccent, k), 1);
+    }
+  }
+
+  void toolbar(DockPose pose, boolean selection) {
+    int[] slots = selection ? actions : toolIds;
+    pose.reset(selection ? navWidth() : toolsWidth());
+    float spacing = (pose.width - 2 * getPaddingLeft()) / slots.length;
+    pose.radius = Math.min(m.dp(23), spacing / 2 - m.dp(1));
+    pose.opacity = 0;
+    pose.focus = 0;
+    for (int i = 0; i < slots.length; i++) {
+      float x = spacing * (i - (slots.length - 1) / 2f);
+      boolean accent = selection ? i == 2 : slots[i] == 6;
+      if (accent) {
+        pose.centerAction = slots[i];
+        pose.focus = x;
+        pose.opacity = 1;
+      }
+      pose.icon(
+          slots[i],
+          x,
+          accent ? m.onAccent : m.fg,
+          tools && !selection && !getChildAt(i).isEnabled() ? .38f : 1);
+    }
+  }
+
+  void compose() {
+    if (crossing < 1) {
+      if (tools || picking) toolbar(target, picking);
+      else navigation(target, active);
+      current.blend(m, origin, target, crossing);
+    } else if (actionMix == 1 || toolMix == 1) toolbar(current, actionMix == 1);
+    else if (toolMix > 0 || actionMix > 0) {
+      navigation(nav, swipePage >= 0 ? swipePage : slide);
+      toolbar(target, actionMix > 0);
+      current.blend(m, nav, target, Math.max(actionMix, toolMix));
+    } else navigation(current, slide);
   }
 
   @Override
   protected void dispatchDraw(Canvas c) {
-    float width = getWidth(), mid = getHeight() / 2f, pad = getPaddingLeft();
-    float toolStep = (width - 2 * pad) / toolIds.length;
-    int plus = -1;
-    for (int i = 0; i < toolIds.length; i++) if (toolIds[i] == 6) plus = i;
-    float end = pad + toolStep * (Math.max(0, plus) + .5f);
-    float x = center(slide) * (1 - toolMix) + end * toolMix;
-    x += (width / 2 - x) * actionMix;
-    if (rtl()) x = width - x;
-    float half =
-        ((step() + extra()) * (1 - toolMix) + Math.min(m.dp(46), toolStep - m.dp(2)) * toolMix) / 2;
-    half += (m.dp(23) - half) * actionMix;
-    paint.setColor(m.accent);
-    if (plus < 0) paint.setAlpha(Math.round(255 * (1 - toolMix)));
-    c.drawRoundRect(x - half, pad, x + half, getHeight() - pad, mid, mid, paint);
-    float navAlpha = (1 - toolMix) * (1 - actionMix);
-    if (navAlpha > 0) {
-      float left = pad;
-      for (int i = 0; i < destinations.length; i++) {
-        int id = destinations[i];
-        float k = emphasis(i), w = step() + extra() * k;
-        float cx = rtl() ? width - left - w / 2 : left + w / 2;
-        left += w;
-        float size =
-            Math.min(
-                m.dp(13),
-                m.dp(13)
-                    * (step() + extra() - m.dp(36))
-                    / Math.max(1, text.measureText(labels[id])));
-        boolean show = captions && extra() >= m.dp(30);
-        if (show) {
-          text.setTextSize(size);
-          float labelWidth = text.measureText(labels[id]);
-          float offset = (labelWidth + m.dp(6)) * k * k / 2 * (rtl() ? -1 : 1);
-          cx -= offset;
-          text.setColor(m.onAccent);
-          text.setAlpha(Math.round(255 * navAlpha * Math.max(0, 2 * k - 1)));
-          c.drawText(
-              labels[id],
-              cx + (rtl() ? -m.dp(17) - labelWidth : m.dp(17)),
-              mid - (text.ascent() + text.descent()) / 2,
-              text);
-          text.setTextSize(m.dp(13));
-        }
-        glyph(c, id, cx, m.blend(m.sub, m.onAccent, k), navAlpha);
-      }
+    compose();
+    float mid = getHeight() / 2f,
+        center = getWidth() / 2f,
+        pad = getPaddingLeft(),
+        sign = rtl() ? -1 : 1;
+    int inset = Math.round((getWidth() - current.width) / 2);
+    if (inset != outlineInset) {
+      outlineInset = inset;
+      invalidateOutline();
     }
-    if (toolMix > 0)
-      for (int i = 0; i < toolIds.length; i++) {
-        float cx = pad + toolStep * (i + .5f);
-        glyph(
-            c,
-            toolIds[i],
-            rtl() ? width - cx : cx,
-            i == plus ? m.onAccent : m.fg,
-            toolMix * (tools && !getChildAt(i).isEnabled() ? .38f : 1f));
+    paint.setColor(m.raised);
+    c.drawRoundRect(
+        center - current.width / 2, 0, center + current.width / 2, getHeight(), mid, mid, paint);
+    float x = center + sign * current.focus;
+    paint.setColor(m.accent);
+    paint.setAlpha(Math.round(255 * current.opacity));
+    c.drawRoundRect(
+        x - current.radius, pad, x + current.radius, getHeight() - pad, mid, mid, paint);
+    int radius = m.dp(11.5f);
+    for (int id = 0; id < icons.length; id++) {
+      float alpha = current.alpha[id];
+      if (alpha <= 0) continue;
+      float cx = center + sign * current.x[id];
+      if (id < pages.length && current.label[id] > 0) {
+        text.setTextSize(current.size[id]);
+        text.setColor(m.onAccent);
+        text.setAlpha(Math.round(255 * current.label[id]));
+        c.drawText(
+            labels[id],
+            cx + (rtl() ? -m.dp(17) - text.measureText(labels[id]) : m.dp(17)),
+            mid - (text.ascent() + text.descent()) / 2,
+            text);
       }
-    if (actionMix > 0) {
-      float spacing = (width - 2 * pad) / 5;
-      for (int i = 0; i < actions.length; i++) {
-        float cx = pad + spacing * (i + .5f);
-        cx += (width / 2 - cx) * .15f * (1 - actionMix);
-        glyph(c, actions[i], rtl() ? width - cx : cx, i == 2 ? m.onAccent : m.fg, actionMix);
+      if (glyphs[id] == null) {
+        glyphs[id] = m.getDrawable(icons[id]).mutate();
+        glyphs[id].setBounds(-radius, -radius, radius, radius);
       }
+      Drawable d = glyphs[id];
+      d.setTint(current.color[id]);
+      d.setAlpha(Math.round(255 * alpha));
+      c.save();
+      c.translate(cx, mid + current.y[id]);
+      float scale = .72f + .28f * alpha;
+      c.scale(scale, scale);
+      if (id == 6 && alpha < 1) c.rotate(-30 * (1 - alpha));
+      d.draw(c);
+      c.restore();
     }
     super.dispatchDraw(c);
   }
 
   void preview(float distance) {
     if (animator != null) animator.cancel();
+    crossing = 1;
     slide =
         Math.max(
             0, Math.min(destinations.length - 1, active + Math.max(-1, Math.min(1, distance))));
-    if (tools) toolMix = Math.max(0, 1 - Math.abs(distance) * 2);
+    int next = active + (distance > 0 ? 1 : -1);
+    swipePage = tools && next >= 0 && next < destinations.length ? next : active;
+    float t = Math.min(1, Math.abs(distance));
+    t = t * t * (3 - 2 * t);
+    toolMix =
+        tools ? 1 - t : next >= 0 && next < destinations.length && destinations[next] == 1 ? t : 0;
     invalidate();
   }
 
@@ -330,7 +394,10 @@ final class Dock extends LinearLayout {
     if (animator != null) animator.cancel();
     float from = slide, mix = toolMix, target = tools ? 1 : 0;
     float oldActions = actionMix, newActions = picking ? 1 : 0;
-    if (!Motion.enabled() || (from == active && mix == target && oldActions == newActions)) {
+    float initial = crossing;
+    if (!Motion.enabled()
+        || (initial == 1 && from == active && mix == target && oldActions == newActions)) {
+      crossing = 1;
       actionMix = newActions;
       slide = active;
       toolMix = target;
@@ -338,11 +405,14 @@ final class Dock extends LinearLayout {
       return;
     }
     animator = ValueAnimator.ofFloat(0, 1);
-    animator.setDuration(260);
-    animator.setInterpolator(Motion.EASE);
+    animator.setDuration(initial < 1 ? 310 : 245);
+    animator.setInterpolator(
+        initial < 1 ? new android.view.animation.PathInterpolator(.32f, 0, .15f, 1) : Motion.EASE);
     animator.addUpdateListener(
         a -> {
           float f = (float) a.getAnimatedValue();
+          crossing = initial + (1 - initial) * f;
+          if (f == 1) origin = null;
           slide = from + (active - from) * f;
           toolMix = mix + (target - mix) * f;
           actionMix = oldActions + (newActions - oldActions) * f;
@@ -486,6 +556,8 @@ final class Dock extends LinearLayout {
   }
 
   void track(float x) {
+    swipePage = -1;
+    crossing = 1;
     if (tools) {
       float dx = (x - start) * (rtl() ? -1 : 1);
       slide = Math.max(0, Math.min(destinations.length - 1, active + dx / step()));

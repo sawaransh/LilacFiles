@@ -21,6 +21,10 @@ final class Duplicates extends BaseAdapter {
   final List<Object> rows = new ArrayList<>();
   final List<Group> visible = new ArrayList<>();
   final Set<Group> automatic = new HashSet<>();
+  final Set<Group> manual = new HashSet<>();
+  final String[] keepRules = {"Most pixels", "Newest", "Oldest", "Largest file"};
+  int rule;
+  boolean choosingRule;
   final Set<Copy> chosen = new LinkedHashSet<>();
   final Map<Copy, Group> membership = new HashMap<>();
   final DateFormat date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
@@ -218,6 +222,7 @@ final class Duplicates extends BaseAdapter {
     scanning = true;
     incoming.clear();
     dirty = false;
+    manual.clear();
     automatic.clear();
     chosen.clear();
     if (similar) {
@@ -238,7 +243,8 @@ final class Duplicates extends BaseAdapter {
     m.hint(
         footer,
         similar
-            ? "Comparing composition and colors on this device. Review each match individually."
+            ? "Comparing composition and colors on this device. Choose what to keep, then review"
+                + " the rest."
             : "Comparing file contents in this folder and its subfolders. Empty files and the Bin"
                 + " are skipped.");
     m.add(footer, m.pill(ic_close, "Cancel scan", m.raised, m.fg, m::close));
@@ -313,6 +319,8 @@ final class Duplicates extends BaseAdapter {
 
   void applyMatches() {
     if (dialog != m.dialog
+        || choosingRule
+        || preview != null
         || review
         || moving
         || scrolling
@@ -349,6 +357,8 @@ final class Duplicates extends BaseAdapter {
   void moved(Set<File> removed) {
     moving = false;
     review = false;
+    manual.clear();
+    automatic.clear();
     for (Group g : result.groups) g.files.removeIf(c -> removed.contains(c.file));
     result.groups.removeIf(g -> g.files.size() < 2);
     chosen.clear();
@@ -378,7 +388,9 @@ final class Duplicates extends BaseAdapter {
       visible.add(group);
       rows.add(group);
       rows.addAll(group.files);
-      total += group.savings();
+      if (similar) {
+        for (Copy c : group.files) total += c.size;
+      } else total += group.savings();
     }
     String detail =
         visible.isEmpty()
@@ -389,7 +401,9 @@ final class Duplicates extends BaseAdapter {
                 : "No matching groups")
             : visible.size()
                 + (visible.size() == 1 ? " group" : " groups")
-                + (similar ? " · Review each photo" : " · " + m.size(total) + " in extra copies");
+                + (similar
+                    ? " · " + m.size(total) + " in photos"
+                    : " · " + m.size(total) + " in extra copies");
     summary.setText(
         (review ? "Check the marked copies before moving them." : detail)
             + (result.skipped > 0 ? " · " + result.skipped + " skipped" : ""));
@@ -403,6 +417,91 @@ final class Duplicates extends BaseAdapter {
     automatic.add(g);
     chosen.addAll(g.files);
     chosen.remove(keep);
+  }
+
+  Copy preferred(Group g) {
+    Comparator<Copy> byTime = Comparator.comparingLong(c -> c.time);
+    Comparator<Copy> rank;
+    switch (rule) {
+      case 1:
+        rank = byTime;
+        break;
+      case 2:
+        rank = byTime.reversed();
+        break;
+      case 3:
+        rank = Comparator.comparingLong(c -> c.size);
+        break;
+      default:
+        rank = Comparator.comparingLong(c -> c.pixels);
+    }
+    return Collections.max(
+        g.files,
+        rank.thenComparingLong(c -> c.pixels).thenComparingLong(c -> c.size).thenComparing(byTime));
+  }
+
+  void markOthers(Group group, Copy keep, Set<String> stars) {
+    for (Copy c : group.files) {
+      if (c == keep || stars.contains(c.file.getPath())) chosen.remove(c);
+      else chosen.add(c);
+    }
+  }
+
+  void keepPhoto(Copy keep) {
+    Group group = membership.get(keep);
+    if (group == null || review || moving) return;
+    manual.add(group);
+    markOthers(group, keep, m.stars());
+    refreshMarks();
+  }
+
+  void refreshMarks() {
+    notifyDataSetChanged();
+    actions();
+  }
+
+  void selectPhotos() {
+    if (review || moving) return;
+    if (m.ui.hasCallbacks(filter)) {
+      m.ui.removeCallbacks(filter);
+      rebuild(false);
+    }
+    Set<String> stars = m.stars();
+    for (Group group : visible)
+      if (!manual.contains(group)) markOthers(group, preferred(group), stars);
+    refreshMarks();
+    if (chosen.isEmpty()) m.toast("No extras to mark in these groups");
+  }
+
+  void photoTools() {
+    LinearLayout row = m.add(footer, m.row());
+    TextView ruleButton =
+        m.put(row, m.one("Keep · " + keepRules[rule] + " ▾", 14, m.onChip, true), 0, 48, 1.2f);
+    ruleButton.setGravity(Gravity.CENTER);
+    m.touch(
+        ruleButton,
+        m.chip,
+        24,
+        () -> {
+          PopupMenu menu = new PopupMenu(m, ruleButton);
+          for (int i = 0; i < keepRules.length; i++)
+            menu.getMenu().add(0, i, i, "Keep · " + keepRules[i]);
+          menu.setOnMenuItemClickListener(
+              item -> {
+                rule = item.getItemId();
+                actions();
+                return true;
+              });
+          choosingRule = true;
+          menu.setOnDismissListener(
+              popup -> {
+                choosingRule = false;
+                applyMatches();
+              });
+          menu.show();
+        });
+    m.gap(row, 8);
+    m.put(row, m.pill(0, "Mark extras", m.raised, m.fg, this::selectPhotos), 0, WRAP, 1);
   }
 
   void actions() {
@@ -420,6 +519,7 @@ final class Duplicates extends BaseAdapter {
       m.add(footer, m.pill(ic_check, "Done", m.chip, m.onChip, m::close));
       return;
     }
+    if (!review && similar && !visible.isEmpty()) photoTools();
     if (!review && !similar) {
       LinearLayout row = m.add(footer, m.row());
       m.put(
@@ -456,11 +556,25 @@ final class Duplicates extends BaseAdapter {
           1);
     }
     if (chosen.isEmpty()) {
+      if (similar && !manual.isEmpty()) {
+        m.add(
+            footer,
+            m.pill(
+                ic_undo,
+                "Reset manual choices",
+                m.panel,
+                m.onChip,
+                () -> {
+                  manual.clear();
+                  actions();
+                }));
+        return;
+      }
       m.hint(
           footer,
           similar
-              ? "Tap a thumbnail to compare. Swipe between photos and mark only the ones you want"
-                  + " to remove."
+              ? "Mark extras in matching groups. Stars and manual choices stay safe. Hold a photo"
+                  + " to keep it and mark the rest."
               : "Tap copies to mark them or select extras in the groups shown. One copy always"
                   + " stays.");
       return;
@@ -468,7 +582,11 @@ final class Duplicates extends BaseAdapter {
     long bytes = 0;
     for (Copy c : chosen) bytes += c.size;
     if (review)
-      m.hint(footer, "Only marked files move to the Bin. Space is freed when you empty it.");
+      m.hint(
+          footer,
+          similar
+              ? "Tap a marked photo to spare it. Only marked photos move to the Bin."
+              : "Only marked files move to the Bin. Space is freed when you empty it.");
     else m.gap(footer, 8);
     LinearLayout bar = m.add(footer, m.row());
     if (!review)
@@ -477,6 +595,7 @@ final class Duplicates extends BaseAdapter {
           ic_close,
           "Clear selection",
           () -> {
+            manual.clear();
             automatic.clear();
             chosen.clear();
             notifyDataSetChanged();
@@ -569,6 +688,26 @@ final class Duplicates extends BaseAdapter {
           0,
           WRAP,
           1);
+      if (!review && similar) {
+        boolean hasMarks = !Collections.disjoint(chosen, g.files);
+        m.put(
+            row,
+            m.pill(
+                0,
+                hasMarks ? "Clear group" : "Mark group",
+                m.chip,
+                m.onChip,
+                () -> {
+                  if (moving) return;
+                  manual.add(g);
+                  if (hasMarks) for (Copy c : g.files) chosen.remove(c);
+                  else markOthers(g, preferred(g), m.stars());
+                  refreshMarks();
+                }),
+            WRAP,
+            WRAP,
+            0);
+      }
       if (!review && !similar)
         m.button(
             row,
@@ -600,6 +739,12 @@ final class Duplicates extends BaseAdapter {
     if (similar) {
       image.setContentDescription("Preview " + c.file.getName());
       image.setOnClickListener(v -> preview(c));
+      if (!review)
+        image.setOnLongClickListener(
+            v -> {
+              keepPhoto(c);
+              return true;
+            });
     }
     m.gap(row, 12);
     LinearLayout info = m.put(row, m.col(), 0, WRAP, 1);
@@ -608,7 +753,16 @@ final class Duplicates extends BaseAdapter {
       name.setMaxLines(2);
       name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
       m.gap(info, 4);
-      m.add(info, m.one(m.size(c.size), 13, m.accent, true));
+      m.add(
+          info,
+          m.one(
+              m.size(c.size)
+                  + (c.pixels > 0
+                      ? " · " + String.format(Locale.getDefault(), "%.1f MP", c.pixels / 1000000d)
+                      : ""),
+              13,
+              m.accent,
+              true));
     }
     TextView folder = m.add(info, m.label(relative(c.file.getParentFile()), 13, m.sub, false));
     if (similar) {
@@ -632,8 +786,28 @@ final class Duplicates extends BaseAdapter {
         26,
         0);
     int fill = selected ? m.chip : m.panel;
-    if (review) row.setBackground(m.shape(fill, 20));
-    else m.touch(row, fill, 20, () -> toggle(c));
+    if (review && similar && selected)
+      m.touch(
+          row,
+          fill,
+          20,
+          () -> {
+            if (moving) return;
+            manual.add(g);
+            chosen.remove(c);
+            if (chosen.isEmpty()) back();
+            else rebuild(false);
+          });
+    else if (review) row.setBackground(m.shape(fill, 20));
+    else {
+      m.touch(row, fill, 20, () -> toggle(c));
+      if (similar)
+        row.setOnLongClickListener(
+            v -> {
+              keepPhoto(c);
+              return true;
+            });
+    }
     if (!review) Motion.press(row, .978f);
     row.setStateDescription(selected ? "Marked for Bin" : "Keep");
     row.setSelected(selected);
@@ -657,6 +831,7 @@ final class Duplicates extends BaseAdapter {
       chosen.add(c);
     }
     if (m.navx.pref("haptic", true)) list.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    if (similar) manual.add(g);
     automatic.remove(g);
     notifyDataSetChanged();
     actions();

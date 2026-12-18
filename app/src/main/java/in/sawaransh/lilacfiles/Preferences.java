@@ -394,8 +394,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Tap Feedback beside Support to suggest a feature, report a bug or browse existing"
-                  + " issues. Review your draft on GitHub before submitting.");
+              "Mark extra photos across groups, keep a favorite with a long press and review before"
+                  + " moving anything to the Bin. The floating bar now glides into Browse tools.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);
