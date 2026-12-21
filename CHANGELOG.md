@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.0 · Unreleased
+
+Android version code 23.
+
+- Copy multiple paths to one line, individually quoted for shell commands (#1).
+- View embedded album artwork and read embedded MP3 and FLAC lyrics during playback (#2).
+- Choose pure black AMOLED or AMOLED with monochrome controls in Look & Feel (#3).
+- Find Exact duplicates in Storage cleaner and folder menus. Removed the redundant sidebar shortcut (#4).
+- Pick folders and exclude subfolders before comparing similar photos. Review matches across all checked folders (#5).
+- **Bin items now expire after 30 days by default.** Each item has a separate timer. For older items, Lilac uses the date of the Bin folder it created for that item. Change automatic cleanup in Memory & Storage. Empty bin asks for confirmation before permanently deleting the listed items (#6).
+
 ## [1.15.3](https://github.com/sawaransh/LilacFiles/releases/tag/v1.15.3) · 2026-12-18
 
 Android version code 22.

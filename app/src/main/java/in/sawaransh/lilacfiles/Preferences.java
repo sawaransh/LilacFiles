@@ -410,8 +410,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Mark extra photos across groups, keep a favorite with a long press and review before"
-                  + " moving anything to the Bin. The floating bar now glides into Browse tools.");
+              "Choose folders for Similar photos, copy multiple paths, try two AMOLED themes and"
+                  + " see album art and lyrics. Find Exact duplicates in Storage cleaner. Bin items"
+                  + " now expire after 30 days by default. Change this in Memory & Storage.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

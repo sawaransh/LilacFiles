@@ -64,6 +64,8 @@ Images and Videos open newest first by modification time. Use the folder button 
 
 Swipe between photos, double-tap or pinch to zoom, swipe up at normal zoom for details and down to return. Large images are sampled to fit a bounded memory budget. Animated formats show a still preview.
 
+The music player shows embedded cover art when Android can read it. Tap **Lyrics** to read embedded plain lyrics in MP3 (ID3v2.3 or v2.4 USLT) and FLAC files. Tap **Cover** to return. Music keeps playing while you read.
+
 During video playback, double-tap either side to jump ten seconds. Drag horizontally to scrub, vertically on the left for window brightness, or vertically on the right for player volume. The speed button cycles through rates. Captions depend on tracks exposed by the Android player.
 
 ## Selection and gestures
@@ -71,6 +73,10 @@ During video playback, double-tap either side to jump ten seconds. Drag horizont
 Pinch inward in a grid to fit more files per row. Spread two fingers to enlarge the tiles. Gallery and file grids remember separate column counts. To turn this off, go to **Settings → Navigation bars → Pinch to resize grids**. Pinching is inactive in split view, lists and selection mode.
 
 When Android provides predictive back progress, drag from the screen edge to preview the motion and reverse the gesture to cancel. Swipe down from a sheet handle to dismiss it.
+
+**Bin** keeps each item for 30 days by default. Tap an item’s menu to see when it was moved and when it becomes eligible for permanent deletion. Lilac checks on opening the app and the Bin, and asks Android to check daily in the background. Android can delay background work. The boot permission lets Android retain that schedule across restarts.
+
+Turn off **Settings → Memory & Storage → Auto-delete Bin items after 30 days** to keep items until you restore or permanently delete them. Turning it back on removes overdue items. For items from older versions, Lilac uses the date of the individual Bin folder created at the time of the move. **Empty bin** asks you to confirm the number of items. It permanently deletes all tracked items, including folders and their contents.
 
 Moving items to the Bin, deleting private copies and permanently deleting files show a top banner. Batch operations show the number processed. Check the final count for any skipped files. Tap or swipe up on the completed banner to dismiss it early.
 
@@ -87,6 +93,8 @@ Search from Home for all indexed files or from Browse for the current folder. Co
 Tap **Clean up** or the storage flower on Home. Review files of 100 MB or more, downloads older than 90 days, APK installers and zero-byte files. These categories can overlap. Hold a file to select it and use the Bin action to review the move. Storage is reclaimed after emptying the Bin.
 
 **Similar photos** compares small previews locally by shape, color and brightness patterns. Open it from **Home → Clean up** for the entire library or **Browse → More options → Compare similar photos** for one folder and its subfolders.
+
+Choose folders before scanning. Uncheck **Internal storage** to start with none selected. Check a folder to include its contents and subfolders. Tap its arrow to exclude specific subfolders. A minus sign means part of a folder is selected. Tap **Scan photos** to compare across all included folders. **Scan again** lets you change that selection.
 
 Start reviewing as soon as the first match appears. Similar photos can differ, so nothing is marked until you choose.
 
@@ -118,10 +126,10 @@ Search by name or folder. A match brings up the entire group so you can compare 
 
 1. Tap **Connect storage**. Browsing shared files requires Android’s All files access. Android still restricts some directories. Local file management works offline. The internet permission lets Lilac check GitHub releases manually or when either update switch is enabled.
 2. In Browse, choose **More → New tab**. The tab strip appears when two or more tabs are open. Long-press a tab to clone, reorder or close tabs. Tap the folder title to enter a path. Long-press it to copy the path.
-3. Tap a file name to open it. Tap the icon or hold the row to select it. Hold and drag across rows or tiles to select a range. Drag back to shrink it, or start on a selected item to deselect a range. Hold near the top or bottom to scroll. You can also hold another row to extend the selection. Select multiple items and use **More** for batch rename, tags, ZIP, share and invert.
+3. Tap a file name to open it. Tap the icon or hold the row to select it. Hold and drag across rows or tiles to select a range. Drag back to shrink it, or start on a selected item to deselect a range. Hold near the top or bottom to scroll. You can also hold another row to extend the selection. Select multiple items and use **More** for batch rename, tags, ZIP, share and invert. **Copy path** copies selected paths in order as one line of single-quoted shell arguments, for example `'/Music/Track 01.mp3' '/Music/Track 02.mp3'`.
 4. Tap the split icon to browse two folders. Tap the inactive header to switch the active panel. Hold a file icon and drag onto a folder or panel header, then choose **Copy here** or **Move here**. Alternatively select items and use the transfer button in the destination header.
 5. Open **More** to undo the last move or rename. Copies get a numbered suffix on name collisions. A stopped batch keeps already completed changes. Keep the app open during transfers.
-6. In **Settings → Behaviour**, choose pull-down behaviour, per-folder layout, thumbnails, haptics and other controls. Under **Look & Feel**, turn **Phone colours** on to replace the default lilac palette with your system colours. **Other storage & cloud** connects Android document providers. Import a copy for local editing, then use **Save a copy to…** to export.
+6. In **Settings → Behaviour**, choose pull-down behaviour, per-folder layout, thumbnails, haptics and other controls. Under **Look & Feel**, turn **Phone colours** on to replace the default lilac palette with your system colours. Choose **AMOLED** for a pure black background or **AMOLED · Monochrome** for a grayscale interface. Monochrome pauses phone colours until you change themes. **Other storage & cloud** connects Android document providers. Import a copy for local editing, then use **Save a copy to…** to export.
 
 **Before uninstalling or clearing data**, use **Settings → Data & Backup → Recover previous files** if you used Workspace in earlier versions. This copies your private files, including hidden items, into a new shared folder. **Recover previous Bin** copies deleted items separately. These options appear only when previous data exists. Restore any current Bin items you need. Lilac stores these in `.LilacBin` with original paths recorded in app preferences. Clearing data loses that mapping.
 
