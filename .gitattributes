@@ -5,3 +5,4 @@ gradlew text eol=lf
 *.properties text eol=lf
 *.png binary
 *.jar binary
+docs/showcase/tour.svg linguist-generated=true -diff
