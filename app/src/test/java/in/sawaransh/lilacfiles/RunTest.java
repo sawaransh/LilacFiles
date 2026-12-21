@@ -2122,4 +2122,30 @@ public class RunTest {
         .compress(Bitmap.CompressFormat.PNG, 100, png);
     Assert.assertEquals(1024, AudioTags.decode(png.toByteArray()).getWidth());
   }
+
+  @Test
+  public void oledPalette() throws Exception {
+    Main m = start();
+    m.settings();
+    click(m, "Look & Feel");
+    m.prefs.edit().putBoolean("dyn", true).apply();
+    click(m, "AMOLED · Monochrome");
+    Assert.assertTrue(m.dark);
+    Assert.assertEquals(Color.BLACK, m.bg);
+    for (int[] set :
+        new int[][] {
+          m.tints,
+          m.pastels,
+          new int[] {m.fg, m.chip, m.accent, m.onAccent, m.panel, m.sub, m.onChip}
+        })
+      for (int c : set) {
+        Assert.assertEquals(Color.red(c), Color.green(c));
+        Assert.assertEquals(Color.blue(c), Color.green(c));
+      }
+    click(m, "AMOLED");
+    Assert.assertEquals(Color.BLACK, m.bg);
+    Assert.assertTrue(m.prefs.getBoolean("dyn", false));
+    click(m, "Light");
+    Assert.assertFalse(m.dark);
+  }
 }

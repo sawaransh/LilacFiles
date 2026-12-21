@@ -438,8 +438,8 @@ public class Main extends Activity {
 
   void colors() {
     int mode = prefs.getInt("mode", 0);
-    dark = mode == 0 ? (getResources().getConfiguration().uiMode & 48) == 32 : mode == 2;
-    boolean dyn = prefs.getBoolean("dyn", false);
+    dark = mode == 0 ? (getResources().getConfiguration().uiMode & 48) == 32 : mode >= 2;
+    boolean dyn = mode != 4 && prefs.getBoolean("dyn", false);
     bg = dark ? 0xff17141d : 0xfffaf8fc;
     fg = dark ? 0xffedeaf3 : 0xff201c29;
     sub = dark ? 0xffc9c3d2 : 0xff625d6b;
@@ -461,12 +461,18 @@ public class Main extends Activity {
           getColor(
               dark ? android.R.color.system_neutral2_200 : android.R.color.system_neutral2_700);
     }
+    if (mode >= 3) bg = Color.BLACK;
+    if (mode == 4) {
+      fg = 0xffeeeeee;
+      sub = 0xffbdbdbd;
+      accent = 0xffd8d8d8;
+    }
     panel = dark ? blend(bg, fg, .065f) : Color.WHITE;
     raised = blend(bg, accent, dark ? .12f : .07f);
     line = blend(bg, fg, .14f);
     chip = blend(bg, accent, dark ? .25f : .19f);
     onChip = blend(fg, accent, .38f);
-    onAccent = dark ? 0xff211931 : Color.WHITE;
+    onAccent = mode == 4 ? 0xff161616 : dark ? 0xff211931 : Color.WHITE;
     pastels =
         new int[] {
           0xffd7e7ff, 0xffffdbe6, 0xfff8e7b6, 0xffd0efdc, 0xffeadfff, 0xfffddfc9, 0xffe4e5ed
@@ -478,8 +484,8 @@ public class Main extends Activity {
     if (dark)
       for (int i = 0; i < 7; i++) {
         int c = pastels[i];
-        pastels[i] = blend(bg, tints[i], .48f);
-        tints[i] = c;
+        pastels[i] = mode == 4 ? Color.rgb(35 + i, 35 + i, 35 + i) : blend(bg, tints[i], .48f);
+        tints[i] = mode == 4 ? Color.rgb(206 + i, 206 + i, 206 + i) : c;
       }
     frame.setBackgroundColor(bg);
     systemBars(getWindow());

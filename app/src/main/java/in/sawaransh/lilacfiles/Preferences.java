@@ -224,8 +224,14 @@ final class Preferences {
       LinearLayout brand = m.add(box, m.col());
       brand.setGravity(Gravity.CENTER);
       m.gap(brand, 7);
-      ImageView badge = m.put(brand, m.icon(mark, 0xffe1ccfa), 72, 72, 0);
-      badge.setBackground(m.shape(0xff321352, 36));
+      ImageView badge =
+          m.put(
+              brand,
+              m.icon(mark, m.prefs.getInt("mode", 0) == 4 ? m.accent : 0xffe1ccfa),
+              72,
+              72,
+              0);
+      badge.setBackground(m.shape(m.prefs.getInt("mode", 0) == 4 ? m.chip : 0xff321352, 36));
 
       m.gap(brand, 14);
       m.put(brand, m.label("Lilac Files", 21, m.fg, true), WRAP, WRAP, 0);
@@ -340,28 +346,32 @@ final class Preferences {
           break;
         case 4:
           group("Theme");
-          String[] modes = {"System", "Light", "Dark"};
-          for (int i = 0; i < 3; i++) {
+          String[] modes = {"System", "Light", "Dark", "AMOLED", "AMOLED · Monochrome"};
+          for (int i = 0; i < modes.length; i++) {
             int n = i;
             item(
                 m.prefs.getInt("mode", 0) == i ? ic_check_circle_fill : ic_radio_button_unchecked,
                 modes[i],
-                i == 0 ? 1 : i == 2 ? 2 : 0,
+                i == 0 ? 1 : i == modes.length - 1 ? 2 : 0,
                 () -> {
                   m.prefs.edit().putInt("mode", n).apply();
                   recolor();
                 });
           }
           group("Colours");
-          boolean dyn = m.navx.pref("dyn", false);
-          item(
-              ic_palette,
-              "Phone colours · " + (dyn ? "On" : "Off"),
-              3,
-              () -> {
-                m.prefs.edit().putBoolean("dyn", !dyn).apply();
-                recolor();
-              });
+          if (m.prefs.getInt("mode", 0) == 4)
+            m.hint(box, "Monochrome pauses phone colours until you switch themes.");
+          else {
+            boolean dyn = m.navx.pref("dyn", false);
+            item(
+                ic_palette,
+                "Phone colours · " + (dyn ? "On" : "Off"),
+                3,
+                () -> {
+                  m.prefs.edit().putBoolean("dyn", !dyn).apply();
+                  recolor();
+                });
+          }
           m.navx.toggle(box, "wideMedia", "Black media background", true);
           break;
         case 5:
