@@ -215,6 +215,10 @@ final class Navigator {
           item.setStateDescription(next ? "On" : "Off");
 
           m.prefs.edit().putBoolean(key, next).apply();
+          if (key.equals(BinCleanup.ENABLED)) {
+            BinCleanup.sync(m);
+            m.settingsUi.refreshOnClose = true;
+          }
           if (key.equals("dockLabels")) m.updateFooter(false);
           if (key.equals("autoDual")) {
             m.prefs.edit().remove("split").apply();

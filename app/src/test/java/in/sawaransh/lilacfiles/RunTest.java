@@ -68,6 +68,7 @@ public class RunTest {
   static final String[] panels = {"home", "browse", "split"};
 
   void snap(Main m, String name) throws Exception {
+    if (m.page == 3) waitJob(m);
     m.homeIndex.worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
     m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(500, TimeUnit.MILLISECONDS);
@@ -2198,5 +2199,105 @@ public class RunTest {
     ui.back();
     Assert.assertNull(ui.picker);
     Assert.assertEquals(2, ui.result.count);
+  }
+
+  @Test
+  public void binExpirationAndToggle() throws Exception {
+    Main m = start();
+    waitJob(m);
+    String label = "Auto-delete Bin items after 30 days";
+    Assert.assertTrue(m.prefs.getBoolean(BinCleanup.ENABLED, true));
+    File first = new File(m.root, "old"), second = new File(m.root, "new");
+    first.createNewFile();
+    second.createNewFile();
+    second.setLastModified(12345678);
+    m.startDeletion(java.util.List.of(first, second), false, false);
+    waitJob(m);
+    File bin = m.bin(m.root);
+    java.util.List<File> items = BinCleanup.items(m.prefs, bin);
+    Assert.assertEquals(2, items.size());
+    File old = items.get(0).getName().equals("old") ? items.get(0) : items.get(1);
+    File recent = items.get(0).equals(old) ? items.get(1) : items.get(0);
+    String time = BinCleanup.timeKey(old.getParentFile());
+    String newTime = BinCleanup.timeKey(recent.getParentFile());
+    long stamp = m.prefs.getLong(newTime, 0);
+    Assert.assertTrue(stamp > 0);
+    long now = System.currentTimeMillis();
+    m.prefs.edit().putLong(time, now - BinCleanup.AGE + 1).apply();
+    Assert.assertEquals(0, BinCleanup.expire(m.prefs, m.root, now, () -> true));
+    m.settings();
+    click(m, "Memory & Storage");
+    click(m, label);
+    Assert.assertFalse(m.prefs.getBoolean(BinCleanup.ENABLED, true));
+    Assert.assertEquals(0, BinCleanup.expire(m.prefs, m.root, now + 1, () -> true));
+    Assert.assertTrue(old.exists());
+    click(m, label);
+    waitJob(m);
+    Assert.assertFalse(old.exists());
+    Assert.assertFalse(m.prefs.contains(time));
+    Assert.assertTrue(recent.exists());
+    Assert.assertEquals(stamp, m.prefs.getLong(newTime, 0));
+    m.close();
+    m.restore(java.util.List.of(recent));
+    waitJob(m);
+    Assert.assertTrue(second.exists());
+    Assert.assertFalse(m.prefs.contains(newTime));
+  }
+
+  @Test
+  public void emptyBinAndPartialFailure() throws Exception {
+    Main m = start();
+    File first = new File(m.root, "one"), second = new File(m.root, "two");
+    first.mkdirs();
+    second.createNewFile();
+    m.startDeletion(java.util.List.of(first, second), false, false);
+    waitJob(m);
+    File bin = m.bin(m.root);
+    File orphan = new File(bin, "orphan");
+    orphan.createNewFile();
+    m.go(3);
+    snap(m, "empty16");
+    Assert.assertNull(action(m.frame, "Bin options"));
+    action(m.frame, "Empty bin").performClick();
+    waitFor(m, "Empty bin");
+    m.close();
+    java.util.List<File> items = BinCleanup.items(m.prefs, bin);
+    Assert.assertEquals(2, items.size());
+    action(m.frame, "Empty bin").performClick();
+    waitFor(m, "Empty bin");
+    File missing = items.get(0);
+    File moved = new File(m.root, "external");
+    Assert.assertTrue(missing.renameTo(moved));
+    click(m, "Empty bin");
+    waitJob(m);
+    Assert.assertTrue(orphan.exists());
+    Assert.assertTrue(moved.exists());
+    Assert.assertTrue(m.prefs.contains(BinCleanup.timeKey(missing.getParentFile())));
+    Assert.assertFalse(items.get(1).exists());
+    Assert.assertFalse(m.prefs.contains(BinCleanup.timeKey(items.get(1).getParentFile())));
+    Assert.assertTrue(m.banner.message.getText().toString().startsWith("1 of 2"));
+  }
+
+  @Test
+  public void legacyBinMigrationAndSafeExpiry() throws Exception {
+    Main m = start();
+    waitJob(m);
+    File bin = m.bin(m.root), box = new File(bin, "legacy");
+    box.mkdirs();
+    File file = new File(box, "photo.jpg");
+    file.createNewFile();
+    file.setLastModified(12345678);
+    m.prefs.edit().putString("bin:" + box, new File(m.root, "photo.jpg").getPath()).apply();
+    long now = System.currentTimeMillis();
+    long moved = box.lastModified();
+    Assert.assertEquals(0, BinCleanup.expire(m.prefs, m.root, now, () -> true));
+    box.setLastModified(12345678);
+    Assert.assertEquals(0, BinCleanup.expire(m.prefs, m.root, now, () -> true));
+    Assert.assertEquals(moved, m.prefs.getLong(BinCleanup.timeKey(box), 0));
+    File unrelated = new File(box, "unrelated");
+    unrelated.createNewFile();
+    Assert.assertEquals(1, BinCleanup.expire(m.prefs, m.root, moved + BinCleanup.AGE, () -> true));
+    Assert.assertTrue(unrelated.exists());
+    Assert.assertFalse(file.exists());
   }
 }

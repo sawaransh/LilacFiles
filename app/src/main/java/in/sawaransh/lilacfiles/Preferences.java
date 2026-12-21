@@ -388,6 +388,12 @@ final class Preferences {
               1,
               () -> done(() -> m.openDir(m.root)));
           item(ic_tune, "Manage storage permission", 2, () -> done(m::permission));
+          group("Bin");
+          m.navx.toggle(box, BinCleanup.ENABLED, "Auto-delete Bin items after 30 days", true);
+          m.hint(
+              box,
+              "Each item has its own 30 days from when it was moved. Turning this back on"
+                  + " permanently deletes overdue items.");
           group("Thumbnails");
           item(
               ic_delete,

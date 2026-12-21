@@ -71,7 +71,7 @@ final class Deletion implements Runnable {
           }
           if (!records.commit()) {
             SharedPreferences.Editor rollback = prefs.edit();
-            for (File box : boxes.values()) rollback.remove("bin:" + box);
+            for (File box : boxes.values()) BinCleanup.forget(rollback, box);
             rollback.apply();
             throw new IOException("Cannot save original paths");
           }
@@ -88,14 +88,12 @@ final class Deletion implements Runnable {
               removed.add(file);
             } else if (permanent) {
               File box = file.getParentFile();
-              Disk.check(
-                  box != null && bin.equals(box.getParentFile()) && prefs.contains("bin:" + box),
-                  "Invalid bin entry");
-              Disk.safe(box);
+              BinCleanup.validate(prefs, bin, file);
               Disk.erase(file);
               metadata.put(file, null);
               removed.add(file);
-              if (box.delete()) cleanup.remove("bin:" + box);
+              box.delete();
+              BinCleanup.forget(cleanup, box);
             } else {
               File box = boxes.get(file);
               if (cleaner != 0) {
@@ -127,6 +125,7 @@ final class Deletion implements Runnable {
               Disk.check(box.mkdirs(), "Cannot create bin folder");
               File target = new File(box, file.getName());
               Disk.transfer(file, target, true);
+              cleanup.putLong(BinCleanup.timeKey(box), System.currentTimeMillis());
               metadata.put(file, target);
               removed.add(file);
             }
@@ -134,7 +133,7 @@ final class Deletion implements Runnable {
             if (!permanent) {
               File box = boxes.get(file);
               box.delete();
-              cleanup.remove("bin:" + box);
+              BinCleanup.forget(cleanup, box);
             }
             if (java.nio.file.Files.notExists(
                 file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) missing.add(file);

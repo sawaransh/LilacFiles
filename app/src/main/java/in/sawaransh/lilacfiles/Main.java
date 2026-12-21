@@ -200,6 +200,7 @@ public class Main extends Activity {
   @Override
   protected void onPause() {
     paused = true;
+    prefs.unregisterOnSharedPreferenceChangeListener(binChanges);
     rangeDrag.stop();
     if (secure.unlocked) secure.lock();
     if (dialog instanceof MediaStage) {
@@ -386,6 +387,9 @@ public class Main extends Activity {
       if (page == 0 && hidden == homeIndex.hidden) homeIndex.request(this);
       else refresh();
     }
+    prefs.registerOnSharedPreferenceChangeListener(binChanges);
+    if (all) reportExpired();
+    BinCleanup.sync(this);
     updates.resume();
     first = false;
   }
@@ -1206,7 +1210,8 @@ public class Main extends Activity {
             "Dual panel",
             navx::dualToggle);
       }
-      button(actions, ic_more_vert, "More options", this::options);
+      if (page == 3) button(actions, ic_settings, "Settings", this::settings);
+      else button(actions, ic_more_vert, "More options", this::options);
     }
     boolean showTabs = page == 1 && !navx.dual() && navx.pref("tabs", true);
     if (showTabs && tabs.size() > 1) navx.bars();
@@ -1294,13 +1299,18 @@ public class Main extends Activity {
       rangeRow.setVisibility(selecting ? View.VISIBLE : View.GONE);
       pad(tools, 12, 5);
       String txt =
-          page == 3 ? "Bin options" : page == 4 && category < 0 ? "Newest first" : SORT[sort];
+          page == 3 ? "Empty bin" : page == 4 && category < 0 ? "Newest first" : SORT[sort];
       LinearLayout sortSlot = put(tools, row(), 0, WRAP, 1);
       gap(tools, 6);
       LinearLayout sortButton =
           put(
               sortSlot,
-              pill(ic_sort, txt, chip, onChip, page == 3 ? this::options : this::sorting),
+              pill(
+                  page == 3 ? ic_delete_forever : ic_sort,
+                  txt,
+                  chip,
+                  onChip,
+                  page == 3 ? this::emptyBin : this::sorting),
               WRAP,
               WRAP,
               0);
@@ -1322,6 +1332,11 @@ public class Main extends Activity {
         reveal.setColorFilter(hidden ? accent : fg);
       }
       button(views, ic_refresh, "Refresh", this::refresh);
+    }
+    if (page == 3 && prefs.getBoolean(BinCleanup.ENABLED, true)) {
+      TextView policy =
+          add(frame, label("Items are permanently deleted after 30 days", 13, sub, false));
+      pad(policy, 18, 5);
     }
     navx.setupBody();
   }
@@ -1364,7 +1379,7 @@ public class Main extends Activity {
             : p == 2
                 ? "Star a file or folder from its menu."
                 : p == 3
-                    ? "Files stay here until you restore or permanently delete" + " them."
+                    ? "Move files here to restore them later."
                     : p == 5
                         ? "Try a shorter name."
                         : p == 1
@@ -1422,8 +1437,10 @@ public class Main extends Activity {
     if (p == 5 && !byTag) homeIndex.request(this);
     HomeIndex.Result snapshot = homeIndex.searchable;
     if (p == 5 && !byTag && snapshot == null) return;
+    if (p == 3) BinCleanup.check(this);
+    ExecutorService loader = p == 3 ? writes : scan;
     loading =
-        scan.submit(
+        loader.submit(
             () -> {
               try {
                 ArrayList<File> data = new ArrayList<>();
@@ -1445,13 +1462,7 @@ public class Main extends Activity {
                     if (valid(f) && f.exists()) data.add(f);
                   }
                 } else if (p == 3) {
-                  File b = bin(base);
-                  if (b.exists())
-                    for (File box : Disk.list(b)) {
-                      if (!box.isDirectory() || !prefs.contains("bin:" + box)) continue;
-                      for (File f : Disk.list(box))
-                        if (!Files.isSymbolicLink(f.toPath())) data.add(f);
-                    }
+                  data.addAll(BinCleanup.items(prefs, bin(base)));
                 } else if (p != 5) limited = walk(base, show, data, "", k, null, true);
                 if (Thread.currentThread().isInterrupted()) return;
                 Map<File, Long> meta = new HashMap<>();
@@ -1506,7 +1517,11 @@ public class Main extends Activity {
                           f,
                           mode % 4 == 2
                               ? f.length()
-                              : p == 3 ? f.getParentFile().lastModified() : f.lastModified());
+                              : p == 3
+                                  ? prefs.getLong(
+                                      BinCleanup.timeKey(f.getParentFile()),
+                                      f.getParentFile().lastModified())
+                                  : f.lastModified());
                   }
                 Comparator<File> name =
                     Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER);
@@ -2117,18 +2132,17 @@ public class Main extends Activity {
   }
 
   void options() {
-    LinearLayout l = sheet(page == 3 ? "Bin" : "Options");
+    if (page == 3) {
+      emptyBin();
+      return;
+    }
+    LinearLayout l = sheet("Options");
     if (page == 4 && category == 0)
       option(
           l,
           ic_difference,
           "Compare similar photos",
           () -> new Duplicates(this, true, root).open());
-    if (page == 3)
-      hint(
-          l,
-          "Only items moved here by Lilac appear. They stay in .LilacBin in this storage location"
-              + " until you restore or delete them. Restore them before uninstalling.");
     if (page == 1) {
       if (!Dock.contains(Dock.order(this, true), 6)) option(l, ic_add, "New", this::createMenu);
       undo.offer(l);
@@ -2219,6 +2233,19 @@ public class Main extends Activity {
     List<File> one = Collections.singletonList(f);
     if (page == 3) {
       hint(l, "Original location\n" + prefs.getString("bin:" + f.getParentFile(), "Unknown"));
+      long moved = prefs.getLong(BinCleanup.timeKey(f.getParentFile()), 0);
+      if (moved > 0) {
+        java.text.DateFormat date =
+            java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT);
+        hint(
+            l,
+            "Moved to Bin · "
+                + date.format(new Date(moved))
+                + (prefs.getBoolean(BinCleanup.ENABLED, true)
+                    ? "\nAuto-delete after · " + date.format(new Date(moved + BinCleanup.AGE))
+                    : "\nAuto-delete off"));
+      }
       option(l, ic_history, "Restore", () -> restore(one));
       option(l, ic_delete_forever, "Delete permanently", () -> remove(one, true));
       return;
@@ -2575,6 +2602,65 @@ public class Main extends Activity {
     ui.postDelayed(hideStatus, error ? 5000 : 1800);
   }
 
+  final SharedPreferences.OnSharedPreferenceChangeListener binChanges =
+      (prefs, key) -> {
+        if (BinCleanup.COUNT.equals(key) && !paused && !isDestroyed()) {
+          if (page == 3 && !busy) {
+            selected.removeIf(f -> !prefs.contains("bin:" + f.getParentFile()));
+            if (selecting) selectionChanged();
+            load();
+          }
+          reportExpired();
+        }
+      };
+
+  void reportExpired() {
+    int total = prefs.getInt(BinCleanup.COUNT, 0);
+    int n = total - prefs.getInt("binReported", 0);
+    if (n <= 0) return;
+    prefs.edit().putInt("binReported", total).apply();
+    notice(
+        n + (n == 1 ? " item" : " items") + " automatically deleted from Bin after 30 days", false);
+  }
+
+  void emptyBin() {
+    if (busy) {
+      notice("Another operation is running", true);
+      return;
+    }
+    int id = epoch;
+    writes.execute(
+        () -> {
+          try {
+            List<File> items = BinCleanup.items(prefs, bin(root));
+            ui.post(
+                () -> {
+                  if (id != epoch
+                      || isDestroyed()
+                      || isFinishing()
+                      || page != 3
+                      || busy
+                      || dialog != null) return;
+                  if (items.isEmpty()) {
+                    notice("Your bin is empty", false);
+                    return;
+                  }
+                  String n = items.size() == 1 ? "1 item" : items.size() + " items";
+                  confirm(
+                      "Empty bin?",
+                      "Permanently delete " + n + " from the Bin? This cannot be undone.",
+                      "Empty bin",
+                      () -> startDeletion(items, true, false));
+                });
+          } catch (IOException | RuntimeException e) {
+            ui.post(
+                () -> {
+                  if (!isDestroyed()) notice("Couldn’t read the Bin", true);
+                });
+          }
+        });
+  }
+
   void remove(List<File> files, boolean forever) {
     if (files.isEmpty()) return;
     if (busy) {
@@ -2587,7 +2673,10 @@ public class Main extends Activity {
         forever ? "Permanently delete?" : "Move to bin?",
         forever
             ? n + " will be deleted. This cannot be undone."
-            : n + " can be restored from Lilac’s bin.",
+            : n
+                + (prefs.getBoolean(BinCleanup.ENABLED, true)
+                    ? " can be restored from the Bin for 30 days."
+                    : " can be restored from Lilac’s bin."),
         forever ? "Delete permanently" : "Move to bin",
         () -> startDeletion(items, forever, false));
   }
@@ -2675,23 +2764,33 @@ public class Main extends Activity {
     File b = bin(root);
     job(
         () -> {
+          int restoredCount = 0;
+          String failure = null;
           for (File f : files) {
-            File box = f.getParentFile();
-            String path = prefs.getString("bin:" + box, null);
-            Disk.check(path != null && b.equals(box.getParentFile()), "Missing original path");
-            File orig = new File(path);
-            File parent = orig.getParentFile();
-            Disk.check(
-                Disk.inside(b.getParentFile(), orig) && !Disk.inside(b, orig), "Invalid path");
-            Disk.safe(parent);
-            Disk.check(parent.isDirectory() || parent.mkdirs(), "Original folder unavailable");
-            File restored = Disk.unique(parent, orig.getName());
-            Disk.transfer(f, restored, true);
-            Organize.relocate(prefs, Collections.singletonMap(f, restored));
-            box.delete();
-            prefs.edit().remove("bin:" + box).apply();
+            try {
+              File box = f.getParentFile();
+              String path = BinCleanup.validate(prefs, b, f);
+              File orig = new File(path);
+              File parent = orig.getParentFile();
+              Disk.check(
+                  Disk.inside(b.getParentFile(), orig) && !Disk.inside(b, orig), "Invalid path");
+              Disk.safe(parent);
+              Disk.check(parent.isDirectory() || parent.mkdirs(), "Original folder unavailable");
+              File restored = Disk.unique(parent, orig.getName());
+              Disk.transfer(f, restored, true);
+              Organize.relocate(prefs, Collections.singletonMap(f, restored));
+              box.delete();
+              SharedPreferences.Editor edit = prefs.edit();
+              BinCleanup.forget(edit, box);
+              edit.apply();
+              restoredCount++;
+            } catch (IOException | RuntimeException ex) {
+              if (failure == null) failure = error(ex);
+            }
           }
-          return "Restored";
+          return failure == null
+              ? "Restored"
+              : restoredCount + " of " + files.size() + " restored · " + failure;
         },
         null);
   }
