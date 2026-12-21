@@ -17,6 +17,10 @@ import java.util.concurrent.Future;
 final class Duplicates extends BaseAdapter {
   final Main m;
   final File scope;
+  PhotoFolders picker;
+  PhotoFolders.Scope folders;
+  LinearLayout layout;
+  TextView location;
   final Dialog dialog;
   final List<Object> rows = new ArrayList<>();
   final List<Group> visible = new ArrayList<>();
@@ -79,6 +83,12 @@ final class Duplicates extends BaseAdapter {
 
   void back() {
     if (moving) return;
+    if (picker != null) {
+      if (!picker.dir.equals(scope)) picker.load(picker.dir.getParentFile());
+      else if (folders != null) hidePicker();
+      else m.close();
+      return;
+    }
     if (review) {
       review = false;
       returnToList();
@@ -93,9 +103,10 @@ final class Duplicates extends BaseAdapter {
     m.close();
     m.dialog = dialog;
     m.comparing = this;
-    LinearLayout layout = m.col();
+    layout = m.col();
     layout.setBackgroundColor(m.bg);
-    layout.setOnApplyWindowInsetsListener(
+    overlay = new FrameLayout(m);
+    overlay.setOnApplyWindowInsetsListener(
         (v, i) -> {
           Insets a =
               i.getInsets(
@@ -127,12 +138,12 @@ final class Duplicates extends BaseAdapter {
                 generation++;
                 job.cancel(true);
                 finishScan("Scan stopped · Results so far");
-              } else if (chosen.isEmpty()) start();
+              } else if (chosen.isEmpty()) chooseScope();
               else m.toast("Clear the selection before scanning again");
             });
     LinearLayout top = m.add(layout, m.col());
     m.pad(top, 16, 2);
-    TextView location =
+    location =
         m.add(
             top,
             m.one(scope.equals(m.root) ? "Internal storage" : relative(scope), 13, m.sub, false));
@@ -184,7 +195,6 @@ final class Duplicates extends BaseAdapter {
     footer = m.add(layout, m.col());
     footer.setBackgroundColor(m.panel);
     m.pad(footer, 14, 10);
-    overlay = new FrameLayout(m);
     overlay.addView(layout, new FrameLayout.LayoutParams(MATCH, MATCH));
     dialog.setContentView(overlay);
     Window w = dialog.getWindow();
@@ -193,6 +203,7 @@ final class Duplicates extends BaseAdapter {
     w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     dialog.setOnDismissListener(
         x -> {
+          if (picker != null) picker.cancel();
           if (job != null) job.cancel(true);
           m.ui.removeCallbacks(filter);
           if (preview != null) preview.dialog.dismiss();
@@ -202,10 +213,37 @@ final class Duplicates extends BaseAdapter {
     dialog.show();
     m.systemBars(w);
     if (android.os.Build.VERSION.SDK_INT >= 34)
-      Motion.predictive(dialog.getOnBackInvokedDispatcher(), () -> layout, this::back);
+      Motion.predictive(dialog.getOnBackInvokedDispatcher(), () -> overlay, this::back);
     else if (android.os.Build.VERSION.SDK_INT >= 33)
       dialog.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
-    start();
+    chooseScope();
+  }
+
+  void chooseScope() {
+    if (!similar) {
+      start();
+      return;
+    }
+    picker =
+        new PhotoFolders(
+            m,
+            folders == null ? new PhotoFolders.Scope(scope) : new PhotoFolders.Scope(folders),
+            this::back,
+            () -> {
+              folders = picker.scope;
+              location.setText(folders.description(m));
+              hidePicker();
+              start();
+            });
+    layout.setVisibility(View.GONE);
+    overlay.addView(picker.panel, new FrameLayout.LayoutParams(MATCH, MATCH));
+  }
+
+  void hidePicker() {
+    picker.cancel();
+    overlay.removeView(picker.panel);
+    picker = null;
+    layout.setVisibility(View.VISIBLE);
   }
 
   String relative(File file) {
@@ -254,6 +292,7 @@ final class Duplicates extends BaseAdapter {
             () -> {
               DuplicateScan scan = new DuplicateScan();
               scan.similar = similar;
+              scan.folders = folders;
               if (similar)
                 scan.publish =
                     batch ->
@@ -300,7 +339,9 @@ final class Duplicates extends BaseAdapter {
                       }
                       summary.setText("Scan stopped. Try a smaller folder.");
                       footer.removeAllViews();
-                      m.add(footer, m.pill(ic_refresh, "Try again", m.chip, m.onChip, this::start));
+                      m.add(
+                          footer,
+                          m.pill(ic_refresh, "Try again", m.chip, m.onChip, this::chooseScope));
                     });
               }
             });

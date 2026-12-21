@@ -108,6 +108,7 @@ final class DuplicateScan {
   }
 
   boolean similar;
+  PhotoFolders.Scope folders;
   final List<Group> groups = new ArrayList<>();
   int skipped, count;
   long last;
@@ -131,6 +132,8 @@ final class DuplicateScan {
               throws IOException {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
             File f = dir.toFile();
+            if (folders != null && !folders.includes(f) && !folders.partial.contains(f))
+              return FileVisitResult.SKIP_SUBTREE;
             return !dir.equals(base.toPath())
                     && (f.getName().equalsIgnoreCase(Disk.BIN) || !hidden && f.isHidden())
                 ? FileVisitResult.SKIP_SUBTREE
@@ -140,6 +143,8 @@ final class DuplicateScan {
           public FileVisitResult visitFile(Path path, BasicFileAttributes a) throws IOException {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
             File f = path.toFile();
+            if (folders != null && !folders.includes(f.getParentFile()))
+              return FileVisitResult.CONTINUE;
             if (a.isRegularFile() && a.size() > 0 && (hidden || !f.isHidden())) {
               if (similar) {
                 if (Disk.fileKind(f) != 0) return FileVisitResult.CONTINUE;

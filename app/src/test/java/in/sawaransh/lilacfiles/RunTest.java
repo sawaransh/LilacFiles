@@ -1479,6 +1479,7 @@ public class RunTest {
     }
     Duplicates photos = new Duplicates(m, true, m.root);
     photos.open();
+    photos.picker.scan.performClick();
     for (int i = 0; i < 100 && photos.result == null; i++) {
       idle();
       Thread.sleep(20);
@@ -1616,6 +1617,7 @@ public class RunTest {
     Assert.assertEquals(3, pairs.size());
     Duplicates ui = new Duplicates(m, true, m.root);
     ui.open();
+    ui.picker.scan.performClick();
     ui.generation++;
     ui.job.cancel(true);
     ui.incoming.add(pairs.get(0));
@@ -1992,6 +1994,7 @@ public class RunTest {
     Main m = start();
     Duplicates ui = new Duplicates(m, true, m.root);
     ui.open();
+    ui.picker.scan.performClick();
     ui.generation++;
     ui.job.cancel(true);
     DuplicateScan.Copy[] copies = new DuplicateScan.Copy[7];
@@ -2157,5 +2160,43 @@ public class RunTest {
     Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Duplicate files"));
     click(m, "Storage cleaner");
     waitFor(m, "Exact duplicates");
+  }
+
+  @Test
+  public void scopedPhotoScan() throws Exception {
+    Main m = start();
+    for (String name : new String[] {"Camera", "Camera/Backup", "Camera2", "Trips", "Hidden", ""}) {
+      File folder = new File(m.root, name);
+      folder.mkdirs();
+      Bitmap b = Bitmap.createBitmap(100, 80, Bitmap.Config.ARGB_8888);
+      b.eraseColor(Color.RED);
+      try (FileOutputStream out = new FileOutputStream(new File(folder, "one.png"))) {
+        b.compress(Bitmap.CompressFormat.PNG, 100, out);
+      }
+    }
+    m.tools.insights();
+    click(m, "Similar photos");
+    Duplicates ui = m.comparing;
+    Assert.assertNull(ui.job);
+    click(m, "Internal storage");
+    Assert.assertFalse(ui.picker.scan.isEnabled());
+    click(m, "Camera");
+    click(m, "Trips");
+    click(m, "Open Camera");
+    click(m, "Backup");
+    ui.back();
+    waitFor(m, "Camera");
+    captureWindow(ui.dialog.getWindow().getDecorView(), "folders16");
+    click(m, "Scan photos");
+    ui.job.get(10, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(2, ui.result.count);
+    Assert.assertEquals(1, ui.visible.size());
+    Assert.assertTrue(ui.location.getText().toString().contains("1 excluded"));
+    click(m, "Scan again");
+    Assert.assertNotNull(ui.picker);
+    ui.back();
+    Assert.assertNull(ui.picker);
+    Assert.assertEquals(2, ui.result.count);
   }
 }
