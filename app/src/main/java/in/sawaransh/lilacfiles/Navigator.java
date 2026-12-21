@@ -297,7 +297,6 @@ final class Navigator {
     }
     m.hint(b, "Tools");
     m.option(b, ic_storage, "Storage cleaner", m.tools::insights);
-    m.option(b, ic_difference, "Duplicate files", m.tools::duplicates);
     m.option(b, ic_settings, "Settings", m::settings);
     if (!past.isEmpty()) m.hint(b, "Visited folders");
     for (File f : past) if (f.exists()) m.option(b, ic_schedule, m.title(f), () -> m.openDir(f));

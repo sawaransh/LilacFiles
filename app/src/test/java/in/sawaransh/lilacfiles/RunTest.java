@@ -2148,4 +2148,14 @@ public class RunTest {
     click(m, "Light");
     Assert.assertFalse(m.dark);
   }
+
+  @Test
+  public void cleanerIsOnlyDuplicateShortcutInDrawer() throws Exception {
+    Main m = start();
+    m.navx.drawer();
+    waitFor(m, "Storage cleaner");
+    Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Duplicate files"));
+    click(m, "Storage cleaner");
+    waitFor(m, "Exact duplicates");
+  }
 }
