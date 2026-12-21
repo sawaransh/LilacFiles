@@ -43,6 +43,7 @@ final class MusicPlayer {
           || !"content".equals(uri.getScheme())
           || uri.getAuthority() == null
           || (incoming.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+        if (m instanceof AttachmentPlayer) m.finish();
         m.toast("Open the downloaded audio again from the sending app");
         return;
       }
@@ -59,6 +60,7 @@ final class MusicPlayer {
       m.startForegroundService(play);
     } catch (RuntimeException e) {
       requested = false;
+      if (m instanceof AttachmentPlayer) m.finish();
       m.toast("Couldn’t read the shared audio");
     }
   }
@@ -379,7 +381,12 @@ final class MusicPlayer {
       owner.setOnDismissListener(
           d -> {
             m.ui.removeCallbacks(this);
-            if (player == this) player = null;
+            if (player == this) {
+              player = null;
+              if (m instanceof AttachmentPlayer
+                  && !m.isChangingConfigurations()
+                  && !m.isDestroyed()) m.finish();
+            }
             if (m.dialog == owner) m.dialog = null;
           });
       owner.show();

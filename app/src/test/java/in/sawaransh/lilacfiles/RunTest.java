@@ -14,7 +14,7 @@ import org.robolectric.annotation.*;
 @Config(shadows = RunTest.Storage.class, sdk = 37, qualifiers = "w412dp-h892dp-420dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class RunTest {
-  org.robolectric.android.controller.ActivityController<Main> controller;
+  org.robolectric.android.controller.ActivityController<? extends Main> controller;
 
   @Implements(Environment.class)
   public static class Storage extends org.robolectric.shadows.ShadowEnvironment {
@@ -2497,7 +2497,11 @@ public class RunTest {
               .setDataAndType(uri, mime)
               .setPackage(m.getPackageName())
               .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
-      Assert.assertNotNull(mime, view.resolveActivity(m.getPackageManager()));
+      android.content.ComponentName resolved = view.resolveActivity(m.getPackageManager());
+      Assert.assertEquals(mime, AttachmentPlayer.class.getName(), resolved.getClassName());
+      android.content.pm.ActivityInfo info = m.getPackageManager().getActivityInfo(resolved, 0);
+      Assert.assertEquals(android.content.pm.ActivityInfo.LAUNCH_SINGLE_TASK, info.launchMode);
+      Assert.assertNotEquals(m.getPackageName(), info.taskAffinity);
       m.onNewIntent(view);
       android.content.Intent play = Shadows.shadowOf(m).getNextStartedService();
       Assert.assertEquals(uri, play.getData());
@@ -2526,7 +2530,7 @@ public class RunTest {
         new android.content.Intent(android.content.Intent.ACTION_VIEW)
             .setDataAndType(uri, "audio/flac")
             .addFlags(1);
-    controller = Robolectric.buildActivity(Main.class, view).setup();
+    controller = Robolectric.buildActivity(AttachmentPlayer.class, view).setup();
     Main m = controller.get();
     Assert.assertFalse(m.all);
     android.content.Intent play = Shadows.shadowOf(m).getNextStartedService();
@@ -2551,10 +2555,11 @@ public class RunTest {
       Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Edit track"));
       m.close();
       idle();
-      m.close();
+      Assert.assertFalse(m.isFinishing());
+      m.dialog.onBackPressed();
       idle();
       Assert.assertTrue(s.playing);
-      Assert.assertNotNull(m.music.mini);
+      Assert.assertTrue(m.isFinishing());
       s.end();
     } finally {
       c.destroy();
