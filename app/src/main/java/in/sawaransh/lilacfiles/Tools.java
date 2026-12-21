@@ -39,6 +39,23 @@ final class Tools {
     clip(f.getPath());
   }
 
+  void copyPaths(List<File> files) {
+    StringJoiner line = new StringJoiner(" ");
+    for (File file : files) {
+      String path = file.getPath();
+      if (path.contains("\n") || path.contains("\r")) {
+        m.toast("A path contains a line break");
+        return;
+      }
+      line.add("'" + path.replace("'", "'\\''") + "'");
+      if (line.length() > 200000) {
+        m.toast("Too many paths to copy at once");
+        return;
+      }
+    }
+    clip(line.toString());
+  }
+
   String filterText() {
     return (preset > 0 ? SearchIndex.labels[preset] + "  ·  " : "")
         + (days > 0 ? "Last " + days + " days  ·  " : "")
@@ -196,6 +213,7 @@ final class Tools {
     m.option(l, ic_folder_zip_fill, "Compress to ZIP", () -> m.compress(files));
     m.option(l, ic_edit, "Batch rename", () -> rename(files, "File"));
     m.option(l, ic_tag_outline, "Tags", () -> m.organize.edit(files));
+    m.option(l, ic_content_copy, "Copy path", () -> copyPaths(files));
     m.option(l, ic_share, "Share files", () -> share(files));
     if (m.selectionScope() != null) m.option(l, ic_select_all, "Invert selection", this::invert);
   }

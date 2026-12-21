@@ -2078,4 +2078,20 @@ public class RunTest {
     Assert.assertEquals(1, mid.alpha[13], .01);
     Assert.assertTrue(mid.y[13] * mid.y[10] < 0);
   }
+
+  @Test
+  public void multiPath() throws Exception {
+    Main m = start();
+    m.selected.add(new File("/b/one two"));
+    m.selected.add(new File("/a/it's $3"));
+    m.selectionOptions();
+    click(m, "Copy path");
+    Assert.assertEquals(
+        "'/b/one two' '/a/it'\\''s $3'",
+        m.getSystemService(android.content.ClipboardManager.class)
+            .getPrimaryClip()
+            .getItemAt(0)
+            .getText()
+            .toString());
+  }
 }
