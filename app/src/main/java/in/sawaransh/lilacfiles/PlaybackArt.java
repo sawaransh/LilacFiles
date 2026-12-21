@@ -116,7 +116,6 @@ final class PlaybackArt extends Drawable {
       canvas.drawPath(path, p);
       p.setStrokeWidth(dp * (isPressed() ? 8 : 5));
       canvas.drawLine(cursor, y - 10 * dp, cursor, y + 10 * dp, p);
-      if (animate && isShown() && getWindowVisibility() == View.VISIBLE) postInvalidateDelayed(32);
     }
   }
 }

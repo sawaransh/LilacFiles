@@ -2,8 +2,9 @@
 
 ## 1.17.0 · Unreleased
 
-Android version code 24.
+Android version code 25.
 
+- Open audio attachments directly from WhatsApp and other Android apps with temporary read access.
 - Play local music while browsing, with a mini-player, Android media notification and lock-screen controls.
 - Follow synced lyrics from nearby LRC files or timed embedded text. Tap to seek, scroll ahead and see translations together.
 - Swipe between tracks in the same folder. Album colours tint the player, with a Lilac record sleeve for missing artwork.

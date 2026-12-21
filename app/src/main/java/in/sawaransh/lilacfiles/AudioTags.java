@@ -1,23 +1,12 @@
 package in.sawaransh.lilacfiles;
 
 import android.graphics.*;
-import android.media.MediaMetadataRetriever;
 import java.io.*;
 import java.nio.*;
+import java.nio.channels.FileChannel;
 import java.nio.charset.*;
 
 final class AudioTags {
-  static Bitmap cover(File file) {
-    try (MediaMetadataRetriever reader = new MediaMetadataRetriever()) {
-      reader.setDataSource(file.getPath());
-      byte[] art = reader.getEmbeddedPicture();
-      if (art != null) return decode(art);
-    } catch (IOException | RuntimeException ignored) {
-      // Playback works independently of tag support.
-    }
-    return null;
-  }
-
   static Bitmap decode(byte[] art) {
     BitmapFactory.Options opts = new BitmapFactory.Options();
     opts.inJustDecodeBounds = true;
@@ -32,43 +21,62 @@ final class AudioTags {
 
   // Seek past large covers without reading the track or allocating the entire tag.
   static String lyrics(File file) {
-    try (RandomAccessFile in = new RandomAccessFile(file, "r")) {
-      int magic = in.readInt();
-      if (magic == 0x664c6143) return flac(in);
-      int version = magic & 255;
-      if (magic >>> 8 != 0x494433 || (version != 3 && version != 4)) return null;
-      in.readByte();
-      int flags = in.readUnsignedByte();
-      if ((flags & 0xc0) != 0) return null;
-      long end = Math.min(in.length(), 10L + syncSize(in.readInt()));
-      for (int i = 0; i < 2048 && in.getFilePointer() + 10 <= end; i++) {
-        int frame = in.readInt();
-        int length = in.readInt();
-        if (version == 4) length = syncSize(length);
-        int format = in.readUnsignedShort() & 255;
-        long next = in.getFilePointer() + length;
-        if (frame == 0 || length <= 0 || next > end) break;
-        if (frame == 0x55534c54 && format == 0 && length >= 6 && length <= 65536) {
-          byte[] b = new byte[length];
-          in.readFully(b);
-          Charset[] enc = {
-            StandardCharsets.ISO_8859_1,
-            StandardCharsets.UTF_16,
-            StandardCharsets.UTF_16BE,
-            StandardCharsets.UTF_8
-          };
-          int code = b[0] & 255, step = code == 1 || code == 2 ? 2 : 1;
-          // USLT starts with an encoding, language and terminated descriptor.
-          for (int p = 4; code < enc.length && p + step < length; p += step) {
-            if (b[p] != 0 || (step == 2 && b[p + 1] != 0)) continue;
-            String text = new String(b, p + step, length - p - step, enc[code]).trim();
-            if (!text.isEmpty()) return text;
-            break;
-          }
-        }
-        in.seek(next);
+    try (FileInputStream stream = new FileInputStream(file)) {
+      return parse(stream);
+    } catch (IOException | RuntimeException ignored) {
+      return null;
+    }
+  }
+
+  static String sharedLyrics(android.content.Context context, android.net.Uri uri) {
+    try (android.content.res.AssetFileDescriptor asset =
+        context.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+      if (asset == null || asset.getStartOffset() != 0) return null;
+      try (FileInputStream stream = asset.createInputStream()) {
+        return parse(stream);
       }
     } catch (IOException | RuntimeException ignored) {
+      return null;
+    }
+  }
+
+  static String parse(FileInputStream stream) throws IOException {
+    FileChannel channel = stream.getChannel();
+    DataInputStream in = new DataInputStream(stream);
+    int magic = in.readInt();
+    if (magic == 0x664c6143) return flac(in, channel);
+    int version = magic & 255;
+    if (magic >>> 8 != 0x494433 || (version != 3 && version != 4)) return null;
+    in.readByte();
+    int flags = in.readUnsignedByte();
+    if ((flags & 0xc0) != 0) return null;
+    long end = Math.min(channel.size(), 10L + syncSize(in.readInt()));
+    for (int i = 0; i < 2048 && channel.position() + 10 <= end; i++) {
+      int frame = in.readInt();
+      int length = in.readInt();
+      if (version == 4) length = syncSize(length);
+      int format = in.readUnsignedShort() & 255;
+      long next = channel.position() + length;
+      if (frame == 0 || length <= 0 || next > end) break;
+      if (frame == 0x55534c54 && format == 0 && length >= 6 && length <= 65536) {
+        byte[] b = new byte[length];
+        in.readFully(b);
+        Charset[] enc = {
+          StandardCharsets.ISO_8859_1,
+          StandardCharsets.UTF_16,
+          StandardCharsets.UTF_16BE,
+          StandardCharsets.UTF_8
+        };
+        int code = b[0] & 255, step = code == 1 || code == 2 ? 2 : 1;
+        // USLT starts with an encoding, language and terminated descriptor.
+        for (int p = 4; code < enc.length && p + step < length; p += step) {
+          if (b[p] != 0 || (step == 2 && b[p + 1] != 0)) continue;
+          String text = new String(b, p + step, length - p - step, enc[code]).trim();
+          if (!text.isEmpty()) return text;
+          break;
+        }
+      }
+      channel.position(next);
     }
     return null;
   }
@@ -78,11 +86,11 @@ final class AudioTags {
     return ((n >>> 24) << 21) | (((n >> 16) & 127) << 14) | (((n >> 8) & 127) << 7) | (n & 127);
   }
 
-  private static String flac(RandomAccessFile in) throws IOException {
+  private static String flac(DataInputStream in, FileChannel channel) throws IOException {
     for (int i = 0; i < 128; i++) {
       int header = in.readInt(), size = header & 0xffffff;
-      long next = in.getFilePointer() + size;
-      if (next > in.length()) return null;
+      long next = channel.position() + size;
+      if (next > channel.size()) return null;
       if (((header >>> 24) & 127) == 4 && size <= 262144) {
         byte[] data = new byte[size];
         in.readFully(data);
@@ -106,7 +114,7 @@ final class AudioTags {
         }
       }
       if (header < 0) break;
-      in.seek(next);
+      channel.position(next);
     }
     return null;
   }

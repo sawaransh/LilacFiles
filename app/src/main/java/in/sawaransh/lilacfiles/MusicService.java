@@ -110,13 +110,20 @@ public class MusicService extends Service {
 
   public int onStartCommand(Intent intent, int flags, int id) {
     String path = intent == null ? null : intent.getStringExtra("path");
-    if (path != null) {
+    if (intent != null
+        && intent.getData() != null
+        && "content".equals(intent.getData().getScheme())) {
+      closing = false;
+      current = this;
+      queue = Collections.emptyList();
+      load(new Song(intent.getData()));
+    } else if (path != null) {
       closing = false;
       current = this;
       File file = new File(path);
       queue = Collections.singletonList(file);
       load(file);
-    } else if (song == null || intent == null) end();
+    } else if (song == null || intent == null || intent.getAction() == null) end();
     else
       switch (intent.getAction()) {
         case "toggle":
@@ -135,6 +142,11 @@ public class MusicService extends Service {
   }
 
   void load(File file) {
+    load(new Song(file));
+  }
+
+  void load(Song track) {
+    File file = track.file;
     cancelLookups();
     if (reading != null) reading.cancel(true);
     if (player != null) player.release();
@@ -142,17 +154,19 @@ public class MusicService extends Service {
     ready = playing = resume = false;
     want = true;
     duration = 0;
-    song = new Song(file);
+    song = track;
     publish();
     try {
-      Disk.safe(file);
-      File root = Environment.getExternalStorageDirectory().getCanonicalFile();
-      Disk.check(
-          file.isFile()
-              && Disk.inside(root, file)
-              && !Disk.inside(new File(root, Disk.BIN), file)
-              && Disk.fileKind(file) == 2,
-          "Audio unavailable");
+      if (track.uri == null) {
+        Disk.safe(file);
+        File root = Environment.getExternalStorageDirectory().getCanonicalFile();
+        Disk.check(
+            file.isFile()
+                && Disk.inside(root, file)
+                && !Disk.inside(new File(root, Disk.BIN), file)
+                && Disk.fileKind(file) == 2,
+            "Audio unavailable");
+      }
       MediaPlayer p = player = new MediaPlayer();
       p.setAudioAttributes(attributes);
       p.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
@@ -182,7 +196,8 @@ public class MusicService extends Service {
             if (mp == player) fail();
             return true;
           });
-      p.setDataSource(file.getPath());
+      if (track.uri == null) p.setDataSource(file.getPath());
+      else p.setDataSource(this, track.uri);
       p.prepareAsync();
       inspect();
     } catch (IOException | RuntimeException e) {
@@ -196,8 +211,8 @@ public class MusicService extends Service {
     reading =
         local.submit(
             () -> {
-              Song info = new Song(base.file);
-              info.read();
+              Song info = base.uri == null ? new Song(base.file) : new Song(base.uri);
+              info.read(this);
               if (Thread.currentThread().isInterrupted()) return;
               ui.post(
                   () -> {
@@ -206,6 +221,7 @@ public class MusicService extends Service {
                     publish();
                     lookup();
                   });
+              if (info.uri != null) return;
               List<File> files = new ArrayList<>();
               File folder = info.file.getParentFile();
               boolean hidden = getSharedPreferences("lilac", 0).getBoolean("hidden", false);

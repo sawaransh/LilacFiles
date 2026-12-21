@@ -216,7 +216,7 @@ final class SongEditor {
             }
             m.ui.post(
                 () -> {
-                  if (service == MusicService.current && service.song.file.equals(track.file)) {
+                  if (service == MusicService.current && track.file.equals(service.song.file)) {
                     service.cancelLookups();
                     service.inspect();
                   }

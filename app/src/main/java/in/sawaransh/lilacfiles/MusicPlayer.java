@@ -7,6 +7,7 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.*;
+import android.net.Uri;
 import android.os.*;
 import android.text.format.DateUtils;
 import android.view.*;
@@ -28,9 +29,43 @@ final class MusicPlayer {
     this.m = m;
   }
 
+  void receive(Intent incoming) {
+    boolean send = Intent.ACTION_SEND.equals(incoming.getAction());
+    if (!send && !Intent.ACTION_VIEW.equals(incoming.getAction())) return;
+    try {
+      Uri uri = send ? incoming.getParcelableExtra(Intent.EXTRA_STREAM) : incoming.getData();
+      if (send
+          && uri == null
+          && incoming.getClipData() != null
+          && incoming.getClipData().getItemCount() == 1)
+        uri = incoming.getClipData().getItemAt(0).getUri();
+      if (uri == null
+          || !"content".equals(uri.getScheme())
+          || uri.getAuthority() == null
+          || (incoming.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) {
+        m.toast("Open the downloaded audio again from the sending app");
+        return;
+      }
+      MusicService s = MusicService.current;
+      if (s != null && s.song != null && uri.equals(s.song.uri)) {
+        expand();
+        return;
+      }
+      requested = true;
+      Intent play =
+          new Intent(m, MusicService.class)
+              .setData(uri)
+              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      m.startForegroundService(play);
+    } catch (RuntimeException e) {
+      requested = false;
+      m.toast("Couldn’t read the shared audio");
+    }
+  }
+
   void open(File track) {
     MusicService s = MusicService.current;
-    if (s != null && s.song != null && s.song.file.equals(track)) {
+    if (s != null && s.song != null && track.equals(s.song.file)) {
       expand();
       return;
     }
@@ -73,8 +108,7 @@ final class MusicPlayer {
       expand();
     }
     if (player != null && m.dialog == player.owner) player.update();
-    if (m.all && m.page != 6 && (mini == null || mini.getParent() != m.footer))
-      m.updateFooter(false);
+    if (m.page != 6 && (mini == null || mini.getParent() != m.footer)) m.updateFooter(false);
     if (mini != null) bindMini(s);
   }
 
@@ -90,7 +124,7 @@ final class MusicPlayer {
   void mount() {
     mini = null;
     MusicService s = MusicService.current;
-    if (s == null || s.song == null || m.page == 6 || !m.all) return;
+    if (s == null || s.song == null || m.page == 6) return;
     mini = m.row();
     m.footer.addView(mini, 0, new LinearLayout.LayoutParams(MATCH, m.dp(62)));
     LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) mini.getLayoutParams();
@@ -399,6 +433,11 @@ final class MusicPlayer {
 
     void options() {
       LinearLayout b = panel("Now playing");
+      if (s.song.uri != null) {
+        m.hint(b, "This attachment is read-only. Save it to your phone first to edit its tags.");
+        choice(b, ic_close, "Stop playback", s::end);
+        return;
+      }
       choice(
           b,
           ic_edit,
@@ -494,11 +533,14 @@ final class MusicPlayer {
       empty.setText(
           !track.loaded || track.searching
               ? "Looking for lyrics…"
-              : track.artist.isEmpty()
-                  ? "Add an artist in Edit track or place a matching .lrc file beside this song."
-                  : s.enabled()
-                      ? "No matching lyrics found. Add a matching .lrc file beside this song."
-                      : "No local lyrics. Tap the cloud to try online matching.");
+              : track.uri != null
+                  ? "No lyrics found for this attachment."
+                  : track.artist.isEmpty()
+                      ? "Add an artist in Edit track or place a matching .lrc file beside this"
+                          + " song."
+                      : s.enabled()
+                          ? "No matching lyrics found. Add a matching .lrc file beside this song."
+                          : "No local lyrics. Tap the cloud to try online matching.");
       lines.display(track.lyrics, accent);
       cover.setVisibility(showLyrics ? View.GONE : View.VISIBLE);
       lines.setVisibility(showLyrics && has ? View.VISIBLE : View.GONE);
@@ -525,8 +567,13 @@ final class MusicPlayer {
       run();
     }
 
+    int shownSecond = -1;
+
     void progress(int ms) {
-      time.setText(DateUtils.formatElapsedTime(ms / 1000));
+      if (shownSecond != ms / 1000) {
+        shownSecond = ms / 1000;
+        time.setText(DateUtils.formatElapsedTime(shownSecond));
+      }
       if (showLyrics) lines.sync(ms);
     }
 
@@ -537,7 +584,7 @@ final class MusicPlayer {
         seek.setProgress(ms);
         progress(ms);
       }
-      m.ui.postDelayed(this, s.playing ? 100 : 350);
+      m.ui.postDelayed(this, s.playing && Motion.enabled() ? 33 : s.playing ? 100 : 350);
     }
   }
 }

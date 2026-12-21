@@ -2483,4 +2483,81 @@ public class RunTest {
       c.destroy();
     }
   }
+
+  @Test
+  public void whatsappAudioIntents() throws Exception {
+    Main m = start();
+    android.net.Uri uri = android.net.Uri.parse("content://com.whatsapp.provider.media/item/1234");
+    for (String mime :
+        new String[] {
+          "audio/mpeg", "audio/flac", "audio/x-flac", "application/flac", "application/octet-stream"
+        }) {
+      android.content.Intent view =
+          new android.content.Intent(android.content.Intent.ACTION_VIEW)
+              .setDataAndType(uri, mime)
+              .setPackage(m.getPackageName())
+              .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      Assert.assertNotNull(mime, view.resolveActivity(m.getPackageManager()));
+      m.onNewIntent(view);
+      android.content.Intent play = Shadows.shadowOf(m).getNextStartedService();
+      Assert.assertEquals(uri, play.getData());
+      Assert.assertEquals(MusicService.class.getName(), play.getComponent().getClassName());
+      Assert.assertEquals(1, play.getFlags() & 1);
+    }
+    m.onNewIntent(
+        new android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setType("audio/mpeg")
+            .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            .addFlags(1));
+    Assert.assertEquals(uri, Shadows.shadowOf(m).getNextStartedService().getData());
+    m.onNewIntent(new android.content.Intent(android.content.Intent.ACTION_VIEW, uri));
+    m.onNewIntent(
+        new android.content.Intent(
+                android.content.Intent.ACTION_VIEW, android.net.Uri.parse("file:///private.mp3"))
+            .addFlags(1));
+    Assert.assertNull(Shadows.shadowOf(m).getNextStartedService());
+  }
+
+  @Test
+  public void attachmentPlayback() throws Exception {
+    Storage.allowed = false;
+    android.net.Uri uri = android.net.Uri.parse("content://com.whatsapp.provider.media/item/456");
+    android.content.Intent view =
+        new android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(uri, "audio/flac")
+            .addFlags(1);
+    controller = Robolectric.buildActivity(Main.class, view).setup();
+    Main m = controller.get();
+    Assert.assertFalse(m.all);
+    android.content.Intent play = Shadows.shadowOf(m).getNextStartedService();
+    Assert.assertEquals(uri, play.getData());
+    org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+        org.robolectric.shadows.util.DataSource.toDataSource(m, uri),
+        new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(180000, 10));
+    org.robolectric.android.controller.ServiceController<MusicService> c =
+        Robolectric.buildService(MusicService.class).create();
+    MusicService s = c.get();
+    try {
+      s.onStartCommand(play, 0, 1);
+      idle();
+      s.reading.get(3, TimeUnit.SECONDS);
+      idle();
+      Assert.assertTrue(s.playing);
+      Assert.assertEquals(uri, s.song.uri);
+      Assert.assertTrue(s.queue.isEmpty());
+      Assert.assertNotNull(m.music.player);
+      click(m, "Player options");
+      waitFor(m, "Stop playback");
+      Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Edit track"));
+      m.close();
+      idle();
+      m.close();
+      idle();
+      Assert.assertTrue(s.playing);
+      Assert.assertNotNull(m.music.mini);
+      s.end();
+    } finally {
+      c.destroy();
+    }
+  }
 }

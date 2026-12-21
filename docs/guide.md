@@ -68,6 +68,8 @@ During video playback, double-tap either side to jump ten seconds. Drag horizont
 
 ## Music player
 
+In WhatsApp, download the MP3 or FLAC attachment, tap it and choose **Lilac Files**. If WhatsApp offers **Share** for the audio file, you can choose Lilac there too. Playback uses the temporary read access supplied by the sending app. The player does not import the attachment or scan the chat folder. Save a local copy before editing tags or adding a separate LRC file.
+
 Tap a local audio file to play it. Lilac queues playable audio files in that folder in filename order. Swipe left or right over the cover or lyrics to change tracks. Tap repeat to cycle between off, folder and track. The progress line moves while playing. Drag it to seek or use the ten-second jump buttons.
 
 Swipe down on the cover or tap the down arrow to keep listening while browsing. Tap the mini-player to return. The × stops playback. Android’s media panel and lock screen can also control playback. Lilac uses a media playback foreground service and a wake lock during playback. Disconnecting headphones pauses playback. A session paused for 30 minutes closes.

@@ -86,6 +86,7 @@ public class Main extends Activity {
   LinearLayout browseExtras;
   final Undo undo = new Undo(this);
   final Navigator navx = new Navigator(this);
+  boolean restoredAudioIntent;
   final MusicPlayer music = new MusicPlayer(this);
   final Builtins viewers = new Builtins(this);
   final Tools tools = new Tools(this);
@@ -226,6 +227,7 @@ public class Main extends Activity {
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    restoredAudioIntent = state != null;
     prefs = getSharedPreferences("lilac", 0);
     try {
       root = Environment.getExternalStorageDirectory().getCanonicalFile();
@@ -379,6 +381,7 @@ public class Main extends Activity {
   protected void onNewIntent(Intent intent) {
     super.onNewIntent(intent);
     if (MusicService.SHOW.equals(intent.getAction())) music.expand();
+    else music.receive(intent);
   }
 
   @Override
@@ -402,6 +405,7 @@ public class Main extends Activity {
     if (all) reportExpired();
     BinCleanup.sync(this);
     music.resume();
+    if (first && getIntent() != null && !restoredAudioIntent) music.receive(getIntent());
     updates.resume();
     first = false;
   }
