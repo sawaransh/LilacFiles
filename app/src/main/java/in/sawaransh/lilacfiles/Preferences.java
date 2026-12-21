@@ -410,10 +410,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Open audio attachments from WhatsApp. Music keeps playing while you browse. Tap a"
-                  + " timed lyric to jump to that line, swipe the cover to change tracks, or open"
-                  + " Edit track to update MP3 and FLAC tags. Tap the cloud to enable optional"
-                  + " online lyrics and artwork.");
+              "Back returns to the sending app after opening shared audio. Long-press a recent file"
+                  + " on Home to select it and use the floating bar for file actions.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

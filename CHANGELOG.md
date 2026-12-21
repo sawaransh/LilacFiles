@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.2](https://github.com/sawaransh/LilacFiles/releases/tag/v1.17.2) · 2026-12-21
+
+Android version code 27.
+
+- Open audio from WhatsApp in a separate task. Back returns to the sending app while music continues playing (#7).
+- Long-press a recent file on Home to select it and use the floating bar. Select all applies to the displayed recent files (#8).
+
 ## [1.17.1](https://github.com/sawaransh/LilacFiles/releases/tag/v1.17.1) · 2026-12-21
 
 Android version code 26.

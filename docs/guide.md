@@ -68,7 +68,7 @@ During video playback, double-tap either side to jump ten seconds. Drag horizont
 
 ## Music player
 
-In WhatsApp, download the MP3 or FLAC attachment, tap it and choose **Lilac Files**. If WhatsApp offers **Share** for the audio file, you can choose Lilac there too. Playback uses the temporary read access supplied by the sending app. The player does not import the attachment or scan the chat folder. Save a local copy before editing tags or adding a separate LRC file.
+In WhatsApp, download the MP3 or FLAC attachment, tap it and choose **Lilac Files**. If WhatsApp offers **Share** for the audio file, you can choose Lilac there too. Press Back to return to the sending app while playback continues. Playback uses the temporary read access supplied by the sending app. The player does not import the attachment or scan the chat folder. Save a local copy before editing tags or adding a separate LRC file.
 
 Tap a local audio file to play it. Lilac queues playable audio files in that folder in filename order. Swipe left or right over the cover or lyrics to change tracks. Tap repeat to cycle between off, folder and track. The progress line moves while playing. Drag it to seek or use the ten-second jump buttons.
 
@@ -87,6 +87,8 @@ Tap the cloud in the player and choose **Enable automatic matching**. When lyric
 Open **Player options → Edit track** for an MP3 with standard ID3v2.3 or v2.4 tags, an untagged MP3 or a FLAC file. Edit the title, artist, album, embedded lyrics or cover. Online matches appear in the editor for review. **Save** writes the displayed metadata into the file. Replacing artwork or embedded lyrics replaces all tags of that kind. A separate LRC file stays unchanged and still takes priority. New covers are stored as JPEG. Saving requires space for a temporary copy alongside the original. Unsupported tags or a changed file can prevent saving.
 
 ## Selection and gestures
+
+Long-press a file under **Recent files** on Home to start selection. Tap additional rows to select them. The floating bar offers Copy, Move, Select all, Bin and More. Select all applies only to the displayed recent files. Press Back to clear the selection.
 
 Pinch inward in a grid to fit more files per row. Spread two fingers to enlarge the tiles. Gallery and file grids remember separate column counts. To turn this off, go to **Settings → Navigation bars → Pinch to resize grids**. Pinching is inactive in split view, lists and selection mode.
 

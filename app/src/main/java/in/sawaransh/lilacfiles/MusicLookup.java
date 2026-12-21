@@ -30,7 +30,7 @@ final class MusicLookup {
         http.setConnectTimeout(5500);
         http.setReadTimeout(7500);
         http.setRequestProperty(
-            "User-Agent", "LilacFiles/1.17.1 ( https://github.com/sawaransh/LilacFiles )");
+            "User-Agent", "LilacFiles/1.17.2 ( https://github.com/sawaransh/LilacFiles )");
         http.setInstanceFollowRedirects(false);
         int code = http.getResponseCode();
         if (code >= 300 && code < 400) {
