@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.17.0 · Unreleased
+## [1.17.1](https://github.com/sawaransh/LilacFiles/releases/tag/v1.17.1) · 2026-12-21
 
-Android version code 25.
+Android version code 26.
 
 - Open audio attachments directly from WhatsApp and other Android apps with temporary read access.
 - Play local music while browsing, with a mini-player, Android media notification and lock-screen controls.
