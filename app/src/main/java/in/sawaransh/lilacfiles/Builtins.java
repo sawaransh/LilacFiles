@@ -355,12 +355,64 @@ final class Builtins {
     stage.setBackgroundColor(m.navx.pref("wideMedia", true) ? Color.BLACK : m.bg);
     VideoView player = playing = new VideoView(m);
     stage.addView(player, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
-    if (Disk.kind(f) == 2) {
-      ImageView art = m.icon(ic_music_note_fill, m.accent);
-      art.setBackground(m.shape(m.chip, 40));
-      m.pad(art, 32, 32);
-      stage.addView(art, new FrameLayout.LayoutParams(m.dp(146), m.dp(146), Gravity.CENTER));
-    }
+    ImageView art = m.icon(ic_music_note_fill, m.accent);
+    art.setBackground(m.shape(m.chip, 40));
+    m.pad(art, 32, 32);
+    stage.addView(art, new FrameLayout.LayoutParams(m.dp(146), m.dp(146), Gravity.CENTER));
+    Future<?> tags =
+        m.images.submit(
+            () -> {
+              Bitmap cover = AudioTags.cover(f);
+              if (Thread.currentThread().isInterrupted()) return;
+              String lyrics = AudioTags.lyrics(f);
+              m.ui.post(
+                  () -> {
+                    if (m.dialog != owner || !owner.isShowing() || playing != player) return;
+                    if (cover != null) {
+                      art.clearColorFilter();
+                      art.setBackground(null);
+                      art.setPadding(0, 0, 0, 0);
+                      art.setImageBitmap(cover);
+                      art.setContentDescription("Album cover");
+                      FrameLayout.LayoutParams layout =
+                          new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER);
+                      int margin = m.dp(20);
+                      layout.setMargins(margin, margin, margin, margin);
+                      art.setLayoutParams(layout);
+                      art.setAlpha(0f);
+                      art.animate().alpha(1f).setDuration(180).start();
+                    }
+                    if (lyrics != null) {
+                      ScrollView page = new ScrollView(m);
+                      page.setBackgroundColor(m.bg);
+                      TextView text = m.label(lyrics, 18, m.fg, false);
+                      text.setLineSpacing(m.dp(6), 1f);
+                      text.setGravity(Gravity.CENTER_HORIZONTAL);
+                      text.setTextIsSelectable(true);
+                      m.pad(text, 24, 24);
+                      page.addView(text);
+                      stage.addView(page, new FrameLayout.LayoutParams(MATCH, MATCH));
+                      page.setVisibility(View.GONE);
+                      TextView toggle = m.label("Lyrics", 14, m.onChip, true);
+                      toggle.setGravity(Gravity.CENTER);
+                      m.pad(toggle, 22, 10);
+                      toggle.setMinimumHeight(m.dp(48));
+                      m.touch(
+                          toggle,
+                          m.chip,
+                          24,
+                          () -> {
+                            boolean show = page.getVisibility() != View.VISIBLE;
+                            page.setVisibility(show ? View.VISIBLE : View.GONE);
+                            toggle.setText(show ? "Cover" : "Lyrics");
+                          });
+                      LinearLayout.LayoutParams centered =
+                          new LinearLayout.LayoutParams(WRAP, WRAP);
+                      centered.gravity = Gravity.CENTER_HORIZONTAL;
+                      box.addView(toggle, centered);
+                    }
+                  });
+            });
     SeekBar seek = m.put(box, new SeekBar(m), MATCH, 46, 0);
     LinearLayout bar = m.add(box, m.row());
     bar.setGravity(Gravity.CENTER);
@@ -401,6 +453,7 @@ final class Builtins {
         });
     owner.setOnDismissListener(
         x -> {
+          tags.cancel(true);
           player.stopPlayback();
           if (playing == player) playing = null;
           if (owner == m.dialog) m.dialog = null;

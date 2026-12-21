@@ -2094,4 +2094,32 @@ public class RunTest {
             .getText()
             .toString());
   }
+
+  @Test
+  public void audioTags() throws Exception {
+    Main m = start();
+    File track = new File(m.getCacheDir(), "sample.mp3");
+    byte[] text = "Café\nVerse two".getBytes("UTF-8");
+    try (DataOutputStream out = new DataOutputStream(new FileOutputStream(track))) {
+      out.writeBytes("ID3");
+      out.write(new byte[] {4, 0, 0});
+      out.writeInt(15 + text.length);
+      out.writeBytes("USLT");
+      out.writeInt(5 + text.length);
+      out.writeShort(0);
+      out.writeByte(3);
+      out.writeBytes("eng");
+      out.writeByte(0);
+      out.write(text);
+    }
+    Assert.assertEquals("Café\nVerse two", AudioTags.lyrics(track));
+    try (RandomAccessFile r = new RandomAccessFile(track, "rw")) {
+      r.setLength(21);
+    }
+    Assert.assertNull(AudioTags.lyrics(track));
+    ByteArrayOutputStream png = new ByteArrayOutputStream();
+    Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+        .compress(Bitmap.CompressFormat.PNG, 100, png);
+    Assert.assertEquals(1024, AudioTags.decode(png.toByteArray()).getWidth());
+  }
 }
