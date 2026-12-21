@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.16.0 · Unreleased
+## [1.16.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.16.0) · 2026-12-21
 
 Android version code 23.
 
