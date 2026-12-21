@@ -215,10 +215,15 @@ final class Tools {
     m.option(l, ic_tag_outline, "Tags", () -> m.organize.edit(files));
     m.option(l, ic_content_copy, "Copy path", () -> copyPaths(files));
     m.option(l, ic_share, "Share files", () -> share(files));
-    if (m.selectionScope() != null) m.option(l, ic_select_all, "Invert selection", this::invert);
+    if (m.page == 0 || m.selectionScope() != null)
+      m.option(l, ic_select_all, "Invert selection", this::invert);
   }
 
   void invert() {
+    if (m.page == 0) {
+      m.selectRecent(true);
+      return;
+    }
     GridView scope = m.selectionScope();
     if (scope == null) return;
     for (int i = 0; i < scope.getCount(); i++) {

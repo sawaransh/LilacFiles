@@ -838,7 +838,8 @@ public class Main extends Activity {
   final HomeIndex homeIndex = new HomeIndex();
   HomeIndex.Result displayedHome;
   ScrollView homeScroll;
-  LinearLayout homeRecent;
+  LinearLayout homeRecent, recentHead, recentSelection;
+  TextView recentCount;
   TextView[] homeCounts, homeSizes;
   LinearLayout storageCard;
   TextView homeFree;
@@ -910,6 +911,11 @@ public class Main extends Activity {
       put(frame, homeScroll, MATCH, 0, 1);
       body = (LinearLayout) homeScroll.getChildAt(0);
       brand = body.getChildAt(0);
+      header = recentHead;
+      selectionBar = recentSelection;
+      selectionCount = recentCount;
+      showSelectionHeader();
+      updateCells(homeRecent);
       if (homeIndex.result != null) bindHome(homeIndex.result);
       return;
     }
@@ -1005,7 +1011,7 @@ public class Main extends Activity {
         0,
         WRAP,
         1);
-    LinearLayout recentHead = add(body, row());
+    header = recentHead = add(body, row());
     pad(recentHead, 4, 10);
     put(recentHead, label("Recent files", 17, fg, true), 0, WRAP, 1);
     button(
@@ -1016,13 +1022,18 @@ public class Main extends Activity {
           category = -1;
           go(4);
         });
+    buildSelectionBar(body);
+    recentSelection = selectionBar;
+    recentCount = selectionCount;
+    selectionBar.setBackground(shape(raised, 24));
+    pad(selectionBar, 10, 10);
     homeRecent = add(body, col());
     homeRecent.setBackground(shape(panel, 24));
     if (homeIndex.result != null) bindHome(homeIndex.result);
   }
 
   void bindHome(HomeIndex.Result data) {
-    if (data == displayedHome) return;
+    if (data == displayedHome || (selecting && homeRecent.getChildCount() > 0)) return;
     HomeIndex.Result prior = displayedHome;
     displayedHome = data;
     if (prior == null || prior.free != data.free) {
@@ -1127,7 +1138,12 @@ public class Main extends Activity {
   void explorer() {
     LinearLayout h = header = add(frame, row());
     pad(h, 10, 6);
-    selectionBar = add(frame, row());
+    buildSelectionBar(frame);
+    explorerContent(h);
+  }
+
+  void buildSelectionBar(LinearLayout parent) {
+    selectionBar = add(parent, row());
     pad(selectionBar, 10, page == 5 ? 4 : 6);
     selectionBar.setBackgroundColor(raised);
     selectionBar.setMinimumHeight(dp(page == 5 ? 58 : 56));
@@ -1148,9 +1164,16 @@ public class Main extends Activity {
       for (int id : Dock.order(this, true)) if (id == 14) hasMore = true;
       if (!hasMore) button(selectionBar, ic_more_vert, "Selection options", this::selectionOptions);
     }
+    showSelectionHeader();
+  }
+
+  void showSelectionHeader() {
     header.setVisibility(selecting ? View.GONE : View.VISIBLE);
     selectionBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
     if (selecting) selectionCount.setText(selected.size() + " selected");
+  }
+
+  void explorerContent(LinearLayout h) {
     if (page == 5) {
       h.setBackgroundColor(raised);
       button(h, ic_arrow_back, "Back", this::back);
@@ -1714,7 +1737,22 @@ public class Main extends Activity {
     return listView;
   }
 
+  void selectRecent(boolean invert) {
+    if (homeRecent == null) return;
+    for (int i = 0; i < homeRecent.getChildCount(); i++) {
+      View row = homeRecent.getChildAt(i);
+      if (!(row instanceof FileCell)) continue;
+      File f = ((FileCell) row).file;
+      if (!invert || !selected.remove(f)) selected.add(f);
+    }
+    selectionChanged();
+  }
+
   void selectAll() {
+    if (page == 0) {
+      selectRecent(false);
+      return;
+    }
     GridView scope = selectionScope();
     if (scope == null) return;
     for (int i = 0; i < scope.getCount(); i++) selected.add((File) scope.getItemAtPosition(i));
@@ -1762,11 +1800,15 @@ public class Main extends Activity {
           selectionBar.getChildAt(i).setVisibility(empty ? View.GONE : View.VISIBLE);
       }
     }
+    if (page == 0) {
+      updateCells(homeRecent);
+      if (!active && homeIndex.result != null) bindHome(homeIndex.result);
+    }
     updateCells(listView);
     updateCells(navx.second);
   }
 
-  private void updateCells(GridView gridView) {
+  private void updateCells(ViewGroup gridView) {
     if (gridView == null) return;
     for (int i = 0; i < gridView.getChildCount(); i++) {
       View v = gridView.getChildAt(i);

@@ -124,7 +124,7 @@ final class FileCell extends LinearLayout {
         });
     setOnLongClickListener(
         v -> {
-          if (m.page == 0) m.menu(file);
+          if (m.page == 0) m.toggle(file);
           else if (!m.rangeDrag.begin(this) && (!m.selecting || !m.tools.range(file)))
             m.toggle(file);
           return true;

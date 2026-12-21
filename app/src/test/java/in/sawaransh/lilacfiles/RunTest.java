@@ -2565,4 +2565,45 @@ public class RunTest {
       c.destroy();
     }
   }
+
+  @Test
+  public void recentHomeSelection() throws Exception {
+    Main m = start();
+    for (int i = 0; i < 9; i++) new File(m.root, "recent" + i + ".txt").createNewFile();
+    m.homeIndex.invalidate();
+    m.render();
+    m.homeIndex.worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    m.homeScroll.fullScroll(View.FOCUS_DOWN);
+    idle();
+    Dock dock = m.dock;
+    View first = m.homeRecent.getChildAt(0);
+    int y = m.homeScroll.getScrollY();
+    Assert.assertTrue(first.performLongClick());
+    idle();
+    Assert.assertNull(m.dialog);
+    Assert.assertEquals(1, m.selected.size());
+    Assert.assertSame(dock, m.dock);
+    Assert.assertTrue(dock.picking);
+    Assert.assertNotNull(action(dock, "Copy"));
+    m.homeRecent.getChildAt(1).performClick();
+    Assert.assertEquals(2, m.selected.size());
+    action(dock, "Select all").performClick();
+    idle();
+    Assert.assertEquals(6, m.selected.size());
+    Assert.assertEquals(y, m.homeScroll.getScrollY());
+    Assert.assertEquals("6 selected", m.selectionCount.getText().toString());
+    snap(m, "selected172");
+    m.back();
+    Assert.assertFalse(m.selecting);
+    Assert.assertFalse(dock.picking);
+    first.performLongClick();
+    m.go(1);
+    m.go(0);
+    idle();
+    Assert.assertTrue(m.selected.isEmpty());
+    Assert.assertSame(first, m.homeRecent.getChildAt(0));
+    Assert.assertEquals(View.GONE, m.selectionBar.getVisibility());
+    Assert.assertNull(first.getStateDescription());
+  }
 }

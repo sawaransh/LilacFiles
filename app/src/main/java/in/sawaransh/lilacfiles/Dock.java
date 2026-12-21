@@ -501,7 +501,7 @@ final class Dock extends LinearLayout {
         m.createMenu();
         break;
       case 7:
-        if (m.listView == null) m.toast("No items to select");
+        if (m.page != 0 && m.listView == null) m.toast("No items to select");
         else m.selectAll();
         break;
       case 9:
