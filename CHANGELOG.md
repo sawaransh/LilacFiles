@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.17.0 · Unreleased
+
+Android version code 24.
+
+- Play local music while browsing, with a mini-player, Android media notification and lock-screen controls.
+- Follow synced lyrics from nearby LRC files or timed embedded text. Tap to seek, scroll ahead and see translations together.
+- Swipe between tracks in the same folder. Album colours tint the player, with a Lilac record sleeve for missing artwork.
+- Optionally look up missing lyrics through LRCLIB and album artwork through MusicBrainz and Cover Art Archive. Online matching starts off.
+- Edit titles, artists, albums, lyrics and artwork in supported MP3 and FLAC files.
+
 ## [1.16.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.16.0) · 2026-12-21
 
 Android version code 23.

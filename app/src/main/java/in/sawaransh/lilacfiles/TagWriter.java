@@ -1,0 +1,230 @@
+package in.sawaransh.lilacfiles;
+
+import static java.nio.charset.StandardCharsets.*;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+/** Stream audio unchanged into a sibling file. Only replace after a complete write. */
+final class TagWriter {
+  final String title, artist, album, lyrics;
+  final byte[] picture; // null keeps existing art, empty clears it
+  static final int MAX = 16 * 1024 * 1024;
+
+  TagWriter(String title, String artist, String album, String lyrics, byte[] picture) {
+    this.title = title;
+    this.artist = artist;
+    this.album = album;
+    this.lyrics = lyrics;
+    this.picture = picture;
+  }
+
+  void save(Song song) throws IOException {
+    File f = song.file;
+    Disk.safe(f);
+    Disk.check(
+        f.isFile() && f.length() == song.size && f.lastModified() == song.modified,
+        "File changed. Open it again.");
+    File tmp = File.createTempFile(".lilac-", ".tmp", f.getParentFile());
+    try {
+      try (RandomAccessFile in = new RandomAccessFile(f, "r");
+          FileOutputStream stream = new FileOutputStream(tmp);
+          DataOutputStream out = new DataOutputStream(new BufferedOutputStream(stream))) {
+        if (Disk.ext(f).equals("mp3")) mp3(in, out);
+        else if (Disk.ext(f).equals("flac")) flac(in, out);
+        else throw new IOException("Choose an MP3 or FLAC file");
+        long start = in.getFilePointer();
+        Disk.check(start < song.size, "Missing audio");
+        byte[] buffer = new byte[65536];
+        for (int n; (n = in.read(buffer)) != -1; ) {
+          if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+          out.write(buffer, 0, n);
+        }
+        out.flush();
+        stream.getFD().sync();
+      }
+      Disk.safe(f);
+      Disk.check(
+          f.length() == song.size && f.lastModified() == song.modified,
+          "Track changed during save");
+      Files.move(
+          tmp.toPath(),
+          f.toPath(),
+          StandardCopyOption.ATOMIC_MOVE,
+          StandardCopyOption.REPLACE_EXISTING);
+    } finally {
+      tmp.delete();
+    }
+  }
+
+  static int fromSync(int n) throws IOException {
+    Disk.check((n & 0x80808080) == 0, "Invalid tag length");
+    return (n & 127) | ((n >>> 1) & 0x3f80) | ((n >>> 2) & 0x1fc000) | ((n >>> 3) & 0xfe00000);
+  }
+
+  static int sync(int n) {
+    return (n & 127) | ((n & 0x3f80) << 1) | ((n & 0x1fc000) << 2) | ((n & 0xfe00000) << 3);
+  }
+
+  static void frame(DataOutputStream tags, String id, byte[] data, int v) throws IOException {
+    tags.writeBytes(id);
+    tags.writeInt(v == 4 ? sync(data.length) : data.length);
+    tags.writeShort(0);
+    tags.write(data);
+  }
+
+  static void text(DataOutputStream tags, String id, String value, int v) throws IOException {
+    if (value.isEmpty()) return;
+    ByteArrayOutputStream b = new ByteArrayOutputStream();
+    b.write(v == 4 ? 3 : 1);
+    if (id.equals("USLT")) b.write((v == 4 ? "eng\0" : "eng\0\0").getBytes(ISO_8859_1));
+    b.write(value.getBytes(v == 4 ? UTF_8 : UTF_16));
+    Disk.check(b.size() <= 65536, "Text too long for this file");
+    frame(tags, id, b.toByteArray(), v);
+  }
+
+  void mp3(RandomAccessFile in, DataOutputStream out) throws IOException {
+    int magic = in.readInt(), v = 4;
+    ByteArrayOutputStream raw = new ByteArrayOutputStream();
+    DataOutputStream tags = new DataOutputStream(raw);
+    if (magic >>> 8 == 0x494433) {
+      v = magic & 255;
+      Disk.check(
+          (v == 3 || v == 4) && in.readUnsignedShort() == 0, "Unsupported ID3 version or flags");
+      int size = fromSync(in.readInt());
+      Disk.check(size <= MAX, "ID3 tag too large");
+      long end = size + 10L;
+      while (in.getFilePointer() < end) {
+        int first = in.readUnsignedByte();
+        if (first == 0) {
+          byte[] padding = new byte[8192];
+          while (in.getFilePointer() < end) {
+            int n = (int) Math.min(end - in.getFilePointer(), padding.length);
+            in.readFully(padding, 0, n);
+            for (int pos = 0; pos < n; pos++) Disk.check(padding[pos] == 0, "Invalid ID3 padding");
+          }
+          break;
+        }
+        byte[] name = new byte[4];
+        name[0] = (byte) first;
+        in.readFully(name, 1, 3);
+        String id = new String(name, ISO_8859_1);
+        int len = in.readInt(), flags = in.readUnsignedShort();
+        if (v == 4) len = fromSync(len);
+        Disk.check(
+            id.matches("[A-Z0-9]{4}") && len > 0 && in.getFilePointer() + len <= end,
+            "Invalid ID3 frame");
+        byte[] data = new byte[len];
+        in.readFully(data);
+        if ((title != null && id.equals("TIT2"))
+            || (artist != null && id.equals("TPE1"))
+            || (album != null && id.equals("TALB"))
+            || (id.equals("USLT") && lyrics != null)
+            || (id.equals("APIC") && picture != null)) continue;
+        tags.write(name);
+        tags.writeInt(v == 4 ? sync(len) : len);
+        tags.writeShort(flags);
+        tags.write(data);
+      }
+    } else in.seek(0);
+    long audio = in.getFilePointer();
+    Disk.check((in.readUnsignedShort() & 0xffe0) == 0xffe0, "Unrecognized MP3 data");
+    in.seek(audio);
+    if (title != null) text(tags, "TIT2", title, v);
+    if (artist != null) text(tags, "TPE1", artist, v);
+    if (album != null) text(tags, "TALB", album, v);
+    if (lyrics != null) text(tags, "USLT", lyrics, v);
+    if (picture != null && picture.length > 0) {
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      bytes.write("\0image/jpeg\0\3\0".getBytes(ISO_8859_1));
+      bytes.write(picture);
+      frame(tags, "APIC", bytes.toByteArray(), v);
+    }
+    out.writeBytes("ID3");
+    out.writeByte(v);
+    out.writeShort(0);
+    out.writeInt(sync(raw.size()));
+    raw.writeTo(out);
+  }
+
+  static void block(DataOutputStream out, int type, byte[] bytes) throws IOException {
+    Disk.check(bytes.length < MAX, "FLAC block too large");
+    out.writeInt((type << 24) | bytes.length);
+    out.write(bytes);
+  }
+
+  static byte[] field(DataInputStream in) throws IOException {
+    int n = Integer.reverseBytes(in.readInt());
+    Disk.check(n >= 0 && n <= in.available(), "Invalid FLAC field");
+    byte[] bytes = new byte[n];
+    in.readFully(bytes);
+    return bytes;
+  }
+
+  static void field(DataOutputStream out, byte[] bytes) throws IOException {
+    out.writeInt(Integer.reverseBytes(bytes.length));
+    out.write(bytes);
+  }
+
+  void flac(RandomAccessFile in, DataOutputStream out) throws IOException {
+    Disk.check(in.readInt() == 0x664c6143, "Unrecognized FLAC");
+    out.writeBytes("fLaC");
+    List<byte[]> comments = new ArrayList<>();
+    byte[] vendor = "Lilac Files".getBytes(UTF_8);
+    int count = 0;
+    boolean last = false;
+    while (!last) {
+      int header = in.readInt(), type = (header >>> 24) & 127, size = header & 0xffffff;
+      Disk.check(
+          ++count <= 128 && (count != 1 || type == 0 && size == 34), "Invalid FLAC metadata");
+      last = header < 0;
+      byte[] bytes = new byte[size];
+      in.readFully(bytes);
+      if (type == 4) {
+        DataInputStream data = new DataInputStream(new ByteArrayInputStream(bytes));
+        vendor = field(data);
+        int n = Integer.reverseBytes(data.readInt());
+        Disk.check(n >= 0 && n <= 50000, "Invalid comments");
+        for (int i = 0; i < n; i++) {
+          byte[] value = field(data);
+          String key = new String(value, UTF_8).split("=", 2)[0].toUpperCase(Locale.ROOT);
+          if ((title != null && key.equals("TITLE"))
+              || (artist != null && key.equals("ARTIST"))
+              || (album != null && key.equals("ALBUM"))
+              || lyrics != null && (key.equals("LYRICS") || key.equals("UNSYNCEDLYRICS"))) continue;
+          comments.add(value);
+        }
+      } else if (type != 1 && !(type == 6 && picture != null)) block(out, type, bytes);
+    }
+    if (picture != null && picture.length > 0) {
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      DataOutputStream image = new DataOutputStream(bytes);
+      image.writeInt(3);
+      image.writeInt(10);
+      image.writeBytes("image/jpeg");
+      image.writeInt(0);
+      android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+      options.inJustDecodeBounds = true;
+      android.graphics.BitmapFactory.decodeByteArray(picture, 0, picture.length, options);
+      image.writeInt(options.outWidth);
+      image.writeInt(options.outHeight);
+      image.writeInt(24);
+      image.writeInt(0);
+      image.writeInt(picture.length);
+      image.write(picture);
+      block(out, 6, bytes.toByteArray());
+    }
+    if (title != null) comments.add(("TITLE=" + title).getBytes(UTF_8));
+    if (artist != null && !artist.isEmpty()) comments.add(("ARTIST=" + artist).getBytes(UTF_8));
+    if (album != null && !album.isEmpty()) comments.add(("ALBUM=" + album).getBytes(UTF_8));
+    if (lyrics != null && !lyrics.isEmpty()) comments.add(("LYRICS=" + lyrics).getBytes(UTF_8));
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    DataOutputStream tags = new DataOutputStream(bytes);
+    field(tags, vendor);
+    tags.writeInt(Integer.reverseBytes(comments.size()));
+    for (byte[] comment : comments) field(tags, comment);
+    Disk.check(bytes.size() <= 262144, "Comments too large");
+    block(out, 132, bytes.toByteArray());
+  }
+}

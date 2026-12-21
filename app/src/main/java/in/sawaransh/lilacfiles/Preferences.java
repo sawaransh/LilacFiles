@@ -410,9 +410,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Choose folders for Similar photos, copy multiple paths, try two AMOLED themes and"
-                  + " see album art and lyrics. Find Exact duplicates in Storage cleaner. Bin items"
-                  + " now expire after 30 days by default. Change this in Memory & Storage.");
+              "Music keeps playing while you browse. Tap a timed lyric to jump to that line, swipe"
+                  + " the cover to change tracks, or open Edit track to update MP3 and FLAC tags."
+                  + " Tap the cloud to enable optional online lyrics and artwork.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

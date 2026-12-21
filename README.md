@@ -22,6 +22,8 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 
 **Rename a whole selection.** Turn a set of camera filenames into `Holiday 001.jpg`, `Holiday 002.jpg` and so on. Preview every change, resolve conflicts and undo the last batch.
 
+**Listen while browsing.** Follow synced lyrics, jump to a line and edit MP3 or FLAC tags. [Music player guide →](docs/guide.md#music-player)
+
 **Sort through a burst of photos.** Hold the shot you want to keep or mark extras by resolution, date or file size. Review the selection before moving anything to the Bin. For identical files, use [Find duplicates](docs/guide.md#find-duplicates).
 
 **Read and unpack.** Open a PDF inside a ZIP, extract a single file or unpack the whole archive. Local PDFs remember your last page. [Reading and archives →](docs/guide.md#reading-and-archives)

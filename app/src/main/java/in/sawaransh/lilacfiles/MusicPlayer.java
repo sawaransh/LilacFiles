@@ -1,0 +1,543 @@
+package in.sawaransh.lilacfiles;
+
+import static in.sawaransh.lilacfiles.Main.*;
+import static in.sawaransh.lilacfiles.R.drawable.*;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.os.*;
+import android.text.format.DateUtils;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.*;
+
+final class MusicPlayer {
+  final Main m;
+  final Runnable changed = this::refresh;
+  boolean requested, showLyrics;
+  LinearLayout mini;
+  TextView miniTitle, miniArtist;
+  ImageView miniCover, miniPlay;
+  Player player;
+  SongEditor editor;
+
+  MusicPlayer(Main m) {
+    this.m = m;
+  }
+
+  void open(File track) {
+    MusicService s = MusicService.current;
+    if (s != null && s.song != null && s.song.file.equals(track)) {
+      expand();
+      return;
+    }
+    requested = true;
+    try {
+      m.startForegroundService(new Intent(m, MusicService.class).putExtra("path", track.getPath()));
+    } catch (RuntimeException e) {
+      requested = false;
+      m.toast("Couldn’t start playback");
+    }
+  }
+
+  void resume() {
+    MusicService.listeners.add(changed);
+    if (MusicService.SHOW.equals(m.getIntent().getAction())) {
+      requested = MusicService.current != null;
+      m.getIntent().setAction(null);
+    }
+    refresh();
+  }
+
+  void pause() {
+    MusicService.listeners.remove(changed);
+    if (player != null) m.ui.removeCallbacks(player);
+  }
+
+  void refresh() {
+    MusicService s = MusicService.current;
+    if (s == null || s.song == null) {
+      if (player != null) {
+        if (m.dialog == player.sheet || m.dialog == player.owner) m.close();
+        player.owner.dismiss();
+      }
+      if (mini != null && mini.getParent() != null) ((ViewGroup) mini.getParent()).removeView(mini);
+      mini = null;
+      return;
+    }
+    if (requested) {
+      requested = false;
+      expand();
+    }
+    if (player != null && m.dialog == player.owner) player.update();
+    if (m.all && m.page != 6 && (mini == null || mini.getParent() != m.footer))
+      m.updateFooter(false);
+    if (mini != null) bindMini(s);
+  }
+
+  void expand() {
+    MusicService s = MusicService.current;
+    if (s == null || s.song == null || m.isDestroyed() || m.isFinishing()) return;
+    if (player != null && m.dialog == player.owner) return;
+    m.close();
+    player = new Player(s);
+    player.update();
+  }
+
+  void mount() {
+    mini = null;
+    MusicService s = MusicService.current;
+    if (s == null || s.song == null || m.page == 6 || !m.all) return;
+    mini = m.row();
+    m.footer.addView(mini, 0, new LinearLayout.LayoutParams(MATCH, m.dp(62)));
+    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) mini.getLayoutParams();
+    lp.setMargins(m.dp(14), m.dp(5), m.dp(14), m.dp(4));
+    m.pad(mini, 7, 0);
+    m.touch(mini, m.raised, 32, this::expand);
+    mini.setElevation(m.dp(3));
+    miniCover = m.put(mini, m.icon(ic_music_note_fill, m.accent), 46, 46, 0);
+    miniCover.setBackground(m.shape(m.chip, 23));
+    miniCover.setClipToOutline(true);
+    m.gap(mini, 10);
+    LinearLayout text = m.put(mini, m.col(), 0, WRAP, 1);
+    miniTitle = m.add(text, m.one("", 15, m.fg, true));
+    miniArtist = m.add(text, m.one("", 12, m.sub, false));
+    miniPlay = m.button(mini, ic_play_arrow, "Play", s::toggle);
+    m.button(mini, ic_skip_next, "Next track", () -> s.skip(1));
+    m.button(mini, ic_close, "Stop playback", s::end);
+    bindMini(s);
+    Motion.enter(mini, 0, m.dp(4));
+  }
+
+  void bindMini(MusicService s) {
+    miniTitle.setText(s.song.title);
+    miniArtist.setText(s.song.subtitle());
+    if (s.song.cover != null) {
+      miniCover.clearColorFilter();
+      m.pad(miniCover, 0, 0);
+      miniCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      miniCover.setImageBitmap(s.song.cover);
+    } else {
+      miniCover.setImageResource(ic_music_note_fill);
+      m.pad(miniCover, 10, 10);
+      miniCover.setColorFilter(m.accent);
+    }
+    playIcon(miniPlay, s.playing);
+  }
+
+  void playIcon(ImageView button, boolean playing) {
+    if (button.getTag() != null && button.isActivated() == playing) return;
+    button.setTag("play");
+    button.setActivated(playing);
+    button.setImageResource(playing ? ic_pause : ic_play_arrow);
+    button.setContentDescription(playing ? "Pause" : "Play");
+    button.setTooltipText(button.getContentDescription());
+    Motion.fade(button);
+  }
+
+  int tint(Bitmap b) {
+    if (b == null || m.prefs.getInt("mode", 0) == 4) return m.accent;
+    float[] hsv = new float[3];
+    float x = 0, y = 0;
+    for (int i = 0; i < 10; i++)
+      for (int j = 0; j < 10; j++) {
+        Color.colorToHSV(b.getPixel(i * b.getWidth() / 10, j * b.getHeight() / 10), hsv);
+        double angle = Math.toRadians(hsv[0]);
+        float weight = hsv[1] * hsv[2];
+        x += Math.cos(angle) * weight;
+        y += Math.sin(angle) * weight;
+      }
+    if (Math.hypot(x, y) < 4) return m.accent;
+    return Color.HSVToColor(
+        new float[] {
+          (float) (Math.toDegrees(Math.atan2(y, x)) + 360) % 360,
+          m.dark ? .34f : .67f,
+          m.dark ? 1f : .49f
+        });
+  }
+
+  final class Player implements Runnable {
+    final MusicService s;
+    final Dialog owner;
+    final LinearLayout page, controls, header;
+    final FrameLayout stage;
+    final ImageView cover, play, repeat, cloud;
+    final TextView title, artist, time, end, tab, caption, empty;
+    final LyricList lines;
+    final PlaybackArt.Wave seek;
+    final GradientDrawable gradient;
+    Song last;
+    Bitmap lastArt;
+    int accent;
+    android.animation.ValueAnimator fade;
+    boolean dragging;
+    float startX, startY;
+
+    Player(MusicService service) {
+      s = service;
+      owner = m.dialog = new Dialog(m, android.R.style.Theme_Material_Light_NoActionBar);
+      page = m.col();
+      gradient =
+          new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {m.raised, m.bg});
+      page.setBackground(gradient);
+      page.setOnApplyWindowInsetsListener(
+          (v, w) -> {
+            Insets inset =
+                w.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            page.setPadding(inset.left, inset.top, inset.right, inset.bottom);
+            return w;
+          });
+      header = m.add(page, m.row());
+      m.pad(header, 14, 7);
+      m.tonalButton(header, ic_keyboard_arrow_down, "Minimize", m::close, false);
+      caption = m.put(header, m.one("Now playing", 15, m.fg, true), 0, WRAP, 1);
+      caption.setGravity(Gravity.CENTER);
+      m.tonalButton(header, ic_more_horiz, "Player options", this::options, false);
+      boolean wide =
+          m.getResources().getConfiguration().orientation
+              == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+      LinearLayout content = m.put(page, wide ? m.row() : m.col(), MATCH, 0, 1);
+      stage = m.put(content, new FrameLayout(m), wide ? 0 : MATCH, wide ? MATCH : 0, 1);
+      cover = m.icon(ic_music_note_fill, m.accent);
+      cover.setClipToOutline(true);
+      cover.setElevation(m.dp(6));
+      cover.setContentDescription("Show lyrics");
+      cover.setOnClickListener(v -> toggleLyrics());
+      stage.addView(cover, new FrameLayout.LayoutParams(1, 1, Gravity.CENTER));
+      stage.addOnLayoutChangeListener(
+          (v, l, t, r, b, ol, ot, or, ob) -> {
+            int side =
+                Math.max(1, Math.min(m.dp(460), Math.min(r - l - m.dp(48), b - t - m.dp(32))));
+            if (cover.getLayoutParams().width != side) {
+              cover.setLayoutParams(new FrameLayout.LayoutParams(side, side, Gravity.CENTER));
+            }
+          });
+      lines = new LyricList(m, s);
+      stage.addView(lines, new FrameLayout.LayoutParams(MATCH, MATCH));
+      empty = m.label("", 16, m.sub, false);
+      empty.setGravity(Gravity.CENTER);
+      m.pad(empty, 25, 12);
+      stage.addView(empty, new FrameLayout.LayoutParams(MATCH, MATCH));
+      View.OnTouchListener swipe =
+          (v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+              startX = e.getX();
+              startY = e.getY();
+            }
+            float dx = e.getX() - startX, dy = e.getY() - startY;
+            if (v == cover && e.getActionMasked() == MotionEvent.ACTION_MOVE && Motion.enabled()) {
+              v.setTranslationX(dx * .18f);
+              v.setTranslationY(dy * .14f);
+              v.setRotation(dx / m.dp(90));
+            }
+            if (v == cover
+                && (e.getActionMasked() == MotionEvent.ACTION_UP
+                    || e.getActionMasked() == MotionEvent.ACTION_CANCEL))
+              v.animate()
+                  .translationX(0)
+                  .translationY(0)
+                  .rotation(0)
+                  .setDuration(225)
+                  .setInterpolator(Motion.EASE)
+                  .start();
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+              if (Math.abs(dx) > m.dp(65) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                cancelTouch(v, e);
+                s.skip(dx < 0 ? 1 : -1);
+                Motion.enter(stage, Math.signum(-dx) * m.dp(28), 0);
+                return true;
+              }
+              if (v == cover && Math.abs(dy) > m.dp(72) && Math.abs(dy) > Math.abs(dx)) {
+                cancelTouch(v, e);
+                if (dy > 0) m.close();
+                else toggleLyrics();
+                return true;
+              }
+            }
+            return false;
+          };
+      cover.setOnTouchListener(swipe);
+      empty.setOnClickListener(v -> toggleLyrics());
+      empty.setOnTouchListener(swipe);
+      lines.swipe = swipe;
+      ScrollView lower = new ScrollView(m);
+      lower.setVerticalScrollBarEnabled(false);
+      lower.setFillViewport(true);
+      m.put(content, lower, wide ? 0 : MATCH, wide ? MATCH : WRAP, wide ? 1 : 0);
+      controls = m.col();
+      controls.setGravity(Gravity.CENTER);
+      m.pad(controls, wide ? 14 : 24, 12);
+      lower.addView(controls);
+      title = m.add(controls, m.one("", 26, m.fg, true));
+      title.setGravity(Gravity.CENTER);
+      m.gap(controls, 5);
+      artist = m.add(controls, m.one("", 16, m.sub, false));
+      artist.setGravity(Gravity.CENTER);
+      title.setOnClickListener(v -> toggleLyrics());
+      artist.setOnClickListener(v -> toggleLyrics());
+      m.gap(controls, 9);
+      seek = m.put(controls, new PlaybackArt.Wave(m, s), MATCH, 44, 0);
+      seek.setContentDescription("Playback position");
+      m.pad(seek, 10, 0);
+      seek.setOnSeekBarChangeListener(
+          new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar bar) {
+              dragging = true;
+            }
+
+            public void onProgressChanged(SeekBar bar, int n, boolean user) {
+              if (user) {
+                if (!dragging) s.seek(n);
+                progress(n);
+              }
+            }
+
+            public void onStopTrackingTouch(SeekBar bar) {
+              dragging = false;
+              s.seek(bar.getProgress());
+            }
+          });
+      LinearLayout times = m.add(controls, m.row());
+      m.pad(times, 6, 0);
+      time = m.put(times, m.one("0:00", 13, m.sub, true), 0, WRAP, 1);
+      end = m.put(times, m.one("", 13, m.sub, true), WRAP, WRAP, 0);
+      m.gap(controls, 10);
+      LinearLayout buttons = m.add(controls, m.row());
+      buttons.setGravity(Gravity.CENTER);
+      m.button(buttons, ic_replay_10, "Back 10 seconds", () -> s.seek(s.position() - 10000));
+      m.put(buttons, new Space(m), 0, 1, 1);
+      m.button(buttons, ic_skip_previous, "Previous track", () -> s.skip(-1));
+      m.put(buttons, new Space(m), 0, 1, 1);
+      play = m.button(buttons, ic_play_arrow, "Play", s::toggle);
+      play.getLayoutParams().width = play.getLayoutParams().height = m.dp(74);
+      m.pad(play, 17, 17);
+      play.setColorFilter(m.onAccent);
+      m.put(buttons, new Space(m), 0, 1, 1);
+      m.button(buttons, ic_skip_next, "Next track", () -> s.skip(1));
+      m.put(buttons, new Space(m), 0, 1, 1);
+      m.button(buttons, ic_forward_10, "Forward 10 seconds", () -> s.seek(s.position() + 10000));
+      m.gap(controls, wide ? 8 : 22);
+      LinearLayout bottom = m.add(controls, m.row());
+      repeat =
+          m.button(
+              bottom,
+              ic_repeat,
+              "Repeat",
+              () -> {
+                s.repeat = (s.repeat + 1) % 3;
+                update();
+                m.toast(new String[] {"Repeat off", "Repeat folder", "Repeat track"}[s.repeat]);
+              });
+      m.put(bottom, new Space(m), 0, 1, 1);
+      tab = m.put(bottom, m.one("", 15, m.fg, true), WRAP, 48, 0);
+      m.pad(tab, 25, 0);
+      m.touch(tab, m.chip, 25, this::toggleLyrics);
+      Motion.press(tab, .94f);
+      m.put(bottom, new Space(m), 0, 1, 1);
+      cloud = m.button(bottom, ic_cloud, "Online matching", this::online);
+      Window w = owner.getWindow();
+      w.setDecorFitsSystemWindows(false);
+      owner.setContentView(page);
+      w.setLayout(MATCH, MATCH);
+      owner.setOnDismissListener(
+          d -> {
+            m.ui.removeCallbacks(this);
+            if (player == this) player = null;
+            if (m.dialog == owner) m.dialog = null;
+          });
+      owner.show();
+      m.systemBars(w);
+      Motion.enter(page, 0, m.dp(20));
+      if (Build.VERSION.SDK_INT >= 34)
+        Motion.predictive(owner.getOnBackInvokedDispatcher(), () -> page, m::close);
+    }
+
+    void cancelTouch(View v, MotionEvent e) {
+      MotionEvent cancel = MotionEvent.obtain(e);
+      cancel.setAction(MotionEvent.ACTION_CANCEL);
+      v.onTouchEvent(cancel);
+      cancel.recycle();
+    }
+
+    Dialog sheet;
+
+    LinearLayout panel(String title) {
+      // Keep the playing surface behind the sheet, including during dismissal.
+      m.dialog = null;
+      LinearLayout content = m.sheet(title);
+      Dialog modal = sheet = m.dialog;
+      modal.setOnDismissListener(
+          d -> {
+            if (sheet == modal) sheet = null;
+            if (m.isDestroyed() || m.isFinishing() || !owner.isShowing()) return;
+            if (m.dialog == null || m.dialog == modal) {
+              m.dialog = owner;
+              if (MusicService.current == s) update();
+              else m.close();
+            } else if (m.dialog != owner) owner.dismiss();
+          });
+      return content;
+    }
+
+    void choice(LinearLayout b, int icon, String name, Runnable r) {
+      m.optionRow(
+          b,
+          icon,
+          name,
+          () -> {
+            m.close();
+            m.dialog = owner;
+            if (MusicService.current == s) {
+              update();
+              r.run();
+            } else m.close();
+          });
+    }
+
+    void options() {
+      LinearLayout b = panel("Now playing");
+      choice(
+          b,
+          ic_edit,
+          "Edit track",
+          () -> {
+            expand();
+            if (player != null) {
+              editor = new SongEditor(m, s);
+              editor.open();
+            }
+          });
+      choice(b, ic_share, "Share", () -> m.external(s.song.file, true));
+      choice(
+          b,
+          ic_open_in_new,
+          "Open with",
+          () -> {
+            s.pause();
+            m.external(s.song.file, false);
+          });
+      choice(b, ic_close, "Stop playback", s::end);
+    }
+
+    void online() {
+      LinearLayout b = panel("Online matching");
+      m.hint(
+          b,
+          "When lyrics or artwork are missing, Lilac sends the track title and artist to LRCLIB and"
+              + " album and artist to MusicBrainz. Cover Art Archive serves the image. Your files"
+              + " stay on this device.");
+      m.hint(b, "Matches appear in the player. Use Edit track to save them to a supported file.");
+      choice(
+          b,
+          s.enabled() ? ic_cloud_off : ic_cloud,
+          s.enabled() ? "Turn off matching" : "Enable automatic matching",
+          () -> {
+            boolean enable = !s.enabled();
+            m.prefs.edit().putBoolean(MusicLookup.PREF, enable).apply();
+            s.cancelLookups();
+            if (enable && s.song != null) s.lookup();
+            expand();
+          });
+      choice(b, ic_arrow_back, "Back to player", MusicPlayer.this::expand);
+    }
+
+    void toggleLyrics() {
+      showLyrics = !showLyrics;
+      update();
+      Motion.fade(stage);
+      Motion.enter(stage, 0, m.dp(8));
+    }
+
+    void update() {
+      Song track = s.song;
+      if (last != track || lastArt != track.cover) {
+        int previous = accent;
+        last = track;
+        lastArt = track.cover;
+        accent = tint(track.cover);
+        int surface = m.blend(m.bg, accent, m.dark ? .24f : .19f);
+        if (previous != 0 && previous != accent && Motion.enabled()) {
+          if (fade != null) fade.cancel();
+          fade = android.animation.ValueAnimator.ofArgb(gradient.getColors()[0], surface);
+          fade.setDuration(360);
+          fade.addUpdateListener(
+              a -> gradient.setColors(new int[] {(int) a.getAnimatedValue(), m.bg, m.bg}));
+          fade.start();
+        } else gradient.setColors(new int[] {surface, m.bg, m.bg});
+        cover.setBackground(m.shape(m.blend(m.chip, accent, .2f), 36));
+        if (track.cover == null) {
+          cover.clearColorFilter();
+          m.pad(cover, 0, 0);
+          cover.setScaleType(ImageView.ScaleType.FIT_XY);
+          cover.setImageDrawable(new PlaybackArt(m));
+        } else {
+          cover.clearColorFilter();
+          m.pad(cover, 0, 0);
+          cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+          cover.setImageBitmap(track.cover);
+        }
+        Motion.fade(cover);
+        m.touch(play, accent, 37, s::toggle);
+        seek.color = accent;
+        seek.rest = m.blend(m.bg, accent, .28f);
+      }
+      title.setText(track.title);
+      artist.setText(track.subtitle());
+      boolean has = !track.lyrics.lines.isEmpty();
+      caption.setText(
+          showLyrics
+              ? (has ? track.source + (track.lyrics.times.isEmpty() ? "" : " · Synced") : "Lyrics")
+              : "Now playing");
+      empty.setText(
+          !track.loaded || track.searching
+              ? "Looking for lyrics…"
+              : track.artist.isEmpty()
+                  ? "Add an artist in Edit track or place a matching .lrc file beside this song."
+                  : s.enabled()
+                      ? "No matching lyrics found. Add a matching .lrc file beside this song."
+                      : "No local lyrics. Tap the cloud to try online matching.");
+      lines.display(track.lyrics, accent);
+      cover.setVisibility(showLyrics ? View.GONE : View.VISIBLE);
+      lines.setVisibility(showLyrics && has ? View.VISIBLE : View.GONE);
+      empty.setVisibility(showLyrics && !has ? View.VISIBLE : View.GONE);
+      tab.setText(showLyrics ? "Artwork" : "Lyrics");
+      tab.setContentDescription(tab.getText());
+      repeat.setColorFilter(s.repeat == 0 ? m.sub : accent);
+      repeat.setBackground(m.shape(s.repeat == 2 ? m.chip : 0, 24));
+      repeat.setStateDescription(new String[] {"Off", "Folder", "Track"}[s.repeat]);
+      cloud.setImageResource(s.enabled() ? ic_cloud : ic_cloud_off);
+      cloud.setColorFilter(s.enabled() ? accent : m.sub);
+      playIcon(play, s.playing);
+      cover
+          .animate()
+          .scaleX(s.playing ? 1 : .94f)
+          .scaleY(s.playing ? 1 : .94f)
+          .setDuration(330)
+          .setInterpolator(Motion.EASE)
+          .start();
+      seek.invalidate();
+      seek.setMax(Math.max(1, s.duration));
+      end.setText(DateUtils.formatElapsedTime(s.duration / 1000));
+      m.ui.removeCallbacks(this);
+      run();
+    }
+
+    void progress(int ms) {
+      time.setText(DateUtils.formatElapsedTime(ms / 1000));
+      if (showLyrics) lines.sync(ms);
+    }
+
+    public void run() {
+      if (m.dialog != owner || m.paused || m.isDestroyed()) return;
+      if (!dragging) {
+        int ms = s.position();
+        seek.setProgress(ms);
+        progress(ms);
+      }
+      m.ui.postDelayed(this, s.playing ? 100 : 350);
+    }
+  }
+}

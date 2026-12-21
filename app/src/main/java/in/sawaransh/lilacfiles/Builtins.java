@@ -19,7 +19,6 @@ import java.util.zip.*;
 
 final class Builtins {
   final Main m;
-  VideoView playing;
 
   Builtins(Main m) {
     this.m = m;
@@ -41,8 +40,10 @@ final class Builtins {
             "Decompress",
             () -> gzip(f, true));
       else if (x.equals("apk")) m.installApk(f);
-      else if (Disk.kind(f) == 0 || Disk.kind(f) == 1) new MediaStage(m, f, source).launch();
-      else if (Disk.kind(f) == 2) media(f);
+      else if (Disk.kind(f) == 0 || Disk.kind(f) == 1) {
+        if (Disk.kind(f) == 1 && MusicService.current != null) MusicService.current.pause();
+        new MediaStage(m, f, source).launch();
+      } else if (Disk.kind(f) == 2) m.music.open(f);
       else return false;
     } catch (Exception e) {
       m.toast(m.error(e));
@@ -52,15 +53,6 @@ final class Builtins {
 
   void gzip(File f, boolean decode) {
     m.job(() -> "Created " + Disk.gzip(f, decode).getName(), () -> m.openDir(f.getParentFile()));
-  }
-
-  void stop() {
-    if (playing != null) playing.stopPlayback();
-    playing = null;
-  }
-
-  void pause() {
-    if (playing != null && playing.isPlaying()) playing.pause();
   }
 
   void external(LinearLayout b, File f) {
@@ -344,157 +336,6 @@ final class Builtins {
     m.put(bar, m.one(f.getName(), 16, m.fg, true), 0, WRAP, 1);
     m.button(bar, ic_share, "Share", () -> m.external(f, true));
     m.button(bar, ic_open_in_new, "Open with", () -> m.external(f, false));
-  }
-
-  void media(File f) throws Exception {
-    android.net.Uri uri = Reader.grant(m, f);
-    stop();
-    LinearLayout box = fullscreen(f);
-    Dialog owner = m.dialog;
-    FrameLayout stage = m.put(box, new FrameLayout(m), MATCH, 0, 1);
-    stage.setBackgroundColor(m.navx.pref("wideMedia", true) ? Color.BLACK : m.bg);
-    VideoView player = playing = new VideoView(m);
-    stage.addView(player, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
-    ImageView art = m.icon(ic_music_note_fill, m.accent);
-    art.setBackground(m.shape(m.chip, 40));
-    m.pad(art, 32, 32);
-    stage.addView(art, new FrameLayout.LayoutParams(m.dp(146), m.dp(146), Gravity.CENTER));
-    Future<?> tags =
-        m.images.submit(
-            () -> {
-              Bitmap cover = AudioTags.cover(f);
-              if (Thread.currentThread().isInterrupted()) return;
-              String lyrics = AudioTags.lyrics(f);
-              m.ui.post(
-                  () -> {
-                    if (m.dialog != owner || !owner.isShowing() || playing != player) return;
-                    if (cover != null) {
-                      art.clearColorFilter();
-                      art.setBackground(null);
-                      art.setPadding(0, 0, 0, 0);
-                      art.setImageBitmap(cover);
-                      art.setContentDescription("Album cover");
-                      FrameLayout.LayoutParams layout =
-                          new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER);
-                      int margin = m.dp(20);
-                      layout.setMargins(margin, margin, margin, margin);
-                      art.setLayoutParams(layout);
-                      art.setAlpha(0f);
-                      art.animate().alpha(1f).setDuration(180).start();
-                    }
-                    if (lyrics != null) {
-                      ScrollView page = new ScrollView(m);
-                      page.setBackgroundColor(m.bg);
-                      TextView text = m.label(lyrics, 18, m.fg, false);
-                      text.setLineSpacing(m.dp(6), 1f);
-                      text.setGravity(Gravity.CENTER_HORIZONTAL);
-                      text.setTextIsSelectable(true);
-                      m.pad(text, 24, 24);
-                      page.addView(text);
-                      stage.addView(page, new FrameLayout.LayoutParams(MATCH, MATCH));
-                      page.setVisibility(View.GONE);
-                      TextView toggle = m.label("Lyrics", 14, m.onChip, true);
-                      toggle.setGravity(Gravity.CENTER);
-                      m.pad(toggle, 22, 10);
-                      toggle.setMinimumHeight(m.dp(48));
-                      m.touch(
-                          toggle,
-                          m.chip,
-                          24,
-                          () -> {
-                            boolean show = page.getVisibility() != View.VISIBLE;
-                            page.setVisibility(show ? View.VISIBLE : View.GONE);
-                            toggle.setText(show ? "Cover" : "Lyrics");
-                          });
-                      LinearLayout.LayoutParams centered =
-                          new LinearLayout.LayoutParams(WRAP, WRAP);
-                      centered.gravity = Gravity.CENTER_HORIZONTAL;
-                      box.addView(toggle, centered);
-                    }
-                  });
-            });
-    SeekBar seek = m.put(box, new SeekBar(m), MATCH, 46, 0);
-    LinearLayout bar = m.add(box, m.row());
-    bar.setGravity(Gravity.CENTER);
-    TextView clock = m.put(bar, m.one("Loading…", 14, m.sub, false), WRAP, WRAP, 0);
-    m.button(
-        bar,
-        ic_replay_10,
-        "Back 10 seconds",
-        () -> player.seekTo(Math.max(0, player.getCurrentPosition() - 10000)));
-    ImageView play =
-        m.button(
-            bar,
-            ic_play_arrow,
-            "Play",
-            () -> {
-              if (player.isPlaying()) player.pause();
-              else player.start();
-            });
-    play.setBackground(m.shape(m.chip, 24));
-    play.setColorFilter(m.onChip);
-    play.setEnabled(false);
-    m.button(
-        bar,
-        ic_forward_10,
-        "Forward 10 seconds",
-        () -> player.seekTo(Math.min(player.getDuration(), player.getCurrentPosition() + 10000)));
-    seek.setOnSeekBarChangeListener(
-        new SeekBar.OnSeekBarChangeListener() {
-          public void onProgressChanged(SeekBar s, int value, boolean user) {
-            if (user && !s.isPressed()) player.seekTo(value);
-          }
-
-          public void onStartTrackingTouch(SeekBar s) {}
-
-          public void onStopTrackingTouch(SeekBar s) {
-            player.seekTo(s.getProgress());
-          }
-        });
-    owner.setOnDismissListener(
-        x -> {
-          tags.cancel(true);
-          player.stopPlayback();
-          if (playing == player) playing = null;
-          if (owner == m.dialog) m.dialog = null;
-        });
-    player.setOnErrorListener(
-        (mp, what, extra) -> {
-          if (m.dialog == owner) {
-            LinearLayout b = m.sheet("Playback unavailable");
-            m.hint(b, "The device couldn't decode this file.");
-            external(b, f);
-          }
-          return true;
-        });
-    player.setOnPreparedListener(
-        mp -> {
-          if (m.dialog != owner) return;
-          seek.setMax(Math.max(0, player.getDuration()));
-          play.setEnabled(true);
-          player.start();
-          m.ui.post(
-              new Runnable() {
-                public void run() {
-                  if (m.dialog != owner) return;
-                  boolean running = player.isPlaying();
-                  if (play.isActivated() != running) {
-                    play.setActivated(running);
-                    play.setImageResource(running ? ic_pause : ic_play_arrow);
-                    play.setContentDescription(running ? "Pause" : "Play");
-                    play.setTooltipText(play.getContentDescription());
-                  }
-                  int time = player.getCurrentPosition();
-                  if (!seek.isPressed()) seek.setProgress(time);
-                  clock.setText(
-                      android.text.format.DateUtils.formatElapsedTime(seek.getProgress() / 1000)
-                          + " / "
-                          + android.text.format.DateUtils.formatElapsedTime(seek.getMax() / 1000));
-                  m.ui.postDelayed(this, 200);
-                }
-              });
-        });
-    player.setVideoURI(uri);
   }
 
   void preview(File file, int initial) {

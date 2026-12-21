@@ -64,9 +64,25 @@ Images and Videos open newest first by modification time. Use the folder button 
 
 Swipe between photos, double-tap or pinch to zoom, swipe up at normal zoom for details and down to return. Large images are sampled to fit a bounded memory budget. Animated formats show a still preview.
 
-The music player shows embedded cover art when Android can read it. Tap **Lyrics** to read embedded plain lyrics in MP3 (ID3v2.3 or v2.4 USLT) and FLAC files. Tap **Cover** to return. Music keeps playing while you read.
-
 During video playback, double-tap either side to jump ten seconds. Drag horizontally to scrub, vertically on the left for window brightness, or vertically on the right for player volume. The speed button cycles through rates. Captions depend on tracks exposed by the Android player.
+
+## Music player
+
+Tap a local audio file to play it. Lilac queues playable audio files in that folder in filename order. Swipe left or right over the cover or lyrics to change tracks. Tap repeat to cycle between off, folder and track. The progress line moves while playing. Drag it to seek or use the ten-second jump buttons.
+
+Swipe down on the cover or tap the down arrow to keep listening while browsing. Tap the mini-player to return. The × stops playback. Android’s media panel and lock screen can also control playback. Lilac uses a media playback foreground service and a wake lock during playback. Disconnecting headphones pauses playback. A session paused for 30 minutes closes.
+
+### Follow lyrics
+
+Tap **Lyrics**, tap the cover or swipe up on it. For a track named `Morning.mp3`, place `Morning.lrc` beside it. Lilac checks that file before embedded MP3 USLT or FLAC lyrics. Use a timestamp such as `[00:18.50]` before each line. Lines at the same time appear together. Tap a timed line to seek. Scroll ahead to read and auto-follow resumes after a short pause. Untimed text scrolls manually.
+
+### Optional online matching
+
+Tap the cloud in the player and choose **Enable automatic matching**. When lyrics are missing, Lilac sends the title (or filename stem) and artist to [LRCLIB](https://lrclib.net/). For missing covers it searches [MusicBrainz](https://musicbrainz.org/) by album and artist and requests artwork from [Cover Art Archive](https://coverartarchive.org/) using the matching identifier. No audio is uploaded. Results depend on available metadata, connectivity and catalogue coverage. Tap the cloud again to switch matching off.
+
+### Edit a track
+
+Open **Player options → Edit track** for an MP3 with standard ID3v2.3 or v2.4 tags, an untagged MP3 or a FLAC file. Edit the title, artist, album, embedded lyrics or cover. Online matches appear in the editor for review. **Save** writes the displayed metadata into the file. Replacing artwork or embedded lyrics replaces all tags of that kind. A separate LRC file stays unchanged and still takes priority. New covers are stored as JPEG. Saving requires space for a temporary copy alongside the original. Unsupported tags or a changed file can prevent saving.
 
 ## Selection and gestures
 

@@ -2300,4 +2300,187 @@ public class RunTest {
     Assert.assertTrue(unrelated.exists());
     Assert.assertFalse(file.exists());
   }
+
+  @Test
+  public void lyricsAndMatching() throws Exception {
+    Main m = start();
+    File file = new File(m.root, "Example.mp3");
+    File lrc = new File(m.root, "Example.lrc");
+    java.nio.file.Files.writeString(
+        lrc.toPath(),
+        "[ti:Demo]\n[offset:120]\n[00:03.2][00:05.050]One\n[00:03.20]Uno\n[00:12]Two");
+    Lyrics data = new Lyrics(Lyrics.sidecar(file));
+    Assert.assertEquals(java.util.List.of(3080, 4930, 11880), data.times);
+    Assert.assertEquals("One\nUno", data.lines.get(0));
+    Assert.assertEquals(-1, data.index(3079));
+    Assert.assertEquals(1, data.index(4930));
+    Assert.assertEquals(2, data.index(15000));
+    Song track = new Song(file);
+    track.artist = "Lilac";
+    org.json.JSONArray hits =
+        new org.json.JSONArray(
+            "[{trackName:'Example',artistName:'Other',duration:128,syncedLyrics:'wrong'},{trackName:'Example',artistName:'Lilac',duration:190,syncedLyrics:'wrong'},{trackName:'Example',artistName:'Lilac',duration:127,plainLyrics:'plain'},{trackName:'Example',artistName:'Lilac',duration:128,syncedLyrics:'[01:10]Line'}]");
+    Assert.assertEquals("[01:10]Line", MusicLookup.match(hits, track, 128));
+    Assert.assertNull(MusicLookup.match(hits, track, 30));
+  }
+
+  @Test
+  public void playerSurface() throws Exception {
+    Main m = start();
+    idle();
+    m.prefs.edit().putInt("mode", 2).apply();
+    m.colors();
+    m.render();
+    MusicService s =
+        new MusicService() {
+          boolean enabled() {
+            return false;
+          }
+
+          int position() {
+            return 49000;
+          }
+        };
+    s.song = new Song(new File(m.root, "music.mp3"));
+    Song song = s.song;
+    song.loaded = true;
+    song.artist = "Lilac Sessions";
+    song.album = "First Light";
+    song.title = "A little closer";
+    song.lyrics =
+        new Lyrics(
+            "[00:03]Shadows in the kitchen\n"
+                + "[00:14]Dust across the floor\n"
+                + "[00:25]I can hear the morning\n"
+                + "[00:35]Waiting at the door\n"
+                + "[00:48]Come a little closer\n"
+                + "[00:59]Let the day begin\n"
+                + "[01:09]Open up the curtains\n"
+                + "[01:19]Let the daylight in");
+    song.source = "LRC file";
+    s.duration = 186000;
+    s.playing = true;
+    MusicService.current = s;
+    try {
+      m.music.refresh();
+      m.music.expand();
+      idle();
+      captureWindow(m.dialog.getWindow().getDecorView(), "player17");
+      click(m, "Lyrics");
+      idle();
+      captureWindow(m.dialog.getWindow().getDecorView(), "lyrics17");
+      Assert.assertTrue(m.music.showLyrics);
+      Assert.assertEquals(4, m.music.player.lines.active);
+      click(m, "Artwork");
+      click(m, "Player options");
+      click(m, "Edit track");
+      captureWindow(m.music.editor.owner.getWindow().getDecorView(), "editor17");
+      m.music.editor.close();
+      m.close();
+      m.go(1);
+      snap(m, "mini17");
+      Assert.assertSame(m.footer, m.music.mini.getParent());
+    } finally {
+      MusicService.current = null;
+    }
+  }
+
+  @Test
+  public void metadataRoundTrip() throws Exception {
+    Main m = start();
+    for (String ext : new String[] {"mp3", "flac"}) {
+      File f = new File(m.root, "Song." + ext);
+      byte[] audio = new byte[4096];
+      audio[0] = (byte) 255;
+      audio[1] = (byte) 251;
+      try (DataOutputStream output = new DataOutputStream(new FileOutputStream(f))) {
+        if (ext.equals("flac")) {
+          output.writeInt(0x664c6143);
+          output.writeInt(0x80000022);
+          output.write(new byte[34]);
+        }
+        output.write(audio);
+      }
+      Song initial = new Song(f);
+      String words = "[00:01.20]A short line\n[00:03.30]第二行";
+      TagWriter writer = new TagWriter("New title", "New artist", "New album", words, null);
+      writer.save(initial);
+      Assert.assertEquals(words, AudioTags.lyrics(f));
+      Assert.assertThrows(IOException.class, () -> writer.save(initial));
+      new TagWriter("Rename", "Another", "Album", null, null).save(new Song(f));
+      Assert.assertEquals(words, AudioTags.lyrics(f));
+      byte[] modified = java.nio.file.Files.readAllBytes(f.toPath());
+      Assert.assertArrayEquals(
+          audio,
+          java.util.Arrays.copyOfRange(modified, modified.length - audio.length, modified.length));
+    }
+    File corrupt = new File(m.root, "bad.mp3");
+    java.nio.file.Files.writeString(corrupt.toPath(), "ID3???");
+    Assert.assertThrows(
+        IOException.class,
+        () -> new TagWriter("Not saved", "", "", null, null).save(new Song(corrupt)));
+    Assert.assertEquals("ID3???", java.nio.file.Files.readString(corrupt.toPath()));
+  }
+
+  @Test
+  public void playbackNotification() throws Exception {
+    Main m = start();
+    org.robolectric.android.controller.ServiceController<MusicService> c =
+        Robolectric.buildService(MusicService.class).create();
+    MusicService s = c.get();
+    try {
+      s.song = new Song(new File(m.root, "test.mp3"));
+      s.publish();
+      Assert.assertNotNull(Shadows.shadowOf(s).getLastForegroundNotification());
+      Assert.assertTrue(s.session.isActive());
+      Assert.assertFalse(s.enabled());
+      Assert.assertNotNull(m.music.mini);
+      s.end();
+      Assert.assertNull(m.music.mini);
+    } finally {
+      c.destroy();
+    }
+  }
+
+  @Test
+  public void backgroundTracksAndInterruption() throws Exception {
+    Main m = start();
+    File song = new File(m.root, "Alpha.mp3"), next = new File(m.root, "Beta.mp3");
+    for (File file : java.util.List.of(song, next)) {
+      file.createNewFile();
+      org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+          org.robolectric.shadows.util.DataSource.toDataSource(file.getPath()),
+          new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(180000, 10));
+    }
+    org.robolectric.android.controller.ServiceController<MusicService> c =
+        Robolectric.buildService(MusicService.class).create();
+    MusicService s = c.get();
+    try {
+      s.onStartCommand(new android.content.Intent().putExtra("path", song.getPath()), 0, 1);
+      s.reading.get(3, TimeUnit.SECONDS);
+      idle();
+      Assert.assertTrue(s.playing);
+      Assert.assertEquals(2, s.queue.size());
+      m.music.expand();
+      m.close();
+      controller.pause();
+      idle();
+      Assert.assertTrue(s.playing);
+      s.skip(1);
+      idle();
+      Assert.assertEquals(next, s.song.file);
+      s.seek(42000);
+      idle();
+      Assert.assertTrue(s.position() >= 42000);
+      s.unplug.onReceive(
+          m, new android.content.Intent(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+      Assert.assertFalse(s.playing);
+      controller.resume();
+      idle();
+      Assert.assertNotNull(m.music.mini);
+      s.end();
+    } finally {
+      c.destroy();
+    }
+  }
 }

@@ -86,6 +86,7 @@ public class Main extends Activity {
   LinearLayout browseExtras;
   final Undo undo = new Undo(this);
   final Navigator navx = new Navigator(this);
+  final MusicPlayer music = new MusicPlayer(this);
   final Builtins viewers = new Builtins(this);
   final Tools tools = new Tools(this);
   final DriveBackup drive = new DriveBackup(this);
@@ -210,7 +211,7 @@ public class Main extends Activity {
         movie.video.pause();
       }
     }
-    viewers.pause();
+    music.pause();
     super.onPause();
   }
 
@@ -256,6 +257,8 @@ public class Main extends Activity {
     if (state != null) {
       Bundle feedback = state.getBundle("feedback");
       if (feedback != null) settingsUi.feedback.drafts.putAll(feedback);
+      music.requested = state.getBoolean("musicOpen") && MusicService.current != null;
+      music.showLyrics = state.getBoolean("musicLyrics");
       page = state.getInt("page");
       prev = state.getInt("prev");
       category = state.getInt("cat");
@@ -339,6 +342,8 @@ public class Main extends Activity {
   @Override
   protected void onSaveInstanceState(Bundle b) {
     super.onSaveInstanceState(b);
+    b.putBoolean("musicOpen", music.player != null && music.player.owner.isShowing());
+    b.putBoolean("musicLyrics", music.showLyrics);
     b.putBundle("feedback", new Bundle(settingsUi.feedback.drafts));
     if (dialog instanceof MediaStage) {
       MediaStage stage = (MediaStage) dialog;
@@ -371,6 +376,12 @@ public class Main extends Activity {
   }
 
   @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    if (MusicService.SHOW.equals(intent.getAction())) music.expand();
+  }
+
+  @Override
   public void onResume() {
     super.onResume();
     paused = false;
@@ -390,6 +401,7 @@ public class Main extends Activity {
     prefs.registerOnSharedPreferenceChangeListener(binChanges);
     if (all) reportExpired();
     BinCleanup.sync(this);
+    music.resume();
     updates.resume();
     first = false;
   }
@@ -399,7 +411,9 @@ public class Main extends Activity {
     if (banner != null) ui.removeCallbacks(banner.timeout);
     if (deletion != null && deletion.owner == this) deletion.owner = null;
     close();
-    viewers.stop();
+    music.pause();
+    if (music.editor != null) music.editor.close();
+    if (music.player != null) music.player.owner.dismiss();
     homeIndex.invalidate();
     homeIndex.worker.shutdownNow();
     scan.shutdownNow();
@@ -748,6 +762,7 @@ public class Main extends Activity {
       dock = new Dock(this, dock);
       put(holder, dock, WRAP, WRAP, 0);
     } else if (!reuse) dock = null;
+    if (!reuse) music.mount();
     if (page == 1 && dock != null) dock.selectionState();
     // Offset the measured dock height so the scrolling viewport extends behind it.
     LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) footer.getLayoutParams();
@@ -2816,6 +2831,11 @@ public class Main extends Activity {
   @Override
   protected void onActivityResult(int code, int result, Intent data) {
     super.onActivityResult(code, result, data);
+    if (code == 117) {
+      if (result == RESULT_OK && data != null && data.getData() != null && music.editor != null)
+        music.editor.image(data.getData());
+      return;
+    }
     if (code == 46) {
       if (page == 6 && result == RESULT_OK) {
         secure.unlocked = true;
