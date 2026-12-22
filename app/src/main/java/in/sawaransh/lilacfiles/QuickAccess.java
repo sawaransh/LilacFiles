@@ -52,11 +52,14 @@ final class QuickAccess {
     } else m.go(i == 8 ? 2 : 3);
   }
 
-  static void draw(Main m, LinearLayout box, boolean customize) {
-    int enabled = mask(m), count = 0;
+  static void tiles(
+      Main m, LinearLayout box, String key, String[] labels, int[] icons, int defaults) {
+    boolean customize = key != null;
+    int enabled = customize ? m.prefs.getInt(key, defaults) : mask(m), count = 0;
     if (!customize) {
       if (enabled == 0) return;
-      m.section(box, "Quick access");
+      m.add(box, m.label("Quick access", 17, m.fg, true));
+      m.gap(box, 10);
     }
     LinearLayout row = null;
     for (int i = 0; i < labels.length; i++) {
@@ -82,9 +85,9 @@ final class QuickAccess {
             on ? m.chip : m.panel,
             20,
             () -> {
-              int next = mask(m) ^ bit;
+              int next = m.prefs.getInt(key, defaults) ^ bit;
               boolean selected = (next & bit) != 0;
-              m.prefs.edit().putInt("quickAccessMask", next).apply();
+              m.prefs.edit().putInt(key, next).apply();
               m.settingsUi.refreshOnClose = true;
               tile.setStateDescription(selected ? "Shown on Home" : "Hidden from Home");
               android.graphics.drawable.RippleDrawable ripple =

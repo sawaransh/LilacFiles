@@ -79,6 +79,7 @@ public class Main extends Activity {
   float sectionX, sectionY;
   boolean sectionSwipe, sectionDragging;
   Dock dock;
+  final PageMotion pageMotion = new PageMotion(this);
   final DockMotion dockMotion = new DockMotion(this);
   final RangeDrag rangeDrag = new RangeDrag(this);
   View brand;
@@ -433,6 +434,7 @@ public class Main extends Activity {
 
   @Override
   public void onDestroy() {
+    pageMotion.finish();
     secure.cancelPrompt();
     dockMotion.reset();
     if (banner != null) ui.removeCallbacks(banner.timeout);
@@ -703,7 +705,8 @@ public class Main extends Activity {
   void back() {
     if (selecting) {
       clearSelection();
-    } else if (page == 5) go(prev);
+    } else if (page == 0 && previewHome) finishPreview(true);
+    else if (page == 5) go(prev);
     else if (page == 1 && navx.pref("lastFolder", false) && !navx.past.isEmpty())
       navx.history(true);
     else if (page == 1 && !dir.equals(root)) openDir(dir.getParentFile());
@@ -711,7 +714,25 @@ public class Main extends Activity {
     else moveTaskToBack(true);
   }
 
+  void previewLayout() {
+    settingsUi.refreshOnClose = false;
+    close();
+    previewHome = true;
+    go(0);
+  }
+
+  void finishPreview(boolean edit) {
+    previewHome = false;
+    if (homeScroll != null) homeScroll.scrollTo(0, 0);
+    render();
+    if (edit) {
+      settings();
+      settingsUi.show(14);
+    }
+  }
+
   void refresh() {
+    if (page == 4) homeIndex.invalidate();
     if (listView != null) {
       scrollAt = listView.getFirstVisiblePosition();
       scrollY = listView.getChildCount() > 0 ? listView.getChildAt(0).getTop() : 0;
@@ -723,6 +744,7 @@ public class Main extends Activity {
     rangeDrag.stop();
     dockMotion.reset();
     brand = null;
+    if (page != 0 || !all) previewHome = false;
     if (!all && page != 6) page = 0;
     if (navx.tracking) navx.releaseGesture();
     epoch++;
@@ -742,6 +764,7 @@ public class Main extends Activity {
     leavingGallery = gallery();
     if (selectionBar != null && selectionBar.getParent() == frame.getParent())
       ((ViewGroup) frame.getParent()).removeView(selectionBar);
+    pageMotion.before();
     frame.removeAllViews();
     listView = navx.second = null;
     header = selectionBar = sortRow = rangeRow = null;
@@ -756,6 +779,7 @@ public class Main extends Activity {
     footer = add(frame, col());
     footer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> positionFeedback());
     updateFooter(false);
+    pageMotion.after();
   }
 
   void updateFooter(boolean animate) {
@@ -779,9 +803,12 @@ public class Main extends Activity {
       put(extras, bar, MATCH, 6, 0);
     }
     if (!reuse && (page != 5 || selecting)) {
-      // An opaque footer keeps text out of the gap around the floating bar.
-      footer.setBackgroundColor(bg);
+      footer.setBackground(
+          new GradientDrawable(
+              GradientDrawable.Orientation.TOP_BOTTOM,
+              new int[] {bg & 0x00ffffff, (bg & 0x00ffffff) | 0xb0000000, bg}));
       LinearLayout holder = add(footer, row());
+      holder.setClipToPadding(false); // Let the floating shadow extend into the bottom gap.
       holder.setGravity(Gravity.CENTER);
       holder.setClickable(true);
       holder.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -809,7 +836,9 @@ public class Main extends Activity {
   final HomeIndex homeIndex = new HomeIndex();
   HomeIndex.Result displayedHome;
   ScrollView homeScroll;
-  LinearLayout homeRecent, recentHead;
+  LinearLayout homeRecent, recentHead, homeStars;
+  int recentLimit;
+  boolean previewHome;
   TextView[] homeCounts, homeSizes;
   LinearLayout storageCard;
   TextView homeUsed, homeFree, homeTotal;
@@ -888,11 +917,13 @@ public class Main extends Activity {
       return;
     }
     boolean sameScope = root.equals(homeIndex.root) && hidden == homeIndex.hidden;
+    HomeLayout layout = new HomeLayout(this);
     int options =
         Objects.hash(
             all,
             providers.revision,
-            QuickAccess.mask(this),
+            layout.key(),
+            previewHome,
             navx.pref("thumb", true),
             navx.pref("extension", true),
             navx.pref("fullName", false),
@@ -911,6 +942,8 @@ public class Main extends Activity {
       buildSelectionBar();
       updateStorage(root.getTotalSpace(), root.getUsableSpace());
       updateCells(homeRecent);
+      homeStars.removeAllViews();
+      layout.starred(homeStars);
       if (homeIndex.result != null) bindHome(homeIndex.result);
       return;
     }
@@ -932,10 +965,19 @@ public class Main extends Activity {
     TextView wordmark = put(h, one("Lilac Files", 25, fg, true), 0, 44, 1);
     wordmark.setAutoSizeTextTypeUniformWithConfiguration(14, 25, 1, 2);
     LinearLayout actions = actionGroup(h);
-    button(actions, ic_search, "Search files", this::search);
-    button(actions, ic_settings, "Settings", this::settings);
+    if (previewHome) {
+      wordmark.setText("Preview");
+      button(actions, ic_edit, "Edit layout", () -> finishPreview(true));
+      button(actions, ic_check, "Done", () -> finishPreview(false));
+    } else {
+      button(actions, ic_search, "Search files", this::search).setTag("searchAnchor");
+      button(actions, ic_settings, "Settings", this::settings);
+    }
     gap(body, 17);
-    storageCard = add(body, col());
+    LinearLayout[] parts = new LinearLayout[HomeLayout.names.length];
+    for (int i = 0; i < parts.length; i++) parts[i] = col();
+    recentLimit = layout.limit;
+    storageCard = add(parts[HomeLayout.STORAGE], col());
     pad(storageCard, 18, 15);
     Configuration config = getResources().getConfiguration();
     if (config.screenWidthDp >= 380 && config.fontScale <= 1.1f) {
@@ -966,23 +1008,27 @@ public class Main extends Activity {
     gap(values, 16);
     homeFree = metric(values, "Free");
     updateStorage(root.getTotalSpace(), root.getUsableSpace());
-    gap(body, 10);
-    LinearLayout shortcuts = add(body, row());
-    put(shortcuts, pill(ic_storage, "Clean up", panel, fg, tools::insights), 0, WRAP, 1);
-    gap(shortcuts, 8);
-    put(shortcuts, pill(ic_cloud, "Cloud", panel, fg, providers::locations), 0, WRAP, 1);
-    gap(body, 8);
-    providers.shortcuts(body, false);
-    section(body, "Categories");
+    layout.storageTools(parts[HomeLayout.TOOLS]);
+    if (layout.shows(HomeLayout.CONNECTED)) providers.shortcuts(parts[HomeLayout.CONNECTED], false);
+    LinearLayout categories = parts[HomeLayout.CATEGORIES];
+    if (layout.categories != 0) {
+      add(categories, label("Categories", 17, fg, true));
+      gap(categories, 10);
+    }
     TextView[] counts = homeCounts = new TextView[6];
     homeSizes = new TextView[6];
-    int columns = getResources().getConfiguration().screenWidthDp >= 700 ? 6 : 3;
+    int columns =
+        getResources().getConfiguration().screenWidthDp >= 700
+            ? 6
+            : Integer.bitCount(layout.categories) == 4 ? 2 : 3;
     LinearLayout row = null;
+    int placed = 0;
     for (int i = 0; i < 6; i++) {
+      if ((layout.categories & (1 << i)) == 0) continue;
       final int n = i;
-      if (i % columns == 0) {
-        if (i > 0) gap(body, 8);
-        row = add(body, row());
+      if (placed++ % columns == 0) {
+        if (placed > 1) gap(categories, 8);
+        row = add(categories, row());
       } else gap(row, 8);
       LinearLayout tile = put(row, col(), 0, WRAP, 1);
       int pad = getResources().getConfiguration().screenWidthDp < 380 ? 8 : 12;
@@ -1009,9 +1055,11 @@ public class Main extends Activity {
       gap(tile, 4);
       counts[i] = add(tile, one("…", 12, tints[i], false));
     }
-    QuickAccess.draw(this, body, false);
-    header = recentHead = add(body, row());
-    pad(recentHead, 4, 10);
+    QuickAccess.tiles(
+        this, parts[HomeLayout.QUICK], null, QuickAccess.labels, QuickAccess.icons, 3);
+    LinearLayout recent = parts[HomeLayout.RECENT];
+    header = recentHead = add(recent, row());
+    pad(recentHead, 4, 2);
     put(recentHead, label("Recent files", 17, fg, true), 0, WRAP, 1);
     button(
         recentHead,
@@ -1022,7 +1070,10 @@ public class Main extends Activity {
           go(4);
         });
     buildSelectionBar();
-    homeRecent = add(body, col());
+    homeStars = parts[HomeLayout.STARS];
+    layout.starred(homeStars);
+    homeRecent = add(recent, col());
+    layout.mount(body, parts);
     homeRecent.setBackground(shape(panel, 24));
     if (homeIndex.result != null) bindHome(homeIndex.result);
   }
@@ -1034,6 +1085,7 @@ public class Main extends Activity {
     if (prior != null && (prior.total != data.total || prior.free != data.free))
       updateStorage(data.total, data.free);
     for (int i = 0; i < 6; i++) {
+      if (homeSizes[i] == null) continue;
       int n = data.counts[i];
       if (prior == null || prior.bytes[i] != data.bytes[i]) {
         homeSizes[i].setText(data.bytes[i] == 0 ? "" : size(data.bytes[i]));
@@ -1042,7 +1094,9 @@ public class Main extends Activity {
       if (prior == null || prior.counts[i] != n)
         homeCounts[i].setText(n + (n == 1 ? " file" : " files"));
     }
-    if (data.sameRows(prior) && homeRecent.getChildCount() > 0) return;
+    if (homeRecent.getParent() == null
+        || ((View) homeRecent.getParent()).getParent() == null
+        || data.sameRows(prior) && homeRecent.getChildCount() > 0) return;
     homeRecent.removeAllViews();
     if (data.limited)
       add(homeRecent, label("Showing readable files from a partial scan.", 13, sub, false))
@@ -1054,7 +1108,7 @@ public class Main extends Activity {
               label("Import files or open a storage location to get started.", 15, sub, false)),
           18,
           18);
-    for (HomeIndex.Entry entry : data.recent)
+    for (HomeIndex.Entry entry : data.recent.subList(0, Math.min(recentLimit, data.recent.size())))
       add(homeRecent, new FileCell(this, false, false).bind(entry.file, entry));
     if (prior == null && homeRecent.isAttachedToWindow()) Motion.fade(homeRecent);
   }
@@ -1124,8 +1178,11 @@ public class Main extends Activity {
   }
 
   void explorer() {
-    LinearLayout h = header = add(frame, row());
-    pad(h, 10, 6);
+    LinearLayout h = header = add(frame, page == 5 ? new SearchBar(this) : row());
+    if (page == 5) {
+      LinearLayout.LayoutParams margins = (LinearLayout.LayoutParams) h.getLayoutParams();
+      margins.setMargins(dp(14), dp(10), dp(14), dp(10));
+    } else pad(h, 10, 6);
     buildSelectionBar();
     explorerContent(h);
   }
@@ -1170,7 +1227,6 @@ public class Main extends Activity {
 
   void explorerContent(LinearLayout h) {
     if (page == 5) {
-      h.setBackgroundColor(raised);
       button(h, ic_arrow_back, "Back", this::back);
       EditText input = put(h, new EditText(this), 0, 50, 1);
       input.setText(query);
@@ -1178,11 +1234,31 @@ public class Main extends Activity {
       input.setHintTextColor(sub);
       input.setBackground(null);
       input.setSingleLine();
-      input.setHint("Search " + title(prev == 1 && tools.preset == 0 ? dir : root));
+
       input.setSelection(query.length());
-      input.setTextSize(17);
-      button(h, ic_tune, "Search filters", tools::filters);
-      button(h, ic_close, "Clear search", () -> input.setText(""));
+      input.setTextSize(16);
+      input.setImeOptions(
+          android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+              | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+      input.setOnEditorActionListener(
+          (v, a, e) -> {
+            hideKeyboard();
+            return true;
+          });
+      input.setHint(
+          "Search " + (prev == 1 && tools.preset == 0 && !dir.equals(root) ? title(dir) : "files"));
+      ImageView clear =
+          button(
+              h,
+              ic_close,
+              "Clear search",
+              () -> {
+                input.setText("");
+                input.requestFocus();
+                getSystemService(InputMethodManager.class).showSoftInput(input, 0);
+              });
+      clear.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+      tonalButton(h, ic_tune, "Search filters", tools::filters, true);
       input.addTextChangedListener(
           new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -1190,7 +1266,9 @@ public class Main extends Activity {
             public void onTextChanged(CharSequence s, int a, int b, int c) {}
 
             public void afterTextChanged(Editable e) {
+              if (header != h || page != 5) return;
               query = e.toString();
+              clear.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
               // Results for the previous query must not remain selectable during debounce.
               body.removeAllViews();
               listView = null;
@@ -1203,9 +1281,15 @@ public class Main extends Activity {
                   120);
             }
           });
-      if (query.isEmpty() && !selecting && tools.preset == 0)
+      if (query.isEmpty()
+          && !selecting
+          && tools.preset == 0
+          && tools.days == 0
+          && tools.kind < 0
+          && tools.minBytes == 0)
         input.post(
             () -> {
+              if (header != h || !input.isAttachedToWindow() || page != 5) return;
               input.requestFocus();
               getSystemService(InputMethodManager.class).showSoftInput(input, 0);
             });
@@ -1239,7 +1323,7 @@ public class Main extends Activity {
       }
       gap(h, 6);
       LinearLayout actions = actionGroup(h);
-      if (page != 3) button(actions, ic_search, "Search", this::search);
+      if (page != 3) button(actions, ic_search, "Search", this::search).setTag("searchAnchor");
       if (page == 1) {
         button(
             actions,
@@ -1290,19 +1374,19 @@ public class Main extends Activity {
       }
       sc.post(() -> sc.fullScroll(View.FOCUS_RIGHT));
     }
-    if (page == 5
-        && (tools.preset > 0
-            || tools.days > 0
-            || !tools.recursive
-            || tools.kind >= 0
-            || tools.minBytes > 0)) hint(frame, tools.filterText());
+    boolean hasFilters =
+        page == 5 && (tools.preset > 0 || tools.days > 0 || !tools.recursive || tools.minBytes > 0);
+    TextView searchScope =
+        hasFilters ? add(frame, label(tools.filterText(), 13, sub, false)) : null;
+    if (searchScope != null) pad(searchScope, 18, 6);
     if (page == 5 && tools.preset == 0) {
       HorizontalScrollView choices = put(frame, new HorizontalScrollView(this), MATCH, 48, 0);
       choices.setHorizontalScrollBarEnabled(false);
       LinearLayout chips = row();
       choices.addView(chips);
-      pad(chips, 12, 2);
-      for (int k : new int[] {-1, 0, 1, 3, 4, 2, 5, 6}) {
+      pad(chips, 14, 2);
+      int[] types = {-1, 0, 1, 3, 4, 2, 5, 6};
+      for (int k : types) {
         boolean active = k == tools.kind;
         TextView chipText =
             put(chips, one(k < 0 ? "All" : kinds[k], 14, active ? onChip : fg, true), WRAP, 40, 0);
@@ -1312,9 +1396,23 @@ public class Main extends Activity {
             active ? chip : panel,
             22,
             () -> {
+              if (tools.kind == k) return;
               tools.kind = k;
-              render();
+              int index = 0;
+              if (searchScope != null) searchScope.setText(tools.filterText());
+              for (int type : types) {
+                TextView choice = (TextView) chips.getChildAt(index);
+                boolean selected = type == k;
+                choice.setTextColor(selected ? onChip : fg);
+                ((GradientDrawable) ((RippleDrawable) choice.getBackground()).getDrawable(0))
+                    .setColor(selected ? chip : panel);
+                choice.setSelected(selected);
+                index += 2;
+              }
+              choices.smoothScrollTo(Math.max(0, chipText.getLeft() - dp(20)), 0);
+              load();
             });
+        chipText.setSelected(active);
         if (active)
           chipText.post(() -> choices.scrollTo(Math.max(0, chipText.getLeft() - dp(18)), 0));
         gap(chips, 6);
@@ -1452,12 +1550,7 @@ public class Main extends Activity {
         && q.isEmpty()
         && tools.kind < 0
         && tools.minBytes == 0) {
-      message(
-          ic_search,
-          "Search files and folders",
-          (recursive ? "All subfolders of " : "Only in ")
-              + title(scope)
-              + ". Try invoice ext:pdf, in:camera or tag:work.");
+      SearchBar.suggestions(this, scope);
       return;
     }
     ui.postDelayed(
@@ -1472,7 +1565,7 @@ public class Main extends Activity {
         180);
     boolean byTag = p == 5 && q.startsWith("tag:");
     if (p == 5 && !byTag) homeIndex.request(this);
-    HomeIndex.Result snapshot = homeIndex.searchable;
+    HomeIndex.Result snapshot = p == 4 ? homeIndex.current(this) : homeIndex.searchable;
     if (p == 5 && !byTag && snapshot == null) return;
     if (p == 3) BinCleanup.check(this);
     ExecutorService loader = p == 3 ? writes : scan;
@@ -1500,12 +1593,16 @@ public class Main extends Activity {
                   }
                 } else if (p == 3) {
                   data.addAll(BinCleanup.items(prefs, bin(base)));
-                } else if (p != 5) limited = walk(base, show, data, "", k, null, true);
+                } else if (p == 4 && snapshot == null)
+                  limited = walk(base, show, data, "", k, null, true);
                 if (Thread.currentThread().isInterrupted()) return;
                 Map<File, Long> meta = new HashMap<>();
                 Set<File> dirs = new HashSet<>();
                 int mode = p == 5 && preset == 1 ? 2 : (p == 4 && k == -1) || p == 3 ? 1 : s;
-                if (p == 5) {
+                if (p == 4 && snapshot != null) {
+                  snapshot.index.search(
+                      base, base, true, "", k, 0, 0, 0, data, meta, dirs, mode % 4);
+                } else if (p == 5) {
                   if (byTag) {
                     organize
                         .index(base, show, q.substring(4).trim())
@@ -1602,6 +1699,7 @@ public class Main extends Activity {
                       scrollAt = 0;
                       scrollY = 0;
                       if (direction != 0) Motion.enter(g, dp(26 * direction), 0);
+                      else if (p == 4 || p == 5) Motion.fade(g);
                     });
               } catch (OutOfMemoryError pressure) {
                 cache.evictAll();
@@ -2409,6 +2507,10 @@ public class Main extends Activity {
       else values.add(f.getPath());
     prefs.edit().putStringSet("stars", values).apply();
     clearSelection();
+    if (page == 0 && homeStars != null) {
+      homeStars.removeAllViews();
+      new HomeLayout(this).starred(homeStars);
+    }
     if (page == 2) refresh();
     toast(remove ? "Removed from starred" : "Starred");
   }
@@ -2806,7 +2908,11 @@ public class Main extends Activity {
           if (row instanceof FileCell && Deletion.contains(removed, ((FileCell) row).file))
             homeRecent.removeViewAt(i);
         }
-      if (page == 0 && all) homeIndex.request(this);
+      if (page == 0 && all && homeStars != null) {
+        homeStars.removeAllViews();
+        new HomeLayout(this).starred(homeStars);
+        homeIndex.request(this);
+      }
       if (Deletion.contains(removed, dir)
           || navx.dual() && Deletion.contains(removed, navx.other)) {
         if (Deletion.contains(removed, dir)) {

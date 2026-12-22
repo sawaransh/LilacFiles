@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.0.0) · 2026-12-22
+
+- Customize Home in Settings. Reorder sections, choose shortcuts and categories, show Starred and preview the full layout.
+- Open internal storage and categories with smoother transitions in both directions. Categories reuse a recent file index when available.
+- Expand Search into a floating field with shortcuts for recent files, PDFs and large files.
+- Restore the soft fade behind floating navigation and remove the light rim on round launcher icons.
+
 ## [1.19.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.19.0) · 2026-12-22
 
 - Edit UTF-8 documents full screen with Find, undo, redo, word wrap and Save a copy. Lilac checks for external changes before replacing a file.

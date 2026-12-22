@@ -2816,6 +2816,68 @@ public class RunTest {
   }
 
   @Test
+  public void customHomePreviewAndRestore() throws Exception {
+    Main m = start();
+    m.settings();
+    click(m, "Home layout");
+    click(m, "Reorder Quick access");
+    click(m, "Storage tools");
+    click(m, "Cloud");
+    m.settingsUi.back();
+    click(m, "Recent files visibility");
+    click(m, "Starred visibility");
+    click(m, "Preview");
+    idle();
+    Assert.assertTrue(m.previewHome);
+    Assert.assertNull(action(m.frame, "Cloud"));
+    Assert.assertNotNull(action(m.frame, "Clean up"));
+    Assert.assertNull(action(m.frame, "All recent files"));
+    Assert.assertNotNull(action(m.frame, "All starred files"));
+    Assert.assertEquals(HomeLayout.QUICK, new HomeLayout(m).order.get(3).intValue());
+    m.back();
+    idle();
+    Assert.assertEquals(14, m.settingsUi.screen);
+    click(m, "Restore default layout");
+    m.close();
+    idle();
+    Assert.assertNotNull(action(m.frame, "Cloud"));
+    Assert.assertNotNull(action(m.frame, "All recent files"));
+    Assert.assertNull(action(m.frame, "All starred files"));
+  }
+
+  @Test
+  public void homeReturnsAndFloatingSearch() throws Exception {
+    Main m = start();
+    snap(m, "homeBeforeSearch");
+    android.graphics.drawable.GradientDrawable fade =
+        (android.graphics.drawable.GradientDrawable) m.footer.getBackground();
+    Assert.assertEquals(0, Color.alpha(fade.getColors()[0]));
+    m.storageCard.performClick();
+    Assert.assertEquals(1, m.page);
+    m.back();
+    for (int i = 0; i < 6; i++) {
+      m.category = i;
+      m.go(4);
+      m.back();
+    }
+    idle();
+    Assert.assertEquals(0, m.page);
+    Assert.assertEquals(1f, m.homeScroll.getAlpha(), .001);
+    Assert.assertEquals(0f, m.homeScroll.getTranslationX(), .001);
+    Assert.assertNull(m.homeScroll.getClipBounds());
+    action(m.frame, "Search files").performClick();
+    idle();
+    Assert.assertTrue(m.header instanceof SearchBar);
+    action(m.frame, "PDF documents").performClick();
+    idle();
+    Assert.assertEquals("ext:pdf", m.query);
+    m.back();
+    idle();
+    Assert.assertEquals(0, m.page);
+    Assert.assertEquals(1f, action(m.frame, "Search files").getAlpha(), .001);
+  }
+
+  @Test
   public void quickAccessAndLockSettings() throws Exception {
     Main m = start();
     m.settings();
@@ -2827,6 +2889,7 @@ public class RunTest {
     Assert.assertFalse(m.secure.unlocked);
     m.settingsUi.back();
     m.settingsUi.back();
+    click(m, "Home layout");
     click(m, "Quick access");
     click(m, "Import");
     click(m, "Camera");

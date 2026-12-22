@@ -19,7 +19,7 @@ final class Preferences {
   Dialog owner;
   int screen = -1;
   boolean refreshOnClose;
-  final int[] scrollPositions = new int[15];
+  final int[] scrollPositions = new int[19];
 
   final Feedback feedback;
 
@@ -80,7 +80,7 @@ final class Preferences {
 
   void back() {
     if (screen == 0) owner.cancel();
-    else show(screen == 13 ? 3 : screen == 8 || screen == 9 ? 5 : 0);
+    else show(screen >= 15 ? 14 : screen == 13 ? 3 : screen == 8 || screen == 9 ? 5 : 0);
   }
 
   void group(String title) {
@@ -237,7 +237,7 @@ final class Preferences {
       link(ic_folder_data, "Data & Backup", 3, 1);
       group("Settings");
       link(ic_settings, "General", 1, 2);
-      link(ic_grid_view, "Quick access", 0, 14);
+      link(ic_grid_view, "Home layout", 0, 14);
       link(ic_fingerprint, "Privacy & Security", 0, 3);
       link(ic_palette, "Look & Feel", 0, 4);
       link(ic_swipe, "Navigation bars", 0, 5);
@@ -266,7 +266,11 @@ final class Preferences {
                     "Support Lilac Files",
                     "Feedback",
                     "Secure Folder",
-                    "Quick access"
+                    "Home layout",
+                    "Quick access",
+                    "Categories",
+                    "Storage tools",
+                    "Recent files"
                   }
                   [page],
               20,
@@ -275,6 +279,8 @@ final class Preferences {
           0,
           WRAP,
           1);
+      if (page == 14 && m.all)
+        m.put(h, m.pill(0, "Preview", m.chip, m.onChip, m::previewLayout), WRAP, WRAP, 0);
       m.button(h, ic_close, "Close", owner::cancel);
       m.gap(box, 12);
       switch (page) {
@@ -401,8 +407,13 @@ final class Preferences {
           m.secure.settings(this);
           break;
         case 14:
-          m.hint(box, "Tap a tile to show or hide it on Home. Highlighted tiles are visible.");
-          QuickAccess.draw(m, m.add(box, m.col()), true);
+          new HomeLayout(m).editor(this);
+          break;
+        case 15:
+        case 16:
+        case 17:
+        case 18:
+          new HomeLayout(m).choices(this, page);
           break;
         case 6:
           item(
@@ -433,9 +444,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Edit text full screen, open attachments from other apps and choose shortcuts for"
-                  + " Home. Secure Folder now supports biometric unlock with your device screen"
-                  + " lock as backup.");
+              "Reorder and preview Home sections, choose your shortcuts, and find files with quick"
+                  + " searches. Floating navigation has a softer shadow and pages open with"
+                  + " smoother transitions.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

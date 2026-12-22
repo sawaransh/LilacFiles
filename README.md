@@ -35,7 +35,7 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 
 | To do this | Try this |
 | --- | --- |
-| Choose Home shortcuts | Tap tiles in **Settings → Quick access**. |
+| Customize Home | Drag sections, choose tiles and preview your changes in **Settings → Home layout**. |
 | Edit text | Open a UTF-8 file or choose **New → New text file**. |
 | Open Locations | Tap the Lilac logo or swipe left across the Home header. |
 | Select a range | Hold a file and drag across rows. Drag back to shrink the range. |

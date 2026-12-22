@@ -116,6 +116,20 @@ final class HomeIndex {
     searchable = null;
   }
 
+  Result current(Main m) {
+    return result != null
+            && result == searchable
+            && pending == null
+            && checked != 0
+            && m.root.equals(root)
+            && hidden == m.hidden
+            && modified == root.lastModified()
+            && SystemClock.elapsedRealtime() - checked < 60000
+            && !result.limited
+        ? result
+        : null;
+  }
+
   void request(Main m) {
     File base = m.root;
     boolean show = m.hidden;

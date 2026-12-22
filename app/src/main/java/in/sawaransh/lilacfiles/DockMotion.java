@@ -58,7 +58,9 @@ final class DockMotion {
       m.dock.setElevation(m.dp(3) * floating);
       m.dock.requestLayout();
       m.dock.invalidate();
-      holder.setBackgroundColor(m.blend(m.bg, m.raised, fixed));
+      // Crossfade the scrolling scrim into the full-width fixed surface.
+      m.footer.getBackground().setAlpha(Math.round(255 * floating));
+      holder.setBackgroundColor((m.raised & 0xffffff) | (Math.round(255 * fixed) << 24));
     }
     LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) m.footer.getLayoutParams();
     lp.topMargin =

@@ -8,7 +8,15 @@ Secure stores separate app-private copies. Your original stays where it was. Unl
 
 In **Settings → Privacy & Security → Secure Folder**, turn on biometric unlock and confirm your current screen lock. If prompted to enroll a biometric, return here after enrollment and enable the option. Your device PIN, pattern or password remains available as a fallback. **Set or change screen lock** changes the lock for the whole phone.
 
-Open **Settings → Quick access** and tap the tiles you want to show on Home. Highlighted tiles appear in the order shown. Hide every tile to remove the section.
+## Customize Home
+
+Open **Settings → Home layout**. Drag a handle to move a section and tap the eye to show or hide it. Changes save automatically. Tap **Preview** to try your layout at full size. Tap the pencil to keep editing or the check mark to finish.
+
+- **Storage tools** lets you keep Clean up, Cloud or both. Connected folders appear once you pin a folder.
+- **Categories** and **Quick access** let you choose individual tiles. Highlighted tiles appear on Home.
+- **Recent files** shows one to six files. To put favorites in that spot, hide Recent files, show **Starred** and drag it into position. You can also show both sections.
+
+**Restore default layout** resets the section order, visibility and tile choices. Your files and stars stay intact.
 
 ## Text editor
 
@@ -122,7 +130,7 @@ Drag a sheet down by its handle to dismiss it. Swipe between photos or PDF pages
 
 ## Search and storage cleaner
 
-Search from Home for all indexed files or from Browse for the current folder. Combine words in any order, for example `april invoice ext:pdf in:download`. Tap a type chip or use filters for date, minimum size and subfolders. Lilac keeps a disposable metadata index in its private cache. Results can change as the index refreshes. A scan covers up to 60,000 entries. If results are partial, start a search inside a smaller folder.
+Tap Search on Home for all indexed files or in Browse for the current folder. In the floating search field, type a query or choose **Last 7 days**, **PDF documents** or **Large files** below it. Combine words in any order, for example `april invoice ext:pdf in:download`. Tap a type chip or use filters for date, minimum size and subfolders. Lilac keeps a disposable metadata index in its private cache. Results can change as the index refreshes. A scan covers up to 60,000 entries. If results are partial, start a search inside a smaller folder.
 
 Tap **Clean up** on Home. Review files of 100 MB or more, downloads older than 90 days, APK installers and zero-byte files. These categories can overlap. Hold a file to select it and use the Bin action to review the move. Storage is reclaimed after emptying the Bin.
 
