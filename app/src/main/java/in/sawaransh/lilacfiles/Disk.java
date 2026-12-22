@@ -21,7 +21,7 @@ final class Disk {
       "jpg jpeg heic heif png webp gif avif bmp dng",
       "mp4 mov webm mkv avi 3gp m4v",
       "mp3 wav flac opus ogg aac m4a mid",
-      "pdf doc docx ppt pptx xls xlsx md csv rtf txt odt epub json xml html",
+      "pdf doc docx ppt pptx xls xlsx md csv rtf txt odt ods odp epub json xml html",
       "zip jar tar rar gz tgz 7z bz2 xz cbz",
       "apk"
     };

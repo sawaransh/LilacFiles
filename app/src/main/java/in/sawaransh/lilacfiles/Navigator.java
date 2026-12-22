@@ -180,6 +180,15 @@ final class Navigator {
   }
 
   void toggle(LinearLayout b, String key, String label, boolean def) {
+    toggle(b, key, label, def, null);
+  }
+
+  void toggle(
+      LinearLayout b,
+      String key,
+      String label,
+      boolean def,
+      java.util.function.Consumer<Boolean> changed) {
     boolean value = pref(key, def);
     LinearLayout item = m.add(b, m.row());
     m.pad(item, 13, 14);
@@ -205,6 +214,7 @@ final class Navigator {
           item.setStateDescription(next ? "On" : "Off");
 
           m.prefs.edit().putBoolean(key, next).apply();
+          if (changed != null) changed.accept(next);
           if (key.equals(BinCleanup.ENABLED)) {
             BinCleanup.sync(m);
             m.settingsUi.refreshOnClose = true;

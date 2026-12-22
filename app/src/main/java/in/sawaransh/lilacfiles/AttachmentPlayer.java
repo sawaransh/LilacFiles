@@ -21,6 +21,8 @@ public final class AttachmentPlayer extends Main {
   }
 
   static String detect(String type, String name, InputStream stream) throws IOException {
+    if (name == null) name = "Attachment";
+    type = Documents.type(name, type);
     if (type != null
         && !type.equals("application/octet-stream")
         && !type.equals("*/*")

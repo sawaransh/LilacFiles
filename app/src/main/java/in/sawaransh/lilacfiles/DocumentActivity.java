@@ -98,6 +98,13 @@ public final class DocumentActivity extends Activity {
     super.onCreate(state);
     Intent intent = getIntent();
     int[] palette = intent.getIntArrayExtra("palette");
+    if (palette == null
+        || palette.length < 6
+        || (intent.getData() == null && intent.getStringExtra("path") == null)) {
+      note("Document unavailable");
+      finish();
+      return;
+    }
     bg = palette[0];
     fg = palette[1];
     sub = palette[2];
@@ -112,6 +119,8 @@ public final class DocumentActivity extends Activity {
     } else {
       type = intent.getType();
       name = intent.getStringExtra("name");
+      if (name == null) name = "Attachment";
+      type = Documents.type(name, type);
     }
     root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
@@ -168,15 +177,8 @@ public final class DocumentActivity extends Activity {
   void openWith() {
     try {
       Uri source = uri == null ? Reader.grant(this, file) : uri;
-      Intent view =
-          new Intent(Intent.ACTION_VIEW)
-              .setDataAndType(source, type)
-              .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-      startActivity(
-          Intent.createChooser(view, "Open with")
-              .putExtra(
-                  Intent.EXTRA_EXCLUDE_COMPONENTS,
-                  new ComponentName[] {new ComponentName(this, AttachmentPlayer.class)}));
+      if (!Documents.launch(this, source, type, null))
+        note("No compatible app found for this file");
     } catch (Exception e) {
       note("Could not open in another app");
     }

@@ -22,7 +22,9 @@ Open **Settings → Home layout**. Drag a handle to move a section and tap the e
 
 In **Settings → Default apps**, select Images, Videos, Audio, PDFs, Text files or Office documents. Keep the Lilac viewer, ask every time, use the external chooser or choose a compatible installed app. If an app disappears or cannot handle the format, choose another viewer. Lilac shares a temporary read-only link. Use **Open with** to override a preference once. These choices apply when opening local files in Lilac. Android controls attachments opened by other apps.
 
-Under **Lilac Video**, choose swipe seeking, double-tap skipping, brightness and volume independently. Fast seeking jumps to nearby keyframes for longer seeks. Switch it off for finer control.
+**Office documents** defaults to **Automatic**. Lilac looks for a compatible installed app. If no app can open a DOCX, XLSX or PPTX document, choose **Text preview** to read its text. To open local files this way every time, select **Text preview** in the Office preferences. In a ZIP, **Extract and open** saves a separate copy beside the archive and opens it with the same preferences.
+
+The controls under **Lilac Video** are also available from the gear during local video playback. Changes apply immediately and persist across restarts. Turn off **Enable gestures** to pause all swipe and double-tap actions while keeping your individual settings. A single tap always shows or hides playback controls.
 
 ## Background activity
 
@@ -102,7 +104,7 @@ Images and Videos open newest first by modification time. Use the folder button 
 
 Swipe between photos, double-tap or pinch to zoom, swipe up at normal zoom for details and down to return. Large images are sampled to fit a bounded memory budget. Animated formats show a still preview.
 
-During video playback, double-tap either side to jump ten seconds. Drag horizontally to scrub, vertically on the left for window brightness, or vertically on the right for player volume. The speed button cycles through rates. Captions depend on tracks exposed by the Android player.
+By default, double-tap either side to jump ten seconds. Drag horizontally to scrub, vertically on the left for brightness, or vertically on the right for player volume. Tap the gear to swap sides, set the skip interval (5–30 seconds), adjust the seek distance for a full-width swipe (30 seconds to 5 minutes), or keep controls visible. The on-screen rewind and forward buttons always jump ten seconds. Turn **Fast seeking** off for finer control over long jumps. The speed button cycles through rates. Captions depend on tracks exposed by the Android player.
 
 ## Music player
 
@@ -226,9 +228,9 @@ The script looks for a private key and password file under `.signing/`. If absen
 | Source | Responsibility |
 | --- | --- |
 | HomeIndex.java | Background category counts and the six most recent files |
-| DocumentActivity.java, AttachmentPlayer.java, AttachmentView.java, OfficePreview.java | Full-screen editor and shared documents |
+| DocumentActivity.java, AttachmentPlayer.java, AttachmentView.java, Documents.java, OfficePreview.java | Full-screen editor and shared documents |
 | Main.java | Activity, appearance, local browsing, bin and operation results |
-| MediaStage.java, PhotoSurface.java and Movie.java | Immersive media controls, photo paging, image decoding and video gestures |
+| MediaStage.java, PhotoSurface.java, Movie.java and VideoSettings.java | Immersive media controls, photo paging, image decoding and video gestures |
 | FileCell.java and Motion.java | Reusable file rows and tiles, selection feedback and transitions |
 | Navigator.java | Tab navigation, gestures, history, panels and drag targets |
 | Disk.java | Path checks, transfers and archive operations |

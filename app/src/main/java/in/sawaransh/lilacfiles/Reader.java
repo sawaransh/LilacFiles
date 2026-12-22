@@ -14,6 +14,8 @@ public final class Reader extends ContentProvider {
   static final String APK_MIME = "application/vnd.android.package-archive";
 
   static String mime(File f) {
+    String office = Documents.office.get(Disk.ext(f));
+    if (office != null) return office;
     if (Disk.ext(f).equals("apk")) return APK_MIME;
     String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(Disk.ext(f));
     if (type == null && DocumentActivity.textFile(f)) return "text/plain";

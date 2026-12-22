@@ -237,33 +237,42 @@ final class Movie {
               }
 
               public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (!dead) s.toggle();
+                if (!dead && s.menu == null) s.toggle();
                 return true;
               }
 
               public boolean onDoubleTap(MotionEvent e) {
-                if (!m.navx.pref("videoDouble", true)) return false;
-                jump(e.getX() < s.root.getWidth() / 2 ? -10000 : 10000);
+                if (dead || s.menu != null || !VideoSettings.enabled(m, "videoDouble"))
+                  return false;
+                jump(VideoSettings.skip(m, e.getX() < s.root.getWidth() / 2));
                 return true;
               }
 
               public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
-                if (a == null || player == null) return false;
+                if (dead || a == null || player == null || !m.navx.pref("videoGestures", true))
+                  return false;
                 float tx = b.getX() - a.getX(), ty = a.getY() - b.getY();
                 WindowManager.LayoutParams lp = s.getWindow().getAttributes();
                 if (axis == 0) {
-                  axis = Math.abs(tx) > Math.abs(ty) ? 1 : a.getX() < s.root.getWidth() / 2 ? 2 : 3;
+                  axis =
+                      Math.abs(tx) > Math.abs(ty)
+                          ? 1
+                          : VideoSettings.brightness(m, a.getX() < s.root.getWidth() / 2) ? 2 : 3;
                   start =
                       axis == 2 ? (lp.screenBrightness < 0 ? .5f : lp.screenBrightness) : volume;
                 }
-                if (!m.navx.pref(
-                    axis == 1 ? "videoSeek" : axis == 2 ? "videoLight" : "videoVolume", true))
+                if (!VideoSettings.enabled(
+                    m, axis == 1 ? "videoSeek" : axis == 2 ? "videoLight" : "videoVolume"))
                   return false;
                 float level = Math.max(0, Math.min(1, start + ty * 1.45f / s.root.getHeight()));
                 if (axis == 1) {
                   scrubbing = true;
                   timeline.setProgress(
-                      position + (int) (tx / s.root.getWidth() * Math.min(120000, duration)));
+                      position
+                          + (int)
+                              (tx
+                                  / s.root.getWidth()
+                                  * Math.min(1000 * m.prefs.getInt("videoRange", 120), duration)));
                   s.notifyUser(stamp(timeline.getProgress()));
                 } else {
                   if (axis == 2) {
@@ -341,7 +350,7 @@ final class Movie {
   void jump(int by) {
     if (player == null) return;
     seek(video.getCurrentPosition() + by);
-    s.notifyUser(by > 0 ? "+10 s" : "−10 s");
+    s.notifyUser((by > 0 ? "+" : "−") + Math.abs(by / 1000) + " s");
     scheduleHide();
   }
 
@@ -394,7 +403,8 @@ final class Movie {
 
   void scheduleHide() {
     s.root.removeCallbacks(hide);
-    if (s.visible) s.root.postDelayed(hide, 3500);
+    int delay = m.prefs.getInt("videoHide", 3500);
+    if (!dead && s.visible && s.menu == null && delay > 0) s.root.postDelayed(hide, delay);
   }
 
   void release() {

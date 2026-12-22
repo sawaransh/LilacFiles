@@ -346,7 +346,16 @@ public class Main extends Activity {
       resumeAt = state.getInt("resumeAt");
       autoplay = state.getBoolean("autoplay", true);
       File media = new File(state.getString("media"));
-      if (all && valid(media) && media.isFile()) open(media);
+      if (all && valid(media) && media.isFile()) {
+        open(media);
+        if (state.containsKey("videoOptions") && dialog instanceof MediaStage) {
+          MediaStage stage = (MediaStage) dialog;
+          VideoSettings.show(stage);
+          ScrollView options = stage.videoOptions;
+          if (options != null)
+            options.post(() -> options.scrollTo(0, state.getInt("videoOptions")));
+        }
+      }
     }
   }
 
@@ -378,6 +387,7 @@ public class Main extends Activity {
       MediaStage stage = (MediaStage) dialog;
       b.putString("media", stage.file.getPath());
       if (stage.movie != null) {
+        if (stage.videoOptions != null) b.putInt("videoOptions", stage.videoOptions.getScrollY());
         b.putInt("resumeAt", stage.movie.video.getCurrentPosition());
         b.putBoolean("autoplay", paused ? wasPlaying : stage.movie.video.isPlaying());
       }
@@ -3178,6 +3188,10 @@ public class Main extends Activity {
   }
 
   void external(File f, boolean share) {
+    if (!share && Documents.office.containsKey(Disk.ext(f))) {
+      Documents.open(this, f, null);
+      return;
+    }
     try {
       Uri u = Reader.grant(this, f);
       String type = Reader.mime(f);
@@ -3217,14 +3231,21 @@ public class Main extends Activity {
   }
 
   void open(File f, ImageView source) {
-    if (!Viewers.route(this, f)) openBuiltIn(f, source);
+    try {
+      if (f == null) {
+        toast("File unavailable");
+        return;
+      }
+      if (!Viewers.route(this, f)) openBuiltIn(f, source);
+    } catch (RuntimeException e) {
+      toast("Couldn’t open this file. Check access or try another app.");
+    }
   }
 
   void openBuiltIn(File f, ImageView source) {
     if (viewers.open(f, source)) return;
-    if (Disk.ext(f).matches("docx|pptx|xlsx")) {
-      startActivity(
-          DocumentActivity.screen(this).putExtra("path", f.getPath()).putExtra("preview", true));
+    if (Documents.preview(f)) {
+      Documents.text(this, f);
       return;
     }
     if (DocumentActivity.textFile(f) && f.length() <= DocumentActivity.LIMIT) edit(f, false);

@@ -456,8 +456,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Choose your default viewers and background activity. Drag the fast scroll handle in"
-                  + " large folders and review duplicate photos before moving extras to the Bin.");
+              "Tap the gear in Lilac Video to adjust swipes, double taps and control timing. Office"
+                  + " documents now look for a compatible viewer and offer a text preview for"
+                  + " supported formats.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

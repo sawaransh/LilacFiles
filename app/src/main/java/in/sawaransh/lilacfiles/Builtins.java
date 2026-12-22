@@ -243,6 +243,27 @@ final class Builtins {
   void entry(File archive, String prefix, String name, long bytes, boolean pdf) {
     LinearLayout b = m.sheet(name);
     m.hint(b, m.size(bytes) + "  ·  " + archive.getName());
+    if (Documents.office.containsKey(Disk.ext(new File(name)))) {
+      m.hint(b, "Extract and open saves a copy next to the archive.");
+      m.option(
+          b,
+          ic_open_in_new,
+          "Extract and open",
+          () -> {
+            File[] extracted = new File[1];
+            m.transfer(
+                "Extracting",
+                () -> {
+                  extracted[0] =
+                      Disk.extractEntry(
+                          archive, prefix, name, archive.getParentFile(), 2147483648L);
+                  return "Extracted " + extracted[0].getName();
+                },
+                () -> {
+                  if (extracted[0] != null) m.open(extracted[0]);
+                });
+          });
+    }
     if (pdf)
       m.option(
           b,

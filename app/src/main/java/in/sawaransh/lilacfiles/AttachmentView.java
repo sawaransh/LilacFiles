@@ -157,7 +157,7 @@ final class AttachmentView {
         a.name
             + "\n"
             + a.type
-            + "\n\nNo built-in preview for this format. Use the download button to save a copy.");
+            + "\n\nNo built-in preview for this format. Try Open with or save a copy.");
     if (a.type.contains("openxmlformats") || Disk.ext(new File(a.name)).matches("docx|pptx|xlsx")) {
       content.setText("Preparing text preview…");
       a.io.execute(
@@ -170,9 +170,15 @@ final class AttachmentView {
               a.post(
                   () ->
                       content.setText(
-                          value.isEmpty() ? "No readable text found" : "Text preview\n\n" + value));
-            } catch (Exception e) {
-              a.post(() -> content.setText("Text preview unavailable for this document."));
+                          value.isEmpty()
+                              ? "No readable text found. The document may be empty, encrypted or"
+                                  + " damaged. Try Open with."
+                              : "Text preview\n\n" + value));
+            } catch (Exception | OutOfMemoryError e) {
+              a.post(
+                  () ->
+                      content.setText(
+                          "Text preview unavailable for this document. Try Open with."));
             }
           });
       return;

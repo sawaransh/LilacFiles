@@ -23,6 +23,7 @@ final class MediaStage extends Dialog {
   PhotoSurface photo;
   Movie movie;
   FrameLayout menu;
+  ScrollView videoOptions;
   boolean visible = true, closing;
   final Runnable hideNotice;
   static final int WHITE = 0xffffffff, SOFT = 0xffdedbe9;
@@ -51,6 +52,10 @@ final class MediaStage extends Dialog {
     m.pad(title, 11, 0);
     m.touch(title, 0xee1e2026, 22, this::information);
     m.gap(top, 8);
+    if (Disk.fileKind(f) == 1) {
+      topButton(ic_settings, "Video settings", () -> VideoSettings.show(this));
+      m.gap(top, 5);
+    }
     topButton(ic_tag_outline, "Tags", this::tag);
     m.gap(top, 5);
     ImageView more = topButton(ic_more_vert, "File actions", () -> {});
@@ -361,6 +366,7 @@ final class MediaStage extends Dialog {
   }
 
   void hideMenu() {
+    videoOptions = null;
     root.removeView(menu);
     menu = null;
     if (movie != null) movie.scheduleHide();

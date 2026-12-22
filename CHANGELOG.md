@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.1.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.1.1) · 2026-12-23
+
+### Lilac Video
+
+- Tap the gear during playback to customize gestures without leaving the video. Disable all gestures or choose which swipes and double taps to keep.
+- Set a 5, 10, 15 or 30 second double-tap skip, adjust swipe distance and swap brightness and volume sides. Choose how long controls stay visible, including **Never** for auto-hide.
+
+### Documents
+
+- Open Office and OpenDocument files with a compatible viewer. If one is unavailable, Lilac explains what happened and offers a text preview for DOCX, XLSX and PPTX. Choose a preferred viewer in **Settings → Default apps → Office documents**.
+- Use **Extract and open** inside a ZIP to save a copy beside the archive and open it with the same settings. Shared documents use read-only access.
+
 ## [2.1.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.1.0) · 2026-12-23
 
 - Choose preferred viewers for six file types in **Settings → Default apps**. Customize video gestures and choose fast or precise seeking.

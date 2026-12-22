@@ -438,6 +438,12 @@ final class CloudFolder extends BaseAdapter {
 
   void external(Doc d) {
     try {
+      String type = Documents.type(d.name, d.mime);
+      if (Documents.office.containsValue(type)) {
+        if (!Documents.launch(m, uri(d), type, null))
+          m.toast("No compatible app found. Hold the file to save a copy.");
+        return;
+      }
       Intent view =
           new Intent(Intent.ACTION_VIEW)
               .setDataAndType(uri(d), d.mime == null ? "*/*" : d.mime)

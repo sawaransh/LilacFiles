@@ -3096,4 +3096,152 @@ public class RunTest {
     Assert.assertTrue(new File(destination, source.getName()).exists());
     Assert.assertFalse(m.busy);
   }
+
+  @Test
+  public void videoSettingsWorkInsideThePlayerAndPersist() throws Exception {
+    Main m = start();
+    File clip = new File(m.root, "Sample.mp4");
+    Assert.assertTrue(clip.createNewFile());
+    m.open(clip);
+    MediaStage stage = (MediaStage) m.dialog;
+    click(m, "Video settings");
+    Assert.assertNotNull(stage.menu);
+    Assert.assertEquals(-10000, VideoSettings.skip(m, true));
+    click(m, "Skip interval, 15 s");
+    click(m, "Full-width swipe, 30 s");
+    click(m, "Hide controls after, Never");
+    click(m, "Swap sides");
+    click(m, "Swipe for brightness");
+    click(m, "Enable gestures");
+    Assert.assertFalse(VideoSettings.enabled(m, "videoVolume"));
+    Assert.assertFalse(VideoSettings.enabled(m, "videoDouble"));
+    stage.back();
+    Assert.assertNull(stage.menu);
+    Assert.assertSame(stage, m.dialog);
+    click(m, "Video settings");
+    controller.recreate();
+    m = controller.get();
+    Assert.assertNotNull(((MediaStage) m.dialog).videoOptions);
+    m.close();
+    idle();
+    controller.recreate();
+    m = controller.get();
+    Assert.assertFalse(VideoSettings.enabled(m, "videoSeek"));
+    m.settings();
+    click(m, "Default apps");
+    click(m, "Enable gestures");
+    Assert.assertFalse(VideoSettings.brightness(m, true));
+    Assert.assertTrue(VideoSettings.brightness(m, false));
+    Assert.assertTrue(VideoSettings.enabled(m, "videoVolume"));
+    Assert.assertFalse(VideoSettings.enabled(m, "videoLight"));
+    Assert.assertEquals(15000, VideoSettings.skip(m, false));
+    Assert.assertEquals(30, m.prefs.getInt("videoRange", 0));
+    Assert.assertEquals(0, m.prefs.getInt("videoHide", -1));
+  }
+
+  @Test
+  public void officeFilesUseSpecificMimeAndReadOnlyGrants() throws Exception {
+    Main m = start();
+    for (String ext : Documents.office.keySet()) {
+      String name = "Report." + ext.toUpperCase(java.util.Locale.ROOT);
+      File f = new File(m.root, name);
+      Assert.assertEquals(5, Viewers.type(f));
+      Assert.assertEquals(3, Disk.fileKind(f));
+      String mime = Reader.mime(f);
+      Assert.assertNotEquals("application/octet-stream", mime);
+      Assert.assertEquals(mime, AttachmentPlayer.detect("application/zip", name, null));
+      Assert.assertEquals(mime, AttachmentPlayer.detect(null, name, null));
+      Assert.assertTrue(f.createNewFile());
+      android.net.Uri uri = Reader.grant(m, f);
+      android.content.Intent intent = Documents.view(uri, mime);
+      Assert.assertEquals(android.content.Intent.ACTION_VIEW, intent.getAction());
+      Assert.assertEquals(uri, intent.getData());
+      Assert.assertEquals(uri, intent.getClipData().getItemAt(0).getUri());
+      Assert.assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, intent.getFlags());
+    }
+    Assert.assertFalse(
+        Documents.launch(m, android.net.Uri.parse("file:///a.pptx"), "application/zip", null));
+  }
+
+  @Test
+  public void officeFallbackWorksFromFoldersAndArchivesWithoutViewer() throws Exception {
+    Main m = start();
+    Assert.assertEquals("auto", Viewers.current(m, 5));
+    File ppt = new File(m.root, "Demo.PPTX");
+    java.nio.file.Files.writeString(ppt.toPath(), "damaged");
+    m.open(ppt);
+    click(m, "Text preview");
+    android.content.Intent next = Shadows.shadowOf(m).getNextStartedActivity();
+    Assert.assertTrue(next.getBooleanExtra("preview", false));
+    Assert.assertEquals(ppt.getPath(), next.getStringExtra("path"));
+    org.robolectric.android.controller.ActivityController<DocumentActivity> screen =
+        Robolectric.buildActivity(DocumentActivity.class, next).setup();
+    try {
+      DocumentActivity a = screen.get();
+      a.io.submit(() -> {}).get(5, TimeUnit.SECONDS);
+      idle();
+      a.openWith();
+      Assert.assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+      Assert.assertNotNull(a.preview);
+    } finally {
+      screen.pause().stop().destroy();
+    }
+    m.prefs.edit().putString(Viewers.key(5), "missing.app").apply();
+    File xls = new File(m.root, "Legacy.xls");
+    Assert.assertTrue(xls.createNewFile());
+    m.open(xls);
+    waitFor(m, "Change default");
+    Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Text preview"));
+    m.close();
+    File sheet = new File(m.root, "Budget.xlsx");
+    java.nio.file.Files.writeString(sheet.toPath(), "spreadsheet");
+    File archive = new File(m.root, "Reports.zip");
+    Disk.zip(java.util.List.of(sheet), archive);
+    m.open(archive);
+    click(m, "Budget.xlsx");
+    click(m, "Extract and open");
+    waitJob(m);
+    click(m, "Text preview");
+    Assert.assertEquals(
+        new File(m.root, "Budget (1).xlsx").getPath(),
+        Shadows.shadowOf(m).getNextStartedActivity().getStringExtra("path"));
+  }
+
+  @Test
+  public void sharedOfficeDocumentUsesTheGrantAndNeverLoops() throws Exception {
+    Storage.allowed = false;
+    android.net.Uri uri = android.net.Uri.parse("content://chat/docs/Budget.xlsx");
+    android.content.Intent source =
+        new android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/octet-stream")
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    controller = Robolectric.buildActivity(AttachmentPlayer.class, source).setup();
+    Main m = controller.get();
+    android.content.Intent next = null;
+    for (int i = 0; i < 30 && next == null; i++) {
+      Thread.sleep(15);
+      idle();
+      next = Shadows.shadowOf(m).getNextStartedActivity();
+    }
+    Assert.assertNotNull(next);
+    Assert.assertEquals(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", next.getType());
+    Assert.assertEquals(uri, next.getData());
+    Assert.assertNull(next.getStringExtra("path"));
+    Shadows.shadowOf(m.getContentResolver())
+        .registerInputStream(uri, new ByteArrayInputStream(new byte[] {0, 1, 2}));
+    org.robolectric.android.controller.ActivityController<DocumentActivity> screen =
+        Robolectric.buildActivity(DocumentActivity.class, next).setup();
+    try {
+      DocumentActivity a = screen.get();
+      a.io.submit(() -> {}).get(5, TimeUnit.SECONDS);
+      idle();
+      Assert.assertNotNull(a.preview);
+      Assert.assertNotNull(action(a.root, "Save a copy"));
+      Assert.assertTrue(action(a.root, "Open with").performClick());
+      Assert.assertNull(Shadows.shadowOf(a).getNextStartedActivity());
+    } finally {
+      screen.pause().stop().destroy();
+    }
+  }
 }

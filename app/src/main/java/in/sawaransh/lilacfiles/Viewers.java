@@ -31,7 +31,7 @@ final class Viewers {
     {"mp3", "flac"},
     {"pdf"},
     {"txt", "md", "json"},
-    {"docx", "xlsx", "pptx", "doc", "xls", "ppt", "odt", "ods", "odp"}
+    {"docx", "xlsx", "pptx", "doc", "xls", "ppt", "odt", "ods", "odp", "rtf"}
   };
 
   static int type(File f) {
@@ -39,7 +39,7 @@ final class Viewers {
     if (k >= 0 && k <= 2) return k;
     if (Disk.ext(f).equals("pdf")) return 3;
     if (DocumentActivity.textFile(f)) return 4;
-    return Disk.ext(f).matches("docx?|xlsx?|pptx?|od[stp]|rtf") ? 5 : -1;
+    return Documents.office.containsKey(Disk.ext(f)) ? 5 : -1;
   }
 
   static String key(int type) {
@@ -47,12 +47,14 @@ final class Viewers {
   }
 
   static String current(Main m, int type) {
-    return m.prefs.getString(key(type), "internal");
+    return m.prefs.getString(key(type), type == 5 ? "auto" : "internal");
   }
 
   static String display(Main m, int type) {
     String value = current(m, type);
     switch (value) {
+      case "auto":
+        return "Automatic";
       case "internal":
         return built[type];
       case "ask":
@@ -87,14 +89,7 @@ final class Viewers {
       m.put(row, m.icon(ic_chevron_right, m.sub), 18, 18, 0);
     }
     ui.group("Lilac Video");
-    m.navx.toggle(ui.box, "videoSeek", "Swipe to seek", true);
-    m.navx.toggle(ui.box, "videoDouble", "Double tap to skip 10 seconds", true);
-    m.navx.toggle(ui.box, "videoLight", "Swipe left side for brightness", true);
-    m.navx.toggle(ui.box, "videoVolume", "Swipe right side for volume", true);
-    m.navx.toggle(ui.box, "videoFast", "Fast seeking", true);
-    m.hint(
-        ui.box,
-        "Long jumps land on a nearby keyframe for faster playback. Turn off for precise seeking.");
+    VideoSettings.draw(m, ui.box, ui.box);
   }
 
   static void option(Preferences ui, String value, String name, int pos) {
@@ -120,7 +115,11 @@ final class Viewers {
     for (ResolveInfo info : pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)) {
       ActivityInfo a = info.activityInfo;
       if (a == null || !a.exported || m.getPackageName().equals(a.packageName)) continue;
-      choices.putIfAbsent(a.packageName, a.applicationInfo.loadLabel(pm).toString());
+      try {
+        choices.putIfAbsent(a.packageName, a.applicationInfo.loadLabel(pm).toString());
+      } catch (RuntimeException ignored) {
+        // A package may have been uninstalled during the query.
+      }
     }
     return choices;
   }
@@ -128,12 +127,15 @@ final class Viewers {
   static void options(Preferences ui) {
     Main m = ui.m;
     int id = ui.viewerType;
-    option(ui, "internal", built[id], 1);
+    if (id == 5) option(ui, "auto", "Automatic", 1);
+    option(ui, "internal", built[id], id == 5 ? 0 : 1);
     option(ui, "ask", "Always ask", 0);
     option(ui, "external", "External apps only", 2);
     if (id == 5)
       m.hint(
-          ui.box, "Lilac previews text in DOCX, XLSX and PPTX. Other formats use external apps.");
+          ui.box,
+          "Automatic looks for an installed Office app first. If none is available, you can preview"
+              + " text in DOCX, XLSX and PPTX.");
     ui.group("Open directly with");
     Map<String, String> packages = new LinkedHashMap<>();
     for (String ext : samples[id]) {
@@ -158,7 +160,7 @@ final class Viewers {
   }
 
   static boolean supports(File file, int id) {
-    if (id == 5) return Disk.ext(file).matches("docx|xlsx|pptx");
+    if (id == 5) return Documents.preview(file);
     return id != 4 || file.length() <= DocumentActivity.LIMIT;
   }
 
@@ -173,6 +175,13 @@ final class Viewers {
       return true;
     }
     if (choice.equals("ask")) ask(m, f, id, builtin);
+    else if (id == 5)
+      Documents.open(
+          m,
+          f,
+          choice.equals("auto") || choice.equals("internal") || choice.equals("external")
+              ? null
+              : choice);
     else if (choice.equals("external") || choice.equals("internal")) external(m, f, builtin, id);
     else {
       try {
@@ -195,6 +204,10 @@ final class Viewers {
   }
 
   static void external(Main m, File f, boolean builtin, int id) {
+    if (id == 5) {
+      Documents.open(m, f, null);
+      return;
+    }
     Intent intent =
         new Intent(Intent.ACTION_VIEW)
             .setDataAndType(
@@ -203,6 +216,10 @@ final class Viewers {
       m.external(f, false);
       return;
     }
+    unavailable(m, f, builtin, id);
+  }
+
+  static void unavailable(Main m, File f, boolean builtin, int id) {
     LinearLayout b = m.sheet("No compatible app");
     m.hint(b, "No other installed app can open " + f.getName() + ".");
     if (builtin) m.option(b, icons[id], built[id], () -> m.openBuiltIn(f, null));
