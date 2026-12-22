@@ -3005,12 +3005,16 @@ public class Main extends Activity {
   }
 
   void open(File f, ImageView source) {
-    if (viewers.open(f, source)) return;
-    if (Disk.ext(f)
-            .matches(
-                "txt|md|json|csv|xml|log|html|css|js|kt|py|java|cpp|yaml|yml|ini|toml|gradle|c|sh|sql|ts|srt|vtt")
-        && f.length() <= 512000) edit(f, false);
-    else external(f, false);
+    try {
+      if (viewers.open(f, source)) return;
+      if (Disk.ext(f)
+              .matches(
+                  "txt|md|json|csv|xml|log|html|css|js|kt|py|java|cpp|yaml|yml|ini|toml|gradle|c|sh|sql|ts|srt|vtt")
+          && f.length() <= 512000) edit(f, false);
+      else external(f, false);
+    } catch (Exception e) {
+      toast(error(e));
+    }
   }
 
   void edit(File f, boolean fresh) {
