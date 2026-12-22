@@ -375,6 +375,8 @@ final class Preferences {
           m.navx.toggle(box, "wideMedia", "Black media background", true);
           break;
         case 5:
+          m.navx.toggle(box, "floatingDock", "Floating navigation bar", true);
+          m.hint(box, "Turn off to keep the bar fixed at the bottom.");
           link(ic_home, "Main navigation", 1, 8);
           link(ic_folder_open, "Browse tools", 2, 9);
           m.navx.toggle(box, "dockLabels", "Label the current page", true);
@@ -410,9 +412,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Recent files now shows the selection count in a top banner. Browse keeps your list"
-                  + " or grid layout across folders, even when each folder has its own sort"
-                  + " order.");
+              "Choose a floating or fixed bar in Navigation bars. Home now shows used and free"
+                  + " space with a simple storage meter.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

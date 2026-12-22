@@ -282,7 +282,22 @@ public class Main extends Activity {
           getOnBackInvokedDispatcher(), () -> page == 0 && !selecting ? null : frame, this::back);
     else if (Build.VERSION.SDK_INT >= 33)
       getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
-    frame = col();
+    frame =
+        new LinearLayout(this) {
+          @Override
+          protected void dispatchDraw(Canvas canvas) {
+            // Carry the dock surface under the system bars, keeping the buttons inside safe bounds.
+            if (dock != null && dockMotion.fixed > 0 && dock.getParent() != null) {
+              int save = canvas.save();
+              canvas.clipRect(
+                  0, footer.getTop() + ((View) dock.getParent()).getTop(), getWidth(), getHeight());
+              canvas.drawColor(blend(bg, raised, dockMotion.fixed));
+              canvas.restoreToCount(save);
+            }
+            super.dispatchDraw(canvas);
+          }
+        };
+    frame.setOrientation(LinearLayout.VERTICAL);
     getWindow().setDecorFitsSystemWindows(false);
     frame.setOnApplyWindowInsetsListener(
         (v, i) -> {
@@ -398,8 +413,10 @@ public class Main extends Activity {
       homeIndex.request(this);
     } else if (all && !first && !busy && dialog == null && page != 5) {
       homeIndex.invalidate();
-      if (page == 0 && hidden == homeIndex.hidden) homeIndex.request(this);
-      else refresh();
+      if (page == 0 && hidden == homeIndex.hidden) {
+        updateStorage(root.getTotalSpace(), root.getUsableSpace());
+        homeIndex.request(this);
+      } else refresh();
     }
     prefs.registerOnSharedPreferenceChangeListener(binChanges);
     if (all) reportExpired();
@@ -412,6 +429,7 @@ public class Main extends Activity {
 
   @Override
   public void onDestroy() {
+    dockMotion.reset();
     if (banner != null) ui.removeCallbacks(banner.timeout);
     if (deletion != null && deletion.owner == this) deletion.owner = null;
     close();
@@ -756,23 +774,19 @@ public class Main extends Activity {
       put(extras, bar, MATCH, 6, 0);
     }
     if (!reuse && (page != 5 || selecting)) {
-      // Fade scrolling content behind the floating dock without blurring glyphs.
-      footer.setBackground(
-          new GradientDrawable(
-              GradientDrawable.Orientation.TOP_BOTTOM,
-              new int[] {bg & 0x00ffffff, (bg & 0x00ffffff) | 0xb0000000, bg}));
+      // An opaque footer keeps text out of the gap around the floating bar.
+      footer.setBackgroundColor(bg);
       LinearLayout holder = add(footer, row());
       holder.setGravity(Gravity.CENTER);
-      holder.setPadding(dp(10), dp(7), dp(10), dp(14));
+      holder.setClickable(true);
+      holder.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
       dock = new Dock(this, dock);
       put(holder, dock, WRAP, WRAP, 0);
     } else if (!reuse) dock = null;
     if (!reuse) music.mount();
     if (page == 1 && dock != null) dock.selectionState();
-    // Offset the measured dock height so the scrolling viewport extends behind it.
-    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) footer.getLayoutParams();
-    lp.topMargin = dock == null || page == 0 && !all ? 0 : -(dp(48) + dp(5) * 2 + dp(7) + dp(14));
-    footer.setLayoutParams(lp);
+    dockMotion.layout();
     navx.updateHeaders();
   }
 
@@ -781,55 +795,6 @@ public class Main extends Activity {
     TextView v = add(l, label(s, 17, fg, true));
     pad(v, 4, 0);
     gap(l, 11);
-  }
-
-  class Bloom extends View {
-    final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    float used;
-    float progress;
-
-    Bloom(float u, boolean animate) {
-      super(Main.this);
-      used = u;
-      progress = u;
-      setContentDescription(Math.round(100 * u) + "% of storage used");
-      if (animate && Motion.enabled()) {
-        android.animation.ValueAnimator fill = android.animation.ValueAnimator.ofFloat(0f, u);
-        fill.setDuration(520);
-        fill.setInterpolator(Motion.EASE);
-        fill.addUpdateListener(
-            a -> {
-              progress = (float) a.getAnimatedValue();
-              invalidate();
-            });
-        fill.start();
-      }
-    }
-
-    protected void onDraw(Canvas c) {
-      float r = getWidth() / 2f;
-      c.translate(r, getHeight() / 2f);
-      paint.setColor(accent);
-      c.drawCircle(0, 0, r * .83f, paint);
-      for (int i = 0; i < 10; i++) {
-        c.drawCircle(0, -r * .735f, r * .264f, paint);
-        c.rotate(36f);
-      }
-      paint.setColor(chip);
-      c.drawCircle(0, 0, r * .67f, paint);
-      paint.setColor(accent);
-      paint.setStyle(Paint.Style.STROKE);
-      paint.setStrokeCap(Paint.Cap.ROUND);
-      paint.setStrokeWidth(dp(4));
-      float k = r * .5f;
-      c.drawArc(-k, -k, k, k, -90, 360 * progress, false, paint);
-      paint.setStyle(Paint.Style.FILL);
-      paint.setTextSize(dp(11));
-      paint.setTextAlign(Paint.Align.CENTER);
-      paint.setTypeface(Typeface.DEFAULT_BOLD);
-      paint.setColor(onChip);
-      c.drawText(Math.round(used * 100) + "%", 0, -(paint.ascent() + paint.descent()) / 2, paint);
-    }
   }
 
   String size(long n) {
@@ -842,8 +807,29 @@ public class Main extends Activity {
   LinearLayout homeRecent, recentHead;
   TextView[] homeCounts, homeSizes;
   LinearLayout storageCard;
-  TextView homeFree;
-  Bloom gauge;
+  TextView homeUsed, homeFree, homeTotal;
+  ProgressBar gauge;
+
+  void updateStorage(long total, long available) {
+    if (gauge == null) return;
+    long free = Math.max(0, Math.min(total, available));
+    long used = total - free;
+    int progress = total <= 0 ? 0 : (int) Math.round(1000d * used / total);
+    gauge.setProgress(progress, gauge.isLaidOut() && Motion.enabled());
+    gauge.setContentDescription(
+        total <= 0 ? "Storage unavailable" : Math.round(progress / 10f) + "% of storage used");
+    homeUsed.setText(total <= 0 ? "—" : size(used));
+    homeFree.setText(total <= 0 ? "—" : size(free));
+    homeTotal.setText(total <= 0 ? "Unavailable" : size(total) + " total");
+  }
+
+  TextView metric(LinearLayout parent, String title) {
+    LinearLayout column = put(parent, col(), 0, WRAP, 1);
+    add(column, label(title, 14, sub, false));
+    gap(column, 3);
+    return add(column, label("", 21, fg, true));
+  }
+
   int homeTheme;
   int homeOptions;
 
@@ -852,25 +838,16 @@ public class Main extends Activity {
   }
 
   void styleStorage() {
-    GradientDrawable bgCard =
-        new GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            new int[] {blend(chip, bg, .25f), chip, blend(chip, accent, .18f)});
-    bgCard.setCornerRadius(dp(30));
-    storageCard.setBackground(
-        new RippleDrawable(
-            ColorStateList.valueOf((accent & 0x00ffffff) | 0x32000000),
-            bgCard,
-            shape(Color.WHITE, 30)));
-    storageCard.setOnClickListener(v -> openDir(root));
+    touch(storageCard, panel, 22, () -> openDir(root));
+    gauge.setProgressTintList(ColorStateList.valueOf(accent));
+    gauge.setProgressBackgroundTintList(ColorStateList.valueOf(blend(panel, accent, .32f)));
   }
 
   void home() {
     if (!all) {
       LinearLayout h = add(frame, row());
       pad(h, 16, 8);
-      put(h, icon(mark, accent), 40, 40, 0);
-      gap(h, 10);
+
       put(h, one("Lilac Files", 23, fg, true), 0, WRAP, 1);
       button(h, ic_settings, "Settings", this::settings);
       body = put(frame, col(), MATCH, 0, 1);
@@ -913,6 +890,7 @@ public class Main extends Activity {
       brand = body.getChildAt(0);
       header = recentHead;
       buildSelectionBar();
+      updateStorage(root.getTotalSpace(), root.getUsableSpace());
       updateCells(homeRecent);
       if (homeIndex.result != null) bindHome(homeIndex.result);
       return;
@@ -928,9 +906,10 @@ public class Main extends Activity {
     pad(body, 18, 10);
     LinearLayout h = add(body, row());
     brand = h;
-    ImageView logo = put(h, icon(mark, accent), 46, 48, 0);
-    logo.setContentDescription("Locations");
-    touch(logo, 0, 24, navx::drawer);
+    ImageView locations = put(h, icon(ic_folder_open, accent), 48, 48, 0);
+    pad(locations, 9, 9);
+    locations.setContentDescription("Locations");
+    touch(locations, 0, 24, navx::drawer);
     gap(h, 6);
     TextView wordmark = put(h, one("Lilac Files", 25, fg, true), 0, 44, 1);
     wordmark.setAutoSizeTextTypeUniformWithConfiguration(14, 25, 1, 2);
@@ -938,24 +917,35 @@ public class Main extends Activity {
     button(actions, ic_search, "Search files", this::search);
     button(actions, ic_settings, "Settings", this::settings);
     gap(body, 17);
-    LinearLayout hero = storageCard = add(body, row());
-    pad(hero, 20, 20);
+    storageCard = add(body, col());
+    pad(storageCard, 18, 15);
+    Configuration config = getResources().getConfiguration();
+    if (config.screenWidthDp >= 380 && config.fontScale <= 1.1f) {
+      LinearLayout heading = add(storageCard, row());
+      put(heading, label("Internal storage", 18, fg, true), 0, WRAP, 1);
+      gap(heading, 8);
+      homeTotal = put(heading, label("", 14, sub, false), WRAP, WRAP, 0);
+    } else {
+      add(storageCard, label("Internal storage", 18, fg, true));
+      gap(storageCard, 4);
+      homeTotal = add(storageCard, label("", 14, sub, false));
+    }
+    gap(storageCard, 10);
+    gauge =
+        put(
+            storageCard,
+            new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal),
+            MATCH,
+            12,
+            0);
+    gauge.setMax(1000);
     styleStorage();
-    Motion.press(hero, .978f);
-
-    LinearLayout left = put(hero, col(), 0, WRAP, 1);
-    LinearLayout line1 = add(left, row());
-    put(line1, one(title(root), 16, onChip, true), WRAP, WRAP, 0);
-    gap(line1, 3);
-    put(line1, icon(ic_chevron_right, onChip), 19, 19, 0);
-    gap(left, 12);
-    long free = root.getUsableSpace(), total = Math.max(1, root.getTotalSpace());
-    homeFree = add(left, one(size(free) + " free", 25, fg, true));
-    gap(left, 4);
-    add(left, one("of " + size(total) + " on device", 13, onChip, false));
-    gap(hero, 8);
-    gauge = put(hero, new Bloom(1f - free / (float) total, !sameScope), 90, 90, 0);
-    touch(gauge, 0, 45, tools::insights);
+    gap(storageCard, 10);
+    LinearLayout values = add(storageCard, row());
+    homeUsed = metric(values, "Used");
+    gap(values, 8);
+    homeFree = metric(values, "Free");
+    updateStorage(root.getTotalSpace(), root.getUsableSpace());
     gap(body, 10);
     LinearLayout shortcuts = add(body, row());
     put(shortcuts, pill(ic_storage, "Clean up", panel, fg, tools::insights), 0, WRAP, 1);
@@ -1030,15 +1020,8 @@ public class Main extends Activity {
     if (data == displayedHome || (selecting && homeRecent.getChildCount() > 0)) return;
     HomeIndex.Result prior = displayedHome;
     displayedHome = data;
-    if (prior == null || prior.free != data.free) {
-      homeFree.setText(size(data.free) + " free");
-      float used = 1f - data.free / (float) data.total;
-      if (Math.round(used * 100) != Math.round(gauge.used * 100)) {
-        gauge.used = gauge.progress = used;
-        gauge.setContentDescription(Math.round(100 * used) + "% of storage used");
-        gauge.invalidate();
-      }
-    }
+    if (prior != null && (prior.total != data.total || prior.free != data.free))
+      updateStorage(data.total, data.free);
     for (int i = 0; i < 6; i++) {
       int n = data.counts[i];
       if (prior == null || prior.bytes[i] != data.bytes[i]) {
@@ -2640,7 +2623,7 @@ public class Main extends Activity {
     positionBanner(banner);
     if (page == 0) positionBanner(selectionBar);
     int inset = frame.getPaddingBottom();
-    int gap = dock == null ? dp(8) : Math.max(0, inset + dp(14) - dp(7));
+    int gap = dock == null || dockMotion.fixed == 1 ? dp(8) : Math.max(0, inset + dp(14) - dp(7));
     noticeText.setTranslationY(-inset - footer.getHeight() - gap);
   }
 

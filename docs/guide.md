@@ -2,7 +2,7 @@
 
 ## Navigation
 
-Home opens by default. Swipe across the page or drag across the bottom bar to switch sections. Swipe left across the Home header or tap the flower to open Locations. With the default order, swiping right on Home also opens Locations. The floating bar slides away as you scroll down and returns when you reverse direction. It stays visible during selection. Only the current section displays its name by default. The capsule follows your swipe into Browse. Shared icons slide into place as the other tools appear. Browse shows seven icons in order — **Home**, **Copy**, **Search**, **New**, **Select all**, **More** and **Bin**. Tap Copy, choose files, then tap Copy again to choose a destination and confirm with **Copy here**. Without a selection, Bin opens the list of removed items. With files selected, Bin asks for confirmation before moving them there. Use Move in the top bar to transfer selected files. Tap a folder tab to switch folders. The Up arrow goes to the parent folder or returns Home from the storage root. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
+Home opens by default. **Internal storage** shows used, free and total space. Tap it to browse the device. Swipe across the page or drag across the bottom bar to switch sections. Swipe left across the Home header or tap the folder icon to open Locations. With the default order, swiping right on Home also opens Locations. In **Settings → Navigation bars**, turn off **Floating navigation bar** to dock the bar at the bottom. The fixed bar stays visible while you scroll. The floating bar is the default and slides away as you scroll down and returns when you reverse direction. It stays visible during selection. Only the current section displays its name by default. The capsule follows your swipe into Browse. Shared icons slide into place as the other tools appear. Browse shows seven icons in order — **Home**, **Copy**, **Search**, **New**, **Select all**, **More** and **Bin**. Tap Copy, choose files, then tap Copy again to choose a destination and confirm with **Copy here**. Without a selection, Bin opens the list of removed items. With files selected, Bin asks for confirmation before moving them there. Use Move in the top bar to transfer selected files. Tap a folder tab to switch folders. The Up arrow goes to the parent folder or returns Home from the storage root. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
 
 Secure stores separate app-private copies. Your original stays where it was. Unlock with your device credential to copy files to a shared folder or remove them. Secure locks on pause. Clearing data or uninstalling Lilac removes these copies.
 
@@ -30,7 +30,7 @@ Install Google Drive and sign in. Open **Settings → Data & Backup**. Android�
 
 **Batch rename** appears under **More** when you select multiple items. **Number** assigns a base name and a starting number in selection order. **Replace** changes literal, case-sensitive text. **Affixes** adds a prefix, suffix or both. File extensions stay intact. Scroll through the preview, then tap **Rename**. Resolve name conflicts or deselect nested items before continuing. Open **Browse → More → Undo rename** to reverse the last batch while those files remain unchanged.
 
-**Tags** works on a single item or a selection. Tap an existing tag, or type one and press **Save tags**. A count shows when only some selected items have a tag. Leave it alone to preserve those assignments, tap once to tag every selected item or tap again to remove it from all of them. You can also use the tag icon in the photo or video viewer. Tap the flower on Home and choose **File tags**, or enter a query like `tag:design review`. A search started in Browse uses the current folder.
+**Tags** works on a single item or a selection. Tap an existing tag, or type one and press **Save tags**. A count shows when only some selected items have a tag. Leave it alone to preserve those assignments, tap once to tag every selected item or tap again to remove it from all of them. You can also use the tag icon in the photo or video viewer. Tap the folder icon on Home and choose **File tags**, or enter a query like `tag:design review`. A search started in Browse uses the current folder.
 
 **Customize folder** appears in a local folder’s menu. Choose a color and icon, preview the result and tap **Apply**. To return to the default, tap **Reset** and **Apply**.
 
@@ -88,7 +88,7 @@ Open **Player options → Edit track** for an MP3 with standard ID3v2.3 or v2.4 
 
 ## Selection and gestures
 
-Long-press a file under **Recent files** on Home to start selection. A banner at the top shows the selection count. Tap additional rows to select them. The floating bar offers Copy, Move, Select all, Bin and More. Select all applies only to the displayed recent files. Press Back to clear the selection.
+Long-press a file under **Recent files** on Home to start selection. A banner at the top shows the selection count. Tap additional rows to select them. The bottom bar offers Copy, Move, Select all, Bin and More. Select all applies only to the displayed recent files. Press Back to clear the selection.
 
 Pinch inward in a grid to fit more files per row. Spread two fingers to enlarge the tiles. Gallery and file grids remember separate column counts. To turn this off, go to **Settings → Navigation bars → Pinch to resize grids**. Pinching is inactive in split view, lists and selection mode.
 
@@ -100,7 +100,7 @@ Turn off **Settings → Memory & Storage → Auto-delete Bin items after 30 days
 
 Moving items to the Bin, deleting private copies and permanently deleting files show a top banner. Batch operations show the number processed. Check the final count for any skipped files. Tap or swipe up on the completed banner to dismiss it early.
 
-In categories, recent files and Starred, hold a file to turn the floating navigation bar into selection controls. Tap the center icon to select all. Back clears selection and restores the navigation icons. In Bin the bar offers Cancel, Select all, Invert, Restore and Delete permanently.
+In categories, recent files and Starred, hold a file to turn the bottom navigation bar into selection controls. Tap the center icon to select all. Back clears selection and restores the navigation icons. In Bin the bar offers Cancel, Select all, Invert, Restore and Delete permanently.
 
 Selection updates visible checkmarks and actions in place. Tap an icon or hold a row, then tap more rows. **Invert** flips the selection in the same panel. Back cancels selection without a folder scan. Switching list and grid layouts reuses the loaded results.
 
@@ -110,7 +110,7 @@ Drag a sheet down by its handle to dismiss it. Swipe between photos or PDF pages
 
 Search from Home for all indexed files or from Browse for the current folder. Combine words in any order, for example `april invoice ext:pdf in:download`. Tap a type chip or use filters for date, minimum size and subfolders. Lilac keeps a disposable metadata index in its private cache. Results can change as the index refreshes. A scan covers up to 60,000 entries. If results are partial, start a search inside a smaller folder.
 
-Tap **Clean up** or the storage flower on Home. Review files of 100 MB or more, downloads older than 90 days, APK installers and zero-byte files. These categories can overlap. Hold a file to select it and use the Bin action to review the move. Storage is reclaimed after emptying the Bin.
+Tap **Clean up** on Home. Review files of 100 MB or more, downloads older than 90 days, APK installers and zero-byte files. These categories can overlap. Hold a file to select it and use the Bin action to review the move. Storage is reclaimed after emptying the Bin.
 
 **Similar photos** compares small previews locally by shape, color and brightness patterns. Open it from **Home → Clean up** for the entire library or **Browse → More options → Compare similar photos** for one folder and its subfolders.
 

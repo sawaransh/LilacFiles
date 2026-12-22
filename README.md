@@ -35,7 +35,7 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 
 | To do this | Try this |
 | --- | --- |
-| Open Locations | Tap the flower or swipe left across the Home header. |
+| Open Locations | Tap the folder icon or swipe left across the Home header. |
 | Select a range | Hold a file and drag across rows. Drag back to shrink the range. |
 | Review photos | Swipe between images, pinch to zoom or swipe up at normal zoom for details. |
 | Skim a video | Drag horizontally to seek. Swipe vertically on the left for brightness or on the right for volume. |

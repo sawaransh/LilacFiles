@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.18.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.18.0) · 2026-12-22
+
+- Choose a floating or fixed bottom bar in Settings → Navigation bars. The choice applies to tabs, Browse tools and selection actions.
+- Home shows used, free and total internal storage above categories, shortcuts and recent files. Tap the folder icon to open Locations.
+
 ## [1.17.3](https://github.com/sawaransh/LilacFiles/releases/tag/v1.17.3) · 2026-12-22
 
 Android version code 28.

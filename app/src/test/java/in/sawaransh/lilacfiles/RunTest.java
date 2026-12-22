@@ -2646,4 +2646,73 @@ public class RunTest {
     Assert.assertFalse(m.grid);
     Assert.assertEquals(3, m.sort);
   }
+
+  @Test
+  public void storageMeterAndRoute() throws Exception {
+    Main m = start();
+    snap(m, "meter");
+    Assert.assertEquals(m.size(m.root.getTotalSpace()) + " total", m.homeTotal.getText());
+    m.updateStorage(1000, 250);
+    Assert.assertEquals(750, m.gauge.getProgress());
+    Assert.assertEquals(m.size(750), m.homeUsed.getText());
+    Assert.assertEquals(m.size(250), m.homeFree.getText());
+    m.updateStorage(0, 0);
+    Assert.assertEquals(0, m.gauge.getProgress());
+    m.storageCard.performClick();
+    Assert.assertEquals(1, m.page);
+    Assert.assertEquals(m.root, m.dir);
+  }
+
+  @Test
+  public void fixedDockRespectsInsetsAndPersists() throws Exception {
+    Main m = start();
+    snap(m, "beforeFixed");
+    Assert.assertEquals(0f, m.dockMotion.fixed, 0f);
+    Dock original = m.dock;
+    m.settings();
+    click(m, "Navigation bars");
+    click(m, "Floating navigation bar");
+    idle();
+    Assert.assertSame(original, m.dock);
+    m.close();
+    controller.recreate();
+    m = controller.get();
+    Assert.assertEquals(1f, m.dockMotion.fixed, 0f);
+    for (int page : new int[] {0, 1, 2, 3, 6}) {
+      m.go(page);
+      snap(m, "fixed" + page);
+      for (int width : new int[] {320, 360, 412, 768}) {
+        for (int bottom : new int[] {24, 48}) {
+          int w = m.dp(width), h = m.dp(800);
+          m.frame.dispatchApplyWindowInsets(
+              new WindowInsets.Builder()
+                  .setInsets(
+                      WindowInsets.Type.systemBars(), Insets.of(0, m.dp(32), 0, m.dp(bottom)))
+                  .build());
+          m.frame.measure(
+              View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+              View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+          m.frame.layout(0, 0, w, h);
+          Assert.assertEquals(w, m.dock.getWidth());
+          Assert.assertEquals(0f, m.dock.getElevation(), 0f);
+          Assert.assertEquals(h - m.dp(bottom), m.footer.getBottom());
+          Assert.assertEquals(
+              m.footer.getTop(),
+              m.frame.getChildAt(m.frame.indexOfChild(m.footer) - 1).getBottom());
+          for (int i = 0; i < m.dock.getChildCount(); i++) {
+            View target = m.dock.getChildAt(i);
+            Assert.assertTrue(target.getLeft() >= 0 && target.getRight() <= w);
+            Assert.assertTrue(target.getHeight() >= m.dp(48));
+          }
+        }
+      }
+    }
+    m.go(0);
+    m.settings();
+    click(m, "Navigation bars");
+    click(m, "Floating navigation bar");
+    idle();
+    Assert.assertEquals(0f, m.dockMotion.fixed, 0f);
+    Assert.assertEquals(m.dp(82), m.homeScroll.getPaddingBottom());
+  }
 }

@@ -210,18 +210,27 @@ final class Dock extends LinearLayout {
   protected void onMeasure(int w, int h) {
     super.onMeasure(
         MeasureSpec.makeMeasureSpec(
-            Math.min(m.dp(360), MeasureSpec.getSize(w)), MeasureSpec.EXACTLY),
+            expand(Math.min(m.dp(360), MeasureSpec.getSize(w)), MeasureSpec.getSize(w)),
+            MeasureSpec.EXACTLY),
         h);
   }
 
+  int expand(int compact, int available) {
+    return compact + Math.round((available - compact) * m.dockMotion.fixed);
+  }
+
   float navWidth() {
-    return Math.min(
-        getWidth(), m.dp(Math.max(260, 10 + 50 * destinations.length + (captions ? 58 : 0))));
+    return expand(
+        Math.min(
+            getWidth(), m.dp(Math.max(260, 10 + 50 * destinations.length + (captions ? 58 : 0)))),
+        Math.min(getWidth(), m.dp(640)));
   }
 
   float toolsWidth() {
-    return Math.min(
-        getWidth(), m.dp(Math.max(10 + 50 * toolIds.length, 10 + 32 * destinations.length)));
+    return expand(
+        Math.min(
+            getWidth(), m.dp(Math.max(10 + 50 * toolIds.length, 10 + 32 * destinations.length))),
+        Math.min(getWidth(), m.dp(640)));
   }
 
   float extra() {
@@ -335,8 +344,15 @@ final class Dock extends LinearLayout {
       invalidateOutline();
     }
     paint.setColor(m.raised);
+    float corner = mid * (1 - m.dockMotion.fixed);
     c.drawRoundRect(
-        center - current.width / 2, 0, center + current.width / 2, getHeight(), mid, mid, paint);
+        center - current.width / 2,
+        0,
+        center + current.width / 2,
+        getHeight(),
+        corner,
+        corner,
+        paint);
     float x = center + sign * current.focus;
     paint.setColor(m.accent);
     paint.setAlpha(Math.round(255 * current.opacity));

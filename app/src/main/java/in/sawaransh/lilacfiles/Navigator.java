@@ -219,6 +219,7 @@ final class Navigator {
             BinCleanup.sync(m);
             m.settingsUi.refreshOnClose = true;
           }
+          if (key.equals("floatingDock")) m.dockMotion.changeStyle(next);
           if (key.equals("dockLabels")) m.updateFooter(false);
           if (key.equals("autoDual")) {
             m.prefs.edit().remove("split").apply();

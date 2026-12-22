@@ -1,8 +1,12 @@
 package in.sawaransh.lilacfiles;
 
+import android.animation.ValueAnimator;
 import android.view.View;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.*;
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /** Scroll the content behind the dock. Only translate the dock, never resize the viewport. */
 final class DockMotion {
@@ -15,7 +19,60 @@ final class DockMotion {
     this.m = m;
   }
 
+  float fixed;
+  private ValueAnimator transition;
+  private final Set<View> scrollables = Collections.newSetFromMap(new WeakHashMap<>());
+
+  void changeStyle(boolean floating) {
+    if (transition != null) transition.cancel();
+    show();
+    float end = floating ? 0 : 1;
+    if (!Motion.enabled() || m.dock == null || !m.dock.isLaidOut()) {
+      fixed = end;
+      layout();
+      return;
+    }
+    transition = ValueAnimator.ofFloat(fixed, end);
+    transition.setDuration(260);
+    transition.setInterpolator(Motion.EASE);
+    transition.addUpdateListener(
+        a -> {
+          fixed = (float) a.getAnimatedValue();
+          layout();
+        });
+    transition.start();
+  }
+
+  private void inset(View view) {
+    // Keep the last row reachable, including when the bar slides back into view.
+    view.setPadding(0, 0, 0, Math.round(m.dp(82) * (1 - fixed)));
+  }
+
+  void layout() {
+    float floating = 1 - fixed;
+    int top = Math.round(m.dp(7) * floating), bottom = Math.round(m.dp(14) * floating);
+    int side = Math.round(m.dp(10) * floating);
+    if (m.dock != null) {
+      View holder = (View) m.dock.getParent();
+      holder.setPadding(side, top, side, bottom);
+      m.dock.setElevation(m.dp(3) * floating);
+      m.dock.requestLayout();
+      m.dock.invalidate();
+      holder.setBackgroundColor(m.blend(m.bg, m.raised, fixed));
+    }
+    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) m.footer.getLayoutParams();
+    lp.topMargin =
+        m.dock == null || m.page == 0 && !m.all
+            ? 0
+            : -top - bottom - Math.round((m.dp(48) + 2 * m.dp(5)) * floating);
+    m.footer.setLayoutParams(lp);
+    for (View view : scrollables) inset(view);
+    m.frame.invalidate();
+  }
+
   void reset() {
+    if (transition != null) transition.cancel();
+    fixed = m.navx.pref("floatingDock", true) ? 0 : 1;
     if (m.footer != null) m.footer.animate().cancel();
     hidden = false;
     source = null;
@@ -24,7 +81,8 @@ final class DockMotion {
 
   void watch(GridView grid) {
     grid.setClipToPadding(false);
-    grid.setPadding(0, 0, 0, m.dp(82));
+    scrollables.add(grid);
+    inset(grid);
     grid.setOnScrollListener(
         new AbsListView.OnScrollListener() {
           int first = -1, top;
@@ -53,13 +111,15 @@ final class DockMotion {
   }
 
   void watch(ScrollView scroll) {
-    scroll.setPadding(0, 0, 0, m.dp(82));
+    scrollables.add(scroll);
+    inset(scroll);
     scroll.setClipToPadding(false);
     scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> scroll(v, y - oldY));
   }
 
   void scroll(View view, int delta) {
-    if (m.footer == null
+    if (fixed > 0
+        || m.footer == null
         || m.dock == null
         || m.selecting
         || m.busy
