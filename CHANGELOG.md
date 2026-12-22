@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.3 · Unreleased
+
+Android version code 28.
+
+- Show the Recent files selection count in a fixed top banner without shifting the list (#9).
+- Keep list or grid view across folders while remembering each folder’s sort order separately (#10).
+
 ## [1.17.2](https://github.com/sawaransh/LilacFiles/releases/tag/v1.17.2) · 2026-12-21
 
 Android version code 27.

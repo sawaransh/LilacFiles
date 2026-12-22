@@ -410,8 +410,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Back returns to the sending app after opening shared audio. Long-press a recent file"
-                  + " on Home to select it and use the floating bar for file actions.");
+              "Recent files now shows the selection count in a top banner. Browse keeps your list"
+                  + " or grid layout across folders, even when each folder has its own sort"
+                  + " order.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

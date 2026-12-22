@@ -2593,7 +2593,13 @@ public class RunTest {
     Assert.assertEquals(6, m.selected.size());
     Assert.assertEquals(y, m.homeScroll.getScrollY());
     Assert.assertEquals("6 selected", m.selectionCount.getText().toString());
-    snap(m, "selected172");
+    Assert.assertSame(m.frame.getParent(), m.selectionBar.getParent());
+    Assert.assertEquals(View.VISIBLE, m.recentHead.getVisibility());
+    android.widget.FrameLayout.LayoutParams lp =
+        (android.widget.FrameLayout.LayoutParams) m.selectionBar.getLayoutParams();
+    Assert.assertEquals(m.frame.getPaddingTop() + m.dp(6), lp.topMargin);
+    Assert.assertEquals(1f, m.selectionBar.getAlpha(), 0f);
+    captureWindow(m.getWindow().getDecorView(), "selected173");
     m.back();
     Assert.assertFalse(m.selecting);
     Assert.assertFalse(dock.picking);
@@ -2605,5 +2611,39 @@ public class RunTest {
     Assert.assertSame(first, m.homeRecent.getChildAt(0));
     Assert.assertEquals(View.GONE, m.selectionBar.getVisibility());
     Assert.assertNull(first.getStateDescription());
+  }
+
+  @Test
+  public void folderSortKeepsLayout() throws Exception {
+    Main m = start();
+    File a = new File(m.root, "A"), b = new File(m.root, "B");
+    a.mkdirs();
+    b.mkdirs();
+    m.prefs
+        .edit()
+        .putBoolean("folderView", true)
+        .putBoolean("grid", false)
+        .putBoolean("grid:" + a, true)
+        .putBoolean("grid:" + b, false)
+        .putInt("sort:" + a, 2)
+        .putInt("sort:" + b, 3)
+        .apply();
+    m.openDir(a);
+    Assert.assertFalse(m.grid);
+    Assert.assertEquals(2, m.sort);
+    m.changeLayout();
+    m.openDir(b);
+    Assert.assertTrue(m.grid);
+    Assert.assertEquals(3, m.sort);
+    m.changeLayout();
+    m.openDir(a);
+    Assert.assertFalse(m.grid);
+    Assert.assertEquals(2, m.sort);
+    m.category = 0;
+    m.go(4);
+    Assert.assertTrue(m.grid);
+    m.openDir(b);
+    Assert.assertFalse(m.grid);
+    Assert.assertEquals(3, m.sort);
   }
 }

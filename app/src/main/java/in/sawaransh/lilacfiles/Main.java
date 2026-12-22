@@ -713,11 +713,12 @@ public class Main extends Activity {
       grid = prefs.getBoolean("mediaGrid", true);
       sort = prefs.getInt("mediaSort", 1);
     } else if (leavingGallery || navx.pref("folderView", false)) {
-      String key = page == 1 && navx.pref("folderView", false) ? ":" + dir : "";
-      grid = prefs.getBoolean("grid" + key, prefs.getBoolean("grid", false));
-      sort = prefs.getInt("sort" + key, prefs.getInt("sort", 0));
+      grid = prefs.getBoolean("grid", false);
+      sort = prefs.getInt(navx.sortKey(), prefs.getInt("sort", 0));
     }
     leavingGallery = gallery();
+    if (selectionBar != null && selectionBar.getParent() == frame.getParent())
+      ((ViewGroup) frame.getParent()).removeView(selectionBar);
     frame.removeAllViews();
     listView = navx.second = null;
     header = selectionBar = sortRow = rangeRow = null;
@@ -838,8 +839,7 @@ public class Main extends Activity {
   final HomeIndex homeIndex = new HomeIndex();
   HomeIndex.Result displayedHome;
   ScrollView homeScroll;
-  LinearLayout homeRecent, recentHead, recentSelection;
-  TextView recentCount;
+  LinearLayout homeRecent, recentHead;
   TextView[] homeCounts, homeSizes;
   LinearLayout storageCard;
   TextView homeFree;
@@ -912,9 +912,7 @@ public class Main extends Activity {
       body = (LinearLayout) homeScroll.getChildAt(0);
       brand = body.getChildAt(0);
       header = recentHead;
-      selectionBar = recentSelection;
-      selectionCount = recentCount;
-      showSelectionHeader();
+      buildSelectionBar();
       updateCells(homeRecent);
       if (homeIndex.result != null) bindHome(homeIndex.result);
       return;
@@ -1022,11 +1020,7 @@ public class Main extends Activity {
           category = -1;
           go(4);
         });
-    buildSelectionBar(body);
-    recentSelection = selectionBar;
-    recentCount = selectionCount;
-    selectionBar.setBackground(shape(raised, 24));
-    pad(selectionBar, 10, 10);
+    buildSelectionBar();
     homeRecent = add(body, col());
     homeRecent.setBackground(shape(panel, 24));
     if (homeIndex.result != null) bindHome(homeIndex.result);
@@ -1138,18 +1132,25 @@ public class Main extends Activity {
   void explorer() {
     LinearLayout h = header = add(frame, row());
     pad(h, 10, 6);
-    buildSelectionBar(frame);
+    buildSelectionBar();
     explorerContent(h);
   }
 
-  void buildSelectionBar(LinearLayout parent) {
-    selectionBar = add(parent, row());
+  void buildSelectionBar() {
+    selectionBar = row();
+    if (page == 0) {
+      ((ViewGroup) frame.getParent()).addView(selectionBar, DeleteBanner.layout(this));
+      selectionBar.setElevation(dp(5));
+      selectionBar.setClickable(true);
+    } else add(frame, selectionBar);
     pad(selectionBar, 10, page == 5 ? 4 : 6);
-    selectionBar.setBackgroundColor(raised);
+    if (page == 0) selectionBar.setBackground(shape(chip, 27));
+    else selectionBar.setBackgroundColor(raised);
     selectionBar.setMinimumHeight(dp(page == 5 ? 58 : 56));
     tonalButton(selectionBar, ic_close, "Cancel selection", this::clearSelection, true);
     gap(selectionBar, 8);
-    selectionCount = put(selectionBar, one("", 21, fg, true), 0, WRAP, 1);
+    selectionCount =
+        put(selectionBar, one("", page == 0 ? 15 : 21, page == 0 ? onChip : fg, true), 0, WRAP, 1);
     selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     if (page != 3)
       button(selectionBar, ic_star, "Star selection", () -> star(new ArrayList<>(selected)));
@@ -1168,7 +1169,7 @@ public class Main extends Activity {
   }
 
   void showSelectionHeader() {
-    header.setVisibility(selecting ? View.GONE : View.VISIBLE);
+    if (page != 0) header.setVisibility(selecting ? View.GONE : View.VISIBLE);
     selectionBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
     if (selecting) selectionCount.setText(selected.size() + " selected");
   }
@@ -1657,7 +1658,7 @@ public class Main extends Activity {
 
   void changeLayout() {
     grid = !grid;
-    prefs.edit().putBoolean(gallery() ? "mediaGrid" : navx.viewKey("grid"), grid).apply();
+    prefs.edit().putBoolean(gallery() ? "mediaGrid" : "grid", grid).apply();
     layoutToggle.setImageResource(grid ? ic_view_list : ic_grid_view);
     layoutToggle.setContentDescription(grid ? "List view" : "Grid view");
     layoutToggle.setTooltipText(layoutToggle.getContentDescription());
@@ -1776,9 +1777,18 @@ public class Main extends Activity {
       selecting = active;
       dockMotion.show();
       if (active && page == 5) hideKeyboard();
-      header.setVisibility(active ? View.GONE : View.VISIBLE);
-      selectionBar.setVisibility(active ? View.VISIBLE : View.GONE);
-      Motion.fade(active ? selectionBar : header);
+      if (page == 0) {
+        if (active) banner.collapse();
+        showSelectionHeader();
+        if (active) {
+          positionFeedback();
+          Motion.enter(selectionBar, 0, -dp(12));
+        }
+      } else {
+        header.setVisibility(active ? View.GONE : View.VISIBLE);
+        selectionBar.setVisibility(active ? View.VISIBLE : View.GONE);
+        Motion.fade(active ? selectionBar : header);
+      }
       if (sortRow != null) {
         sortRow.setVisibility(active ? View.GONE : View.VISIBLE);
         rangeRow.setVisibility(active ? View.VISIBLE : View.GONE);
@@ -2186,7 +2196,7 @@ public class Main extends Activity {
           SORT[i],
           () -> {
             sort = n;
-            prefs.edit().putInt(gallery() ? "mediaSort" : navx.viewKey("sort"), sort).apply();
+            prefs.edit().putInt(gallery() ? "mediaSort" : navx.sortKey(), sort).apply();
             render();
           });
     }
@@ -2627,17 +2637,22 @@ public class Main extends Activity {
 
   void positionFeedback() {
     if (footer == null) return;
-    if (banner != null && banner.getParent() != null) {
-      FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) banner.getLayoutParams();
-      int top = frame.getPaddingTop() + dp(6);
-      if (lp.topMargin != top) {
-        lp.topMargin = top;
-        banner.setLayoutParams(lp);
-      }
-    }
+    positionBanner(banner);
+    if (page == 0) positionBanner(selectionBar);
     int inset = frame.getPaddingBottom();
     int gap = dock == null ? dp(8) : Math.max(0, inset + dp(14) - dp(7));
     noticeText.setTranslationY(-inset - footer.getHeight() - gap);
+  }
+
+  void positionBanner(View overlay) {
+    if (overlay != null && overlay.getParent() == frame.getParent()) {
+      FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) overlay.getLayoutParams();
+      int top = frame.getPaddingTop() + dp(6);
+      if (lp.topMargin != top) {
+        lp.topMargin = top;
+        overlay.setLayoutParams(lp);
+      }
+    }
   }
 
   void showDeletionProgress(int done, int total) {

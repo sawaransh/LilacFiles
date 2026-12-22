@@ -256,7 +256,7 @@ final class Navigator {
     toggle(b, "round", "Rounded thumbnails", true);
     toggle(b, "fullName", "Wrap long names", false);
     toggle(b, "extension", "Show file extensions", true);
-    toggle(b, "folderView", "Remember view and sort per folder", false);
+    toggle(b, "folderView", "Remember sort order per folder", false);
     toggle(b, "autoDual", "Dual panel in landscape", true);
     toggle(b, "wideMedia", "Black media background", true);
     toggle(b, "haptic", "Vibrate on selection", true);
@@ -306,8 +306,8 @@ final class Navigator {
     for (File f : past) if (f.exists()) m.option(b, ic_schedule, m.title(f), () -> m.openDir(f));
   }
 
-  String viewKey(String key) {
-    return pref("folderView", false) && m.page == 1 ? key + ":" + m.dir : key;
+  String sortKey() {
+    return pref("folderView", false) && m.page == 1 ? "sort:" + m.dir : "sort";
   }
 
   boolean denyAuto;

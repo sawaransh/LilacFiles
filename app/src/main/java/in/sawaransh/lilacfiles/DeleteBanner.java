@@ -61,11 +61,15 @@ final class DeleteBanner extends LinearLayout {
     else if (m.comparing != null && m.dialog == m.comparing.dialog) parent = m.comparing.overlay;
     if (parent == null || getParent() == parent) return;
     if (getParent() != null) ((ViewGroup) getParent()).removeView(this);
+    parent.addView(this, layout(m));
+  }
+
+  static FrameLayout.LayoutParams layout(Main m) {
     int width = Math.min(m.dp(500), m.getResources().getDisplayMetrics().widthPixels - m.dp(24));
     FrameLayout.LayoutParams lp =
         new FrameLayout.LayoutParams(width, WRAP, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
     lp.topMargin = m.frame.getPaddingTop() + m.dp(6);
-    parent.addView(this, lp);
+    return lp;
   }
 
   void progress(Deletion task, int done) {
