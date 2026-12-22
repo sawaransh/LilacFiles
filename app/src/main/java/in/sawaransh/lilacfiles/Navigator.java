@@ -209,6 +209,7 @@ final class Navigator {
             BinCleanup.sync(m);
             m.settingsUi.refreshOnClose = true;
           }
+          if (next && (key.equals("bgFiles") || key.equals("bgPhotos"))) Background.permission(m);
           if (key.equals("floatingDock")) m.dockMotion.changeStyle(next);
           if (key.equals("dockLabels")) m.updateFooter(false);
           if (key.equals("autoDual")) {
@@ -221,6 +222,7 @@ final class Navigator {
             m.sort = m.prefs.getInt("sort", 0);
           }
           if (Arrays.asList(
+                  "fastScroll",
                   "autoDual",
                   "tabs",
                   "closeTab",
@@ -508,7 +510,7 @@ final class Navigator {
                   m.hint(right, msg == null ? "Empty folder · Drop files here" : msg);
                   return;
                 }
-                second = m.put(right, new GridView(m), MATCH, 0, 1);
+                second = m.put(right, new FastScroll.Grid(m), MATCH, 0, 1);
                 second.setNumColumns(1);
                 m.dockMotion.watch(second);
                 second.setVerticalSpacing(m.dp(2));

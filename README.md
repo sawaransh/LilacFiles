@@ -24,6 +24,8 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 
 **Listen while browsing.** Follow synced lyrics, jump to a line and edit MP3 or FLAC tags. [Music player guide →](docs/guide.md#music-player)
 
+**Remove duplicate photos.** Open **Clean up → Duplicate photos**, choose folders and review identical files in groups. Keep the camera copy, protect stars and undo the last batch. [Photo cleanup →](docs/guide.md#duplicate-photos)
+
 **Sort through a burst of photos.** Hold the shot you want to keep or mark extras by resolution, date or file size. Review the selection before moving anything to the Bin. For identical files, use [Find duplicates](docs/guide.md#find-duplicates).
 
 **Read and unpack.** Open a PDF inside a ZIP, extract a single file or unpack the whole archive. Local PDFs remember your last page. [Reading and archives →](docs/guide.md#reading-and-archives)
@@ -35,6 +37,9 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 
 | To do this | Try this |
 | --- | --- |
+| Choose a viewer | Open **Settings → Default apps** and tap a file type. |
+| Jump through long lists | Drag the side handle. The bubble shows your position and filename. |
+| Keep a transfer running | Enable **Settings → Background activity → Continue file transfers**. |
 | Customize Home | Drag sections, choose tiles and preview your changes in **Settings → Home layout**. |
 | Edit text | Open a UTF-8 file or choose **New → New text file**. |
 | Open Locations | Tap the Lilac logo or swipe left across the Home header. |

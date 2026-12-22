@@ -105,10 +105,12 @@ public class Main extends Activity {
     "Type Z–A"
   };
 
+  FastScroll fastDragging;
   final GridMotion gridMotion = new GridMotion(this);
 
   @Override
   public boolean dispatchTouchEvent(MotionEvent e) {
+    if (fastDragging != null) return super.dispatchTouchEvent(e);
     if (gridMotion.handle(e)) {
       if (e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
         MotionEvent cancel = MotionEvent.obtain(e);
@@ -198,6 +200,15 @@ public class Main extends Activity {
       } else if (dock != null && sectionDragging) dock.settle();
     }
     return sectionDragging;
+  }
+
+  @Override
+  protected void onStop() {
+    super.onStop();
+    if (isChangingConfigurations()) return;
+    for (Background.Task t : new ArrayList<>(Background.tasks))
+      if (t.owner == this) t.visibility(true);
+    if (!navx.pref("bgMusic", true) && MusicService.current != null) MusicService.current.pause();
   }
 
   @Override
@@ -408,6 +419,16 @@ public class Main extends Activity {
   public void onResume() {
     super.onResume();
     paused = false;
+    boolean resumeTransfer = false;
+    for (Background.Task t : new ArrayList<>(Background.tasks)) {
+      if (t.owner == null && !t.photo && !(this instanceof AttachmentPlayer)) {
+        t.owner = this;
+        busy = true;
+        resumeTransfer = true;
+      }
+      if (t.owner == this) t.visibility(false);
+    }
+    if (resumeTransfer) updateFooter(false);
     boolean access = hasFullAccess();
     if (access != all) {
       all = access;
@@ -434,11 +455,22 @@ public class Main extends Activity {
 
   @Override
   public void onDestroy() {
+    for (Background.Task t : new ArrayList<>(Background.tasks))
+      if (t.owner == this && !t.photo) {
+        if (!t.background && !isChangingConfigurations()) t.cancel();
+        t.owner = null;
+        t.label = null;
+        t.toggle = null;
+      }
     pageMotion.finish();
     secure.cancelPrompt();
     dockMotion.reset();
     if (banner != null) ui.removeCallbacks(banner.timeout);
-    if (deletion != null && deletion.owner == this) deletion.owner = null;
+    if (deletion != null && deletion.owner == this) {
+      if (deletion.background != null && !deletion.background.background)
+        deletion.background.cancel();
+      deletion.owner = null;
+    }
     close();
     music.pause();
     if (music.editor != null) music.editor.close();
@@ -797,6 +829,8 @@ public class Main extends Activity {
       browseExtras = page == 1 ? add(footer, col()) : null;
     } else browseExtras.removeAllViews();
     LinearLayout extras = page == 1 ? browseExtras : footer;
+    Background.Task transfer = Background.transfer();
+    if (busy && transfer != null && transfer.owner == this) transfer.controls(this, extras);
     if (busy && deletion == null) {
       ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
       bar.setIndeterminate(true);
@@ -1688,7 +1722,7 @@ public class Main extends Activity {
                                 13,
                                 sub,
                                 false));
-                      GridView g = put(body, new GridView(this), MATCH, 0, 1);
+                      GridView g = put(body, new FastScroll.Grid(this), MATCH, 0, 1);
                       listView = g;
                       configureGrid(g);
                       dockMotion.watch(g);
@@ -2300,6 +2334,12 @@ public class Main extends Activity {
       return;
     }
     LinearLayout l = sheet("Options");
+    if (page == 1 || page == 4 && category == 0)
+      option(
+          l,
+          ic_photo_library,
+          "Duplicate photos",
+          () -> Duplicates.photos(this, page == 1 ? dir : root));
     if (page == 4 && category == 0)
       option(
           l,
@@ -2543,6 +2583,53 @@ public class Main extends Activity {
     String run() throws Exception;
   }
 
+  void transfer(String title, Work work, Runnable success) {
+    if (busy || Background.transfer() != null) {
+      toast("Another operation is running");
+      return;
+    }
+    Background.Task t = new Background.Task(this, title, false);
+    busy = true;
+    dockMotion.show();
+    if (selecting) clearSelection();
+    else updateFooter(false);
+    writes.submit(
+        () -> {
+          Disk.monitor.set(t);
+          String message = null;
+          Exception problem = null;
+          try {
+            t.step(0);
+            message = work.run();
+          } catch (Exception e) {
+            problem = e;
+          } finally {
+            Disk.monitor.remove();
+          }
+          final String msg = message;
+          final Exception error = problem;
+          Background.ui.post(
+              () -> {
+                Main target = t.owner;
+                t.finish(error == null);
+                if (target == null || target.isDestroyed()) return;
+                target.busy = false;
+                target.homeIndex.invalidate();
+                target.cache.evictAll();
+                if (error == null && target == this && !paused && dialog == null && success != null)
+                  success.run();
+                else target.refresh();
+                if (error != null) {
+                  if (t.cancelled) target.toast("Cancelled · Completed items kept");
+                  else if (!target.paused)
+                    target.hint(
+                        target.sheet("Operation stopped"),
+                        target.error(error) + "\nCompleted items were kept.");
+                } else if (msg != null && !target.paused) target.toast(msg);
+              });
+        });
+  }
+
   void job(Work task, Runnable success) {
     if (busy) {
       toast("Another operation is running");
@@ -2609,20 +2696,27 @@ public class Main extends Activity {
     }
     List<File> items = top(files);
     if (busy || items.isEmpty()) return;
-    job(
+    transfer(
+        cut ? "Moving files" : "Copying files",
         () -> {
           ArrayList<Undo.Change> changes = new ArrayList<>();
-          for (File f : items) {
-            Disk.check(valid(f) && !f.equals(root), "Source unavailable");
-            if (cut && dest.equals(f.getParentFile())) continue;
-            File target = Disk.unique(dest, f.getName());
-            Disk.transfer(f, target, cut);
-            if (cut) {
-              relink(f, target);
-              changes.add(new Undo.Change(f, target));
+          try {
+            int index = 0;
+            for (File f : items) {
+              Disk.checkpoint(0);
+              Disk.check(valid(f) && !f.equals(root), "Source unavailable");
+              if (cut && dest.equals(f.getParentFile())) continue;
+              File target = Disk.unique(dest, f.getName());
+              Disk.transfer(f, target, cut);
+              if (cut) {
+                relink(f, target);
+                changes.add(new Undo.Change(f, target));
+              }
+              Disk.monitor.get().progress(++index, items.size());
             }
+          } finally {
+            if (cut && !changes.isEmpty()) undo.record("move", changes);
           }
-          if (cut) undo.record("move", changes);
           return cut ? "Move complete" : "Copy complete";
         },
         null);
@@ -2684,7 +2778,8 @@ public class Main extends Activity {
                   base.toLowerCase(Locale.ROOT).endsWith(".zip") ? base : base + ".zip";
               File[] output = new File[1];
               close();
-              job(
+              transfer(
+                  "Creating ZIP",
                   () -> {
                     output[0] = Disk.unique(folder, filename);
                     Disk.zip(items, output[0]);
@@ -2707,7 +2802,8 @@ public class Main extends Activity {
 
   void extractTo(File f, File folder) {
     File[] output = new File[1];
-    job(
+    transfer(
+        "Extracting ZIP",
         () -> {
           File dest =
               output[0] =
@@ -2871,6 +2967,8 @@ public class Main extends Activity {
     if (selecting) clearSelection();
     Deletion task = new Deletion(this, items, forever, privateCopy);
     task.guards = guards;
+    if (!guards.isEmpty() && comparing != null && comparing.similar && navx.pref("bgPhotos", false))
+      task.background = new Background.Task(this, "Moving photos to Bin", true);
     if (guards.isEmpty() && page == 5 && tools.preset != 0) task.cleaner = tools.preset;
     task.attach(this);
     writes.execute(task);
@@ -2932,7 +3030,7 @@ public class Main extends Activity {
       ((MediaStage) dialog).deleted(task);
     }
     if (comparing != null && dialog == comparing.dialog && comparing.moving)
-      comparing.moved(removed);
+      comparing.moved(removed, task.removed, task.recoverable);
     banner.complete(task, completed);
   }
 
@@ -3119,6 +3217,10 @@ public class Main extends Activity {
   }
 
   void open(File f, ImageView source) {
+    if (!Viewers.route(this, f)) openBuiltIn(f, source);
+  }
+
+  void openBuiltIn(File f, ImageView source) {
     if (viewers.open(f, source)) return;
     if (Disk.ext(f).matches("docx|pptx|xlsx")) {
       startActivity(

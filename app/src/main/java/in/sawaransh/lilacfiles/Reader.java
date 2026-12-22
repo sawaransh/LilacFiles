@@ -16,6 +16,7 @@ public final class Reader extends ContentProvider {
   static String mime(File f) {
     if (Disk.ext(f).equals("apk")) return APK_MIME;
     String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(Disk.ext(f));
+    if (type == null && DocumentActivity.textFile(f)) return "text/plain";
     return type == null ? "application/octet-stream" : type;
   }
 

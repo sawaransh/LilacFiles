@@ -10,8 +10,9 @@ mkdir -p build
 dir=$(mktemp -d build/compile.XXXXXXXX)
 trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir"/{classes,dex,gen,tests}
-javac --release 11 -d "$dir/tests" "$src/java/in/sawaransh/lilacfiles/Disk.java" tests/DiskTest.java
+javac --release 11 -d "$dir/tests" "$src/java/in/sawaransh/lilacfiles/Disk.java" "$src/java/in/sawaransh/lilacfiles/PhotoMatcher.java" tests/DiskTest.java tests/PhotoMatcherTest.java
 java -ea -cp "$dir/tests" in.sawaransh.lilacfiles.DiskTest
+java -ea -cp "$dir/tests" in.sawaransh.lilacfiles.PhotoMatcherTest
 version_code=$(awk -F= '$1=="VERSION_CODE"{print $2}' version.properties)
 version_name=$(awk -F= '$1=="VERSION_NAME"{print $2}' version.properties)
 if ! [[ "$version_code" =~ ^[1-9][0-9]*$ && "$version_name" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]; then

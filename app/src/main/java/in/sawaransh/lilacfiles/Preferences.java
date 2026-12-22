@@ -19,7 +19,8 @@ final class Preferences {
   Dialog owner;
   int screen = -1;
   boolean refreshOnClose;
-  final int[] scrollPositions = new int[19];
+  final int[] scrollPositions = new int[22];
+  int viewerType;
 
   final Feedback feedback;
 
@@ -80,7 +81,13 @@ final class Preferences {
 
   void back() {
     if (screen == 0) owner.cancel();
-    else show(screen >= 15 ? 14 : screen == 13 ? 3 : screen == 8 || screen == 9 ? 5 : 0);
+    else
+      show(
+          screen == 21
+              ? 19
+              : screen >= 15 && screen <= 18
+                  ? 14
+                  : screen == 13 ? 3 : screen == 8 || screen == 9 ? 5 : 0);
   }
 
   void group(String title) {
@@ -241,6 +248,8 @@ final class Preferences {
       link(ic_fingerprint, "Privacy & Security", 0, 3);
       link(ic_palette, "Look & Feel", 0, 4);
       link(ic_swipe, "Navigation bars", 0, 5);
+      link(ic_apps, "Default apps", 0, 19);
+      link(ic_download, "Background activity", 0, 20);
       link(ic_tune, "Behaviour", 0, 10);
       link(ic_storage, "Memory & Storage", 2, 6);
       group("About & Updates");
@@ -270,7 +279,10 @@ final class Preferences {
                     "Quick access",
                     "Categories",
                     "Storage tools",
-                    "Recent files"
+                    "Recent files",
+                    "Default apps",
+                    "Background activity",
+                    Viewers.names[viewerType]
                   }
                   [page],
               20,
@@ -444,9 +456,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Reorder and preview Home sections, choose your shortcuts, and find files with quick"
-                  + " searches. Floating navigation has a softer shadow and pages open with"
-                  + " smoother transitions.");
+              "Choose your default viewers and background activity. Drag the fast scroll handle in"
+                  + " large folders and review duplicate photos before moving extras to the Bin.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);
@@ -467,7 +478,17 @@ final class Preferences {
         case 12:
           feedback.show(this, appTitle());
           break;
+        case 19:
+          Viewers.settings(this);
+          break;
+        case 20:
+          Background.settings(this);
+          break;
+        case 21:
+          Viewers.options(this);
+          break;
         case 10:
+          m.navx.toggle(box, "fastScroll", "Fast scroll handle", true);
           m.navx.preferences(box);
           break;
         default:

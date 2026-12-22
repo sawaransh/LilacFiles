@@ -72,7 +72,38 @@ final class PhotoFolders extends BaseAdapter {
   Future<?> task;
   File dir;
 
-  PhotoFolders(Main m, Scope scope, Runnable back, Runnable confirm) {
+  boolean exact;
+  final LinearLayout modes;
+  final TextView explanation;
+
+  void mode(boolean value) {
+    exact = value;
+    modes.removeAllViews();
+    for (int i = 0; i < 2; i++) {
+      boolean same = i == 0;
+      if (i == 1) m.gap(modes, 6);
+      LinearLayout tab =
+          m.put(
+              modes,
+              m.pill(
+                  0,
+                  same ? "Exact copies" : "Similar photos",
+                  same == exact ? m.accent : m.raised,
+                  same == exact ? m.onAccent : m.fg,
+                  () -> mode(same)),
+              0,
+              WRAP,
+              1);
+      tab.setSelected(same == exact);
+    }
+    explanation.setText(
+        exact
+            ? "Find identical photo files, even with different names. Choose folders below."
+            : "Compare appearance and colour. Different shots can look alike, so review before"
+                + " moving.");
+  }
+
+  PhotoFolders(Main m, Scope scope, Runnable back, Runnable confirm, boolean exact) {
     this.m = m;
     this.scope = scope;
     panel = m.col();
@@ -82,15 +113,16 @@ final class PhotoFolders extends BaseAdapter {
     m.tonalButton(head, ic_arrow_back, "Back", back, true);
     m.gap(head, 10);
     m.put(head, m.one("Choose photo folders", 20, m.fg, true), 0, WRAP, 1);
-    m.hint(
-        panel,
-        "Check a folder to include its photos and subfolders. Tap the arrow to choose individual"
-            + " subfolders.");
+    modes = m.add(panel, m.row());
+    m.pad(modes, 14, 4);
+    explanation = m.add(panel, m.label("", 14, m.sub, false));
+    m.pad(explanation, 18, 10);
+    mode(exact);
     current = m.add(panel, m.row());
     current.setBackground(m.shape(m.raised, 22));
     status = m.add(panel, m.label("", 14, m.sub, false));
     m.pad(status, 16, 14);
-    list = m.put(panel, new ListView(m), MATCH, 0, 1);
+    list = m.put(panel, new FastScroll.List(m), MATCH, 0, 1);
     list.setDivider(null);
     list.setAdapter(this);
     LinearLayout foot = m.add(panel, m.col());
@@ -171,7 +203,8 @@ final class PhotoFolders extends BaseAdapter {
     m.put(
         choice,
         m.icon(
-            mixed ? ic_partial_check : checked ? ic_check_box : ic_check_box_outline_blank, m.accent),
+            mixed ? ic_partial_check : checked ? ic_check_box : ic_check_box_outline_blank,
+            m.accent),
         24,
         24,
         0);

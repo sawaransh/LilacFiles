@@ -107,7 +107,7 @@ final class DuplicateScan {
     sent = true;
   }
 
-  boolean similar;
+  boolean similar, exactPhotos;
   PhotoFolders.Scope folders;
   final List<Group> groups = new ArrayList<>();
   int skipped, count;
@@ -142,16 +142,19 @@ final class DuplicateScan {
 
           public FileVisitResult visitFile(Path path, BasicFileAttributes a) throws IOException {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+            Disk.checkpoint(0);
             File f = path.toFile();
             if (folders != null && !folders.includes(f.getParentFile()))
               return FileVisitResult.CONTINUE;
             if (a.isRegularFile() && a.size() > 0 && (hidden || !f.isHidden())) {
               if (similar) {
                 if (Disk.fileKind(f) != 0) return FileVisitResult.CONTINUE;
-                report(status, "Comparing photos · " + (++count));
+                report(
+                    status,
+                    (exactPhotos ? "Checking copies · " : "Comparing photos · ") + (++count));
                 try {
                   Copy next = new Copy(f, a);
-                  Copy anchor = photos.add(next);
+                  Copy anchor = exactPhotos ? photos.identical(next) : photos.add(next);
                   if (anchor != null) {
                     if (!SimilarPhotos.fingerprint(anchor) || !SimilarPhotos.fingerprint(next))
                       skipped++;

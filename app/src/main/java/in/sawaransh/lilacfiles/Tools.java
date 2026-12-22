@@ -138,6 +138,7 @@ final class Tools {
     try (InputStream in = new FileInputStream(f)) {
       for (int n; (n = in.read(buf)) != -1; ) {
         if (Thread.interrupted()) throw new InterruptedIOException();
+        Disk.checkpoint(0);
         sha.update(buf, 0, n);
         if (all) {
           md5.update(buf, 0, n);
@@ -271,6 +272,7 @@ final class Tools {
     LinearLayout b = m.sheet("Storage cleaner");
     m.hint(b, "Review files before moving them to the Bin. Categories can overlap.");
     m.option(b, ic_difference, "Exact duplicates", () -> new Duplicates(m, false, m.root).open());
+    m.option(b, ic_photo_library, "Duplicate photos", () -> Duplicates.photos(m, m.root));
     m.option(b, ic_image_fill, "Similar photos", () -> new Duplicates(m, true, m.root).open());
     m.hint(b, "Internal storage");
     for (int n = 1; n < SearchIndex.labels.length; n++) {

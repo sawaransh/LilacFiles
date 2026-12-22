@@ -86,6 +86,19 @@ final class Disk {
     return items;
   }
 
+  interface Monitor {
+    void step(int bytes) throws IOException;
+
+    default void progress(int count, int total) {}
+  }
+
+  static final ThreadLocal<Monitor> monitor = new ThreadLocal<>();
+
+  static void checkpoint(int n) throws IOException {
+    Monitor target = monitor.get();
+    if (target != null) target.step(n);
+  }
+
   static long pump(InputStream in, OutputStream out, long limit) throws IOException {
     byte[] buf = new byte[65536];
     int n;
@@ -94,6 +107,7 @@ final class Disk {
       check(!Thread.currentThread().isInterrupted(), "Operation stopped");
       total += n;
       check(total <= limit, "Archive exceeds the extraction limit");
+      checkpoint(n);
       out.write(buf, 0, n);
     }
     return total;
@@ -136,6 +150,7 @@ final class Disk {
   }
 
   static void transfer(File src, File dest, boolean moving) throws IOException {
+    checkpoint(0);
     safe(src);
     safe(dest);
     check(!inside(src, dest), "Choose a location outside this folder");
@@ -164,6 +179,7 @@ final class Disk {
 
   static void add(ZipOutputStream z, File f, String prefix) throws IOException {
     safe(f);
+    checkpoint(0);
     String key = prefix + f.getName();
     if (f.isDirectory()) {
       z.putNextEntry(new ZipEntry(key + "/"));
@@ -250,6 +266,7 @@ final class Disk {
       try {
         Enumeration<? extends ZipEntry> items = z.entries();
         while (items.hasMoreElements()) {
+          checkpoint(0);
           ZipEntry e = items.nextElement();
           String name = e.getName();
           check(

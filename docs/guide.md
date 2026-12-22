@@ -18,6 +18,22 @@ Open **Settings → Home layout**. Drag a handle to move a section and tap the e
 
 **Restore default layout** resets the section order, visibility and tile choices. Your files and stars stay intact.
 
+## Default apps
+
+In **Settings → Default apps**, select Images, Videos, Audio, PDFs, Text files or Office documents. Keep the Lilac viewer, ask every time, use the external chooser or choose a compatible installed app. If an app disappears or cannot handle the format, choose another viewer. Lilac shares a temporary read-only link. Use **Open with** to override a preference once. These choices apply when opening local files in Lilac. Android controls attachments opened by other apps.
+
+Under **Lilac Video**, choose swipe seeking, double-tap skipping, brightness and volume independently. Fast seeking jumps to nearby keyframes for longer seeks. Switch it off for finer control.
+
+## Background activity
+
+Under **Settings → Background activity**, turn on **Continue file transfers** for local copies, moves, ZIP creation and extraction, and GZIP. Use the progress controls to pause, resume or cancel. Cancellation keeps completed items. **Continue photo scans** lets you switch apps during a comparison or an approved batch move. Keep the comparison open in Lilac. Closing that screen stops the scan.
+
+Both options start off. With them off, leaving Lilac pauses active scans and local transfers until you return. **Keep music playing** starts on. You can also change completion alerts or open Android notification settings. Allow notifications for progress controls outside the app. These operations run in the current app process. Force-stopping the app or restarting the device ends the session.
+
+## Fast scrolling
+
+Drag the handle at the edge of a long list to jump through files. The bubble shows your position and the destination filename. The handle shrinks after scrolling and stays hidden on short lists. Switch it off in **Settings → Behaviour**.
+
 ## Text editor
 
 Open a UTF-8 text file up to 2 MiB or choose **New → New text file** in Browse. Find moves between exact matches. Use the lower toolbar to undo or redo, or open the menu for word wrap and **Save a copy**. A dot beside the name means you have unsaved edits. Save writes the file and keeps it open. Back asks before discarding edits. If another app changes the original, save a separate copy.
@@ -134,6 +150,17 @@ Tap Search on Home for all indexed files or in Browse for the current folder. In
 
 Tap **Clean up** on Home. Review files of 100 MB or more, downloads older than 90 days, APK installers and zero-byte files. These categories can overlap. Hold a file to select it and use the Bin action to review the move. Storage is reclaimed after emptying the Bin.
 
+## Duplicate photos
+
+Open **Home → Clean up → Duplicate photos** or choose **Duplicate photos** in Browse options. Choose **Exact copies** for identical files, including renamed copies. Choose **Similar photos** for different versions or nearby shots.
+
+1. Include folders and exclude any subfolders you want to skip. Tap **Scan photos**. Results arrive in groups while the rest of the scan continues.
+2. Use the sort icon for the largest potential savings first. **Camera first** prefers a copy in DCIM/Camera, then the oldest modification time. You can also choose Newest or Oldest. Starred files are always protected. Hold a copy to choose it yourself.
+3. Tap **Mark extras** to apply the rule to the displayed groups. Manual choices stay intact. New arrivals stay unmarked. Check all selections in **Review**, including groups outside the search filter. Tap a marked copy to spare it.
+4. **Move to bin** verifies each pair again. Changed or missing files can prevent a move. **Undo last batch** restores the last successful batch from this review. Once you leave the review, use **Bin** to restore individual files. Space is reclaimed only after permanent removal.
+
+See [how matching works and how to reuse the engine](photo-cleanup.md).
+
 **Similar photos** compares small previews locally by shape, color and brightness patterns. Open it from **Home → Clean up** for the entire library or **Browse → More options → Compare similar photos** for one folder and its subfolders.
 
 Choose folders before scanning. Uncheck **Internal storage** to start with none selected. Check a folder to include its contents and subfolders. Tap its arrow to exclude specific subfolders. A minus sign means part of a folder is selected. Tap **Scan photos** to compare across all included folders. **Scan again** lets you change that selection.
@@ -170,7 +197,7 @@ Search by name or folder. A match brings up the entire group so you can compare 
 2. In Browse, choose **More → New tab**. The tab strip appears when two or more tabs are open. Long-press a tab to clone, reorder or close tabs. Tap the folder title to enter a path. Long-press it to copy the path.
 3. Tap a file name to open it. Tap the icon or hold the row to select it. Hold and drag across rows or tiles to select a range. Drag back to shrink it, or start on a selected item to deselect a range. Hold near the top or bottom to scroll. You can also hold another row to extend the selection. Select multiple items and use **More** for batch rename, tags, ZIP, share and invert. **Copy path** copies selected paths in order as one line of single-quoted shell arguments, for example `'/Music/Track 01.mp3' '/Music/Track 02.mp3'`.
 4. Tap the split icon to browse two folders. Tap the inactive header to switch the active panel. Hold a file icon and drag onto a folder or panel header, then choose **Copy here** or **Move here**. Alternatively select items and use the transfer button in the destination header.
-5. Open **More** to undo the last move or rename. Copies get a numbered suffix on name collisions. A stopped batch keeps already completed changes. Keep the app open during transfers.
+5. Open **More** to undo the last move or rename. Copies get a numbered suffix on name collisions. A stopped batch keeps already completed changes. Enable **Continue file transfers** in Background activity to switch apps during a local transfer.
 6. In **Settings → Behaviour**, choose pull-down behaviour, per-folder sorting, thumbnails and other controls. **Remember sort order per folder** keeps sorting independent while Browse uses the same list or grid layout across folders. Under **Look & Feel**, turn **Phone colours** on to replace the default lilac palette with your system colours. Choose **AMOLED** for a pure black background or **AMOLED · Monochrome** for a grayscale interface. Monochrome pauses phone colours until you change themes. **Other storage & cloud** connects Android document providers. Import a copy for local editing, then use **Save a copy to…** to export.
 
 **Before uninstalling or clearing data**, use **Settings → Data & Backup → Recover previous files** if you used Workspace in earlier versions. This copies your private files, including hidden items, into a new shared folder. **Recover previous Bin** copies deleted items separately. These options appear only when previous data exists. Restore any current Bin items you need. Lilac stores these in `.LilacBin` with original paths recorded in app preferences. Clearing data loses that mapping.

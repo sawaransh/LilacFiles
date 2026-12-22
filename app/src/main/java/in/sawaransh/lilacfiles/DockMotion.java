@@ -120,7 +120,8 @@ final class DockMotion {
   }
 
   void scroll(View view, int delta) {
-    if (fixed > 0
+    if (m.fastDragging != null
+        || fixed > 0
         || m.footer == null
         || m.dock == null
         || m.selecting

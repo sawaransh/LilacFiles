@@ -15,7 +15,9 @@ final class Deletion implements Runnable {
   final Set<File> missing = new HashSet<>();
   final Handler main = new Handler(Looper.getMainLooper());
   final Set<File> removed = new HashSet<>();
+  final List<File> recoverable = new ArrayList<>();
 
+  Background.Task background;
   Main owner;
   int completed, failures, cleaner;
   String reason;
@@ -32,6 +34,7 @@ final class Deletion implements Runnable {
 
   void attach(Main m) {
     owner = m;
+    if (background != null && !finished) background.owner = m;
     m.deletion = this;
     m.busy = true;
     if (finished) m.finishDeletion(this);
@@ -54,9 +57,11 @@ final class Deletion implements Runnable {
   @Override
   public void run() {
     try {
+      if (background != null) Disk.monitor.set(background);
       Disk.safe(bin);
       long last = SystemClock.uptimeMillis();
       for (int start = 0; start < items.size(); start += 128) {
+        Disk.checkpoint(0);
         int end = Math.min(start + 128, items.size());
         List<File> chunk = items.subList(start, end);
         // Persist every restore path before moving any files in this batch.
@@ -78,6 +83,12 @@ final class Deletion implements Runnable {
         }
         SharedPreferences.Editor cleanup = prefs.edit();
         for (int i = start; i < end; i++) {
+          if (background != null && background.cancelled) {
+            for (int pending = i; pending < end; pending++)
+              BinCleanup.forget(cleanup, boxes.get(items.get(pending)));
+            failed(new IOException("Cancelled"));
+            break;
+          }
           File file = items.get(i);
           try {
             if (privateCopy) {
@@ -114,6 +125,9 @@ final class Deletion implements Runnable {
                         && guard.remove.file.equals(file)
                         && !guards.containsKey(guard.keep.file),
                     "No protected copy");
+                Disk.check(
+                    !prefs.getStringSet("stars", Collections.emptySet()).contains(file.getPath()),
+                    "Starred file protected");
                 guard.verify();
               }
               Disk.safe(file);
@@ -125,6 +139,7 @@ final class Deletion implements Runnable {
               Disk.check(box.mkdirs(), "Cannot create bin folder");
               File target = new File(box, file.getName());
               Disk.transfer(file, target, true);
+              if (!guards.isEmpty()) recoverable.add(target);
               cleanup.putLong(BinCleanup.timeKey(box), System.currentTimeMillis());
               metadata.put(file, target);
               removed.add(file);
@@ -143,17 +158,21 @@ final class Deletion implements Runnable {
           if (now - last >= 50
               || (items.size() > 1 && (i + 1) % Math.max(1, items.size() / 12) == 0)) {
             progress(i + 1);
+            if (background != null) background.progress(i + 1, items.size());
             last = now;
           }
         }
         Organize.relocate(prefs, metadata);
         cleanup.apply();
+        if (background != null && background.cancelled) break;
       }
     } catch (IOException | RuntimeException e) {
       failed(e);
     } finally {
+      Disk.monitor.remove();
       main.post(
           () -> {
+            if (background != null) background.finish(failures == 0);
             finished = true;
             if (owner != null) owner.finishDeletion(this);
           });

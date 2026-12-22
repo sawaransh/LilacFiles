@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.1.0) · 2026-12-23
+
+- Choose preferred viewers for six file types in **Settings → Default apps**. Customize video gestures and choose fast or precise seeking.
+- Let local transfers and photo scans continue when switching apps. Pause, resume or cancel transfers from Lilac or the progress notification.
+- Drag the fast scroll handle through large folders and search results to preview filenames and jump to a position.
+- Find exact photo copies separately from similar shots, prioritize camera originals, sort groups by potential savings and undo the last batch. Starred files stay protected.
+
 ## [2.0.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.0.0) · 2026-12-22
 
 - Customize Home in Settings. Reorder sections, choose shortcuts and categories, show Starred and preview the full layout.

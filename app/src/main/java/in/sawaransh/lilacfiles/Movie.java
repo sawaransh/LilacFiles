@@ -149,6 +149,13 @@ final class Movie {
         p -> {
           if (dead) return;
           player = p;
+          p.setOnSeekCompleteListener(
+              mp -> {
+                if (!dead && player == mp) {
+                  seekingUntil = 0;
+                  sync();
+                }
+              });
           duration = video.getDuration();
           timeline.setMax(Math.max(1, duration));
           String dims = p.getVideoWidth() + " × " + p.getVideoHeight();
@@ -235,6 +242,7 @@ final class Movie {
               }
 
               public boolean onDoubleTap(MotionEvent e) {
+                if (!m.navx.pref("videoDouble", true)) return false;
                 jump(e.getX() < s.root.getWidth() / 2 ? -10000 : 10000);
                 return true;
               }
@@ -248,6 +256,9 @@ final class Movie {
                   start =
                       axis == 2 ? (lp.screenBrightness < 0 ? .5f : lp.screenBrightness) : volume;
                 }
+                if (!m.navx.pref(
+                    axis == 1 ? "videoSeek" : axis == 2 ? "videoLight" : "videoVolume", true))
+                  return false;
                 float level = Math.max(0, Math.min(1, start + ty * 1.45f / s.root.getHeight()));
                 if (axis == 1) {
                   scrubbing = true;
@@ -334,9 +345,18 @@ final class Movie {
     scheduleHide();
   }
 
+  long seekingUntil;
+
   void seek(int ms) {
-    if (player != null)
-      player.seekTo(Math.max(0, Math.min(duration, ms)), MediaPlayer.SEEK_CLOSEST);
+    if (player != null) {
+      int to = Math.max(0, Math.min(duration, ms));
+      boolean sync =
+          m.navx.pref("videoFast", true) && Math.abs(video.getCurrentPosition() - to) > 3000;
+      player.seekTo(to, sync ? MediaPlayer.SEEK_CLOSEST_SYNC : MediaPlayer.SEEK_CLOSEST);
+      seekingUntil = android.os.SystemClock.uptimeMillis() + 750;
+      timeline.setProgress(to);
+      clock(to);
+    }
   }
 
   String stamp(int ms) {
@@ -356,7 +376,7 @@ final class Movie {
       play.setContentDescription(running ? "Pause" : "Play");
       play.setTooltipText(play.getContentDescription());
     }
-    if (!scrubbing) {
+    if (!scrubbing && android.os.SystemClock.uptimeMillis() >= seekingUntil) {
       int t = video.getCurrentPosition();
       timeline.setProgress(t);
       clock(t);

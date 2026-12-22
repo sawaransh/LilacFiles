@@ -52,7 +52,10 @@ final class Builtins {
   }
 
   void gzip(File f, boolean decode) {
-    m.job(() -> "Created " + Disk.gzip(f, decode).getName(), () -> m.openDir(f.getParentFile()));
+    m.transfer(
+        "GZIP",
+        () -> "Created " + Disk.gzip(f, decode).getName(),
+        () -> m.openDir(f.getParentFile()));
   }
 
   void external(LinearLayout b, File f) {
@@ -282,7 +285,8 @@ final class Builtins {
         ic_unarchive,
         "Extract",
         () ->
-            m.job(
+            m.transfer(
+                "Extracting",
                 () ->
                     "Extracted "
                         + Disk.extractEntry(
@@ -299,7 +303,8 @@ final class Builtins {
                 "Extract to",
                 "Extract here",
                 dest ->
-                    m.job(
+                    m.transfer(
+                        "Extracting",
                         () ->
                             "Extracted "
                                 + Disk.extractEntry(archive, prefix, name, dest, 2147483648L)

@@ -7,6 +7,14 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
  <uses-permission android:name="android.permission.WAKE_LOCK"/>
  <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+ <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+ <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+ <queries>
+  <intent>
+   <action android:name="android.intent.action.VIEW"/>
+   <data android:scheme="content" android:mimeType="*/*"/>
+  </intent>
+ </queries>
  <application android:label="Lilac Files" android:theme="@style/App" android:allowBackup="false" android:icon="@mipmap/lilac" android:roundIcon="@mipmap/lilac" android:supportsRtl="true" android:enableOnBackInvokedCallback="true">
   <activity android:name=".Main" android:launchMode="singleTop" android:exported="true" android:windowSoftInputMode="adjustResize">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -70,6 +78,7 @@
     <data android:mimeType="application/octet-stream"/>
    </intent-filter>
   </activity>
+  <service android:name=".Background" android:foregroundServiceType="dataSync" android:exported="false"/>
   <service android:name=".MusicService" android:foregroundServiceType="mediaPlayback" android:exported="false"/>
   <service android:name=".BinCleanup" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
   <provider android:name=".Reader" android:authorities="in.sawaransh.lilacfiles.read" android:exported="false" android:grantUriPermissions="true"/>

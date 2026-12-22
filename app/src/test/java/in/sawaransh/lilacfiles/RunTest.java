@@ -2955,4 +2955,145 @@ public class RunTest {
       screen.pause().stop().destroy();
     }
   }
+
+  @Test
+  public void viewerChoicesStayLocalAndPersist() throws Exception {
+    Main m = start();
+    for (int i = 0; i < 6; i++) {
+      for (String ext : Viewers.samples[i])
+        Assert.assertEquals(i, Viewers.type(new File("f." + ext)));
+    }
+    Assert.assertEquals(-1, Viewers.type(new File("test.apk")));
+    m.settings();
+    click(m, "Default apps");
+    click(m, "Swipe to seek");
+    Assert.assertFalse(m.navx.pref("videoSeek", true));
+    Assert.assertTrue(m.navx.pref("videoVolume", true));
+    click(m, "Text files");
+    click(m, "Always ask");
+    m.close();
+    idle();
+    controller.recreate();
+    m = controller.get();
+    Assert.assertEquals("ask", Viewers.current(m, 4));
+    File file = new File(m.root, "hello.txt");
+    java.nio.file.Files.writeString(file.toPath(), "hello");
+    m.open(file);
+    click(m, "Lilac Editor");
+    android.content.Intent editor = Shadows.shadowOf(m).getNextStartedActivity();
+    Assert.assertEquals(DocumentActivity.class.getName(), editor.getComponent().getClassName());
+    Assert.assertEquals(file.getPath(), editor.getStringExtra("path"));
+    m.prefs.edit().putString(Viewers.key(4), "missing.viewer").apply();
+    m.open(file);
+    waitFor(m, "Choose another app");
+  }
+
+  @Test
+  public void photoCopiesAreVerifiedAndBatchCanBeUndone() throws Exception {
+    Main m = start();
+    File camera = new File(m.root, "DCIM/Camera");
+    camera.mkdirs();
+    File first = new File(camera, "first.jpg");
+    File second = new File(m.root, "edited.jpg");
+    File third = new File(m.root, "copy.jpg");
+    File fourth = new File(m.root, "unique.jpg");
+    byte[] data = new byte[9500];
+    java.nio.file.Files.write(first.toPath(), data);
+    java.nio.file.Files.write(second.toPath(), data);
+    java.nio.file.Files.write(third.toPath(), data);
+    data[9000] = 1;
+    java.nio.file.Files.write(fourth.toPath(), data);
+    java.nio.file.Files.write(new File(m.root, "ignore.txt").toPath(), data);
+    Duplicates.photos(m, m.root);
+    Duplicates ui = m.comparing;
+    Assert.assertTrue(ui.picker.exact);
+    ui.picker.scan.performClick();
+    ui.job.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(4, ui.result.count);
+    Assert.assertEquals(1, ui.visible.size());
+    DuplicateScan.Group group = ui.visible.get(0);
+    Assert.assertEquals(3, group.files.size());
+    Assert.assertEquals(first, ui.preferred(group).file);
+    ui.selectPhotos();
+    Assert.assertEquals(2, ui.chosen.size());
+    click(m, "Review · 2 · " + m.size(19000));
+    m.prefs.edit().putStringSet("stars", java.util.Set.of(third.getPath())).apply();
+    ui.move();
+    waitJob(m);
+    Assert.assertTrue(first.exists() && third.exists() && fourth.exists());
+    Assert.assertFalse(second.exists());
+    Assert.assertEquals(1, ui.lastBatch.size());
+    click(m, "Undo last batch · 1");
+    waitJob(m);
+    Assert.assertTrue(second.exists());
+    Assert.assertEquals(9500, second.length());
+  }
+
+  @Test
+  public void fastScrollReachesBothEndsAndIgnoresShortLists() throws Exception {
+    Main m = start();
+    for (int i = 0; i < 145; i++) new File(m.root, "item" + i + ".pdf").createNewFile();
+    m.go(1);
+    snap(m, "scrollStart");
+    FastScroll bar = ((FastScroll.Grid) m.listView).bar;
+    Assert.assertTrue(bar.shown);
+    for (boolean down : new boolean[] {true, false}) {
+      long time = SystemClock.uptimeMillis();
+      for (int a : new int[] {0, 2, 1}) {
+        float y = a == 0 ? bar.y : down ? m.listView.getHeight() : 0;
+        MotionEvent e =
+            MotionEvent.obtain(time, time + 10, a, m.listView.getWidth() - m.dp(12), y, 0);
+        Assert.assertTrue(m.listView.dispatchTouchEvent(e));
+        if (a == 2) {
+          Assert.assertEquals(down ? 144 : 0, bar.target);
+        }
+        e.recycle();
+      }
+      idle();
+      snap(m, "scrollEnd");
+      Assert.assertNull(m.fastDragging);
+      Assert.assertSame(bar.view, m.listView);
+      if (down) Assert.assertEquals(144, m.listView.getLastVisiblePosition());
+      else Assert.assertEquals(0, m.listView.getFirstVisiblePosition());
+    }
+    m.prefs.edit().putBoolean("fastScroll", false).apply();
+    m.refresh();
+    snap(m, "scrollDisabled");
+    Assert.assertFalse(((FastScroll.Grid) m.listView).bar.shown);
+  }
+
+  @Test
+  public void foregroundOnlyTransfersPauseAndCancelBeforeWriting() throws Exception {
+    Main m = start();
+    java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+    Main.writes.submit(
+        () -> {
+          go.await(4, TimeUnit.SECONDS);
+          return null;
+        });
+    File source = new File(m.root, "sample.bin");
+    source.createNewFile();
+    File destination = new File(m.root, "to");
+    destination.mkdir();
+    m.transferTo(java.util.List.of(source), false, destination);
+    Background.Task t = Background.transfer();
+    Assert.assertNotNull(t);
+    Assert.assertFalse(t.background);
+    t.visibility(true);
+    go.countDown();
+    Assert.assertTrue(t.away);
+    t.pause();
+    t.visibility(false);
+    Assert.assertTrue(t.paused);
+    t.cancel();
+    waitJob(m);
+    Assert.assertTrue(source.exists());
+    Assert.assertFalse(new File(destination, source.getName()).exists());
+    Assert.assertNull(Background.transfer());
+    m.transferTo(java.util.List.of(source), false, destination);
+    waitJob(m);
+    Assert.assertTrue(new File(destination, source.getName()).exists());
+    Assert.assertFalse(m.busy);
+  }
 }

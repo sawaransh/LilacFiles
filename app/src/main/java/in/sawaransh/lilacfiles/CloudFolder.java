@@ -219,7 +219,7 @@ final class CloudFolder extends BaseAdapter {
         m.put(
             body, new ProgressBar(m, null, android.R.attr.progressBarStyleHorizontal), MATCH, 3, 0);
     progress.setIndeterminate(true);
-    grid = m.put(body, new GridView(m), MATCH, 0, 1);
+    grid = m.put(body, new FastScroll.Grid(m), MATCH, 0, 1);
     grid.setHorizontalSpacing(m.dp(8));
     grid.setVerticalSpacing(m.dp(7));
     grid.setAdapter(this);
