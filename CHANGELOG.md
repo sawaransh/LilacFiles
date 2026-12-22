@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.17.3 · Unreleased
+## [1.17.3](https://github.com/sawaransh/LilacFiles/releases/tag/v1.17.3) · 2026-12-22
 
 Android version code 28.
 
