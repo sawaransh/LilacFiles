@@ -2,9 +2,23 @@
 
 ## Navigation
 
-Home opens by default. **Internal storage** shows used, free and total space. Tap it to browse the device. Swipe across the page or drag across the bottom bar to switch sections. Swipe left across the Home header or tap the folder icon to open Locations. With the default order, swiping right on Home also opens Locations. In **Settings → Navigation bars**, turn off **Floating navigation bar** to dock the bar at the bottom. The fixed bar stays visible while you scroll. The floating bar is the default and slides away as you scroll down and returns when you reverse direction. It stays visible during selection. Only the current section displays its name by default. The capsule follows your swipe into Browse. Shared icons slide into place as the other tools appear. Browse shows seven icons in order — **Home**, **Copy**, **Search**, **New**, **Select all**, **More** and **Bin**. Tap Copy, choose files, then tap Copy again to choose a destination and confirm with **Copy here**. Without a selection, Bin opens the list of removed items. With files selected, Bin asks for confirmation before moving them there. Use Move in the top bar to transfer selected files. Tap a folder tab to switch folders. The Up arrow goes to the parent folder or returns Home from the storage root. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
+Home opens by default. **Internal storage** shows used, free and total space. Tap it to browse the device. Swipe across the page or drag across the bottom bar to switch sections. Swipe left across the Home header or tap the Lilac logo to open Locations. With the default order, swiping right on Home also opens Locations. In **Settings → Navigation bars**, turn off **Floating navigation bar** to dock the bar at the bottom. The fixed bar stays visible while you scroll. The floating bar is the default and slides away as you scroll down and returns when you reverse direction. It stays visible during selection. Only the current section displays its name by default. The capsule follows your swipe into Browse. Shared icons slide into place as the other tools appear. Browse shows seven icons in order — **Home**, **Copy**, **Search**, **New**, **Select all**, **More** and **Bin**. Tap Copy, choose files, then tap Copy again to choose a destination and confirm with **Copy here**. Without a selection, Bin opens the list of removed items. With files selected, Bin asks for confirmation before moving them there. Use Move in the top bar to transfer selected files. Tap a folder tab to switch folders. The Up arrow goes to the parent folder or returns Home from the storage root. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
 
 Secure stores separate app-private copies. Your original stays where it was. Unlock with your device credential to copy files to a shared folder or remove them. Secure locks on pause. Clearing data or uninstalling Lilac removes these copies.
+
+In **Settings → Privacy & Security → Secure Folder**, turn on biometric unlock and confirm your current screen lock. If prompted to enroll a biometric, return here after enrollment and enable the option. Your device PIN, pattern or password remains available as a fallback. **Set or change screen lock** changes the lock for the whole phone.
+
+Open **Settings → Quick access** and tap the tiles you want to show on Home. Highlighted tiles appear in the order shown. Hide every tile to remove the section.
+
+## Text editor
+
+Open a UTF-8 text file up to 2 MiB or choose **New → New text file** in Browse. Find moves between exact matches. Use the lower toolbar to undo or redo, or open the menu for word wrap and **Save a copy**. A dot beside the name means you have unsaved edits. Save writes the file and keeps it open. Back asks before discarding edits. If another app changes the original, save a separate copy.
+
+## Opening attachments
+
+When a sender offers **Open with**, choose **Lilac Files**. Choose **Always** if Android offers it. Apps that display files internally can skip Android’s chooser. Try **Share** for images, video, PDFs and audio.
+
+Lilac reads the shared file using the sender’s temporary permission. Save a copy to keep it. Changes to shared text are saved to a new document. Pinch or double-tap to zoom into an image or PDF. DOCX, XLSX and PPTX previews show extracted text and values without reproducing the original layout. Large previews may be limited. Use **Open with** for other formats.
 
 ## Customize the bars
 
@@ -30,7 +44,7 @@ Install Google Drive and sign in. Open **Settings → Data & Backup**. Android�
 
 **Batch rename** appears under **More** when you select multiple items. **Number** assigns a base name and a starting number in selection order. **Replace** changes literal, case-sensitive text. **Affixes** adds a prefix, suffix or both. File extensions stay intact. Scroll through the preview, then tap **Rename**. Resolve name conflicts or deselect nested items before continuing. Open **Browse → More → Undo rename** to reverse the last batch while those files remain unchanged.
 
-**Tags** works on a single item or a selection. Tap an existing tag, or type one and press **Save tags**. A count shows when only some selected items have a tag. Leave it alone to preserve those assignments, tap once to tag every selected item or tap again to remove it from all of them. You can also use the tag icon in the photo or video viewer. Tap the folder icon on Home and choose **File tags**, or enter a query like `tag:design review`. A search started in Browse uses the current folder.
+**Tags** works on a single item or a selection. Tap an existing tag, or type one and press **Save tags**. A count shows when only some selected items have a tag. Leave it alone to preserve those assignments, tap once to tag every selected item or tap again to remove it from all of them. You can also use the tag icon in the photo or video viewer. Tap the Lilac logo on Home and choose **File tags**, or enter a query like `tag:design review`. A search started in Browse uses the current folder.
 
 **Customize folder** appears in a local folder’s menu. Choose a color and icon, preview the result and tap **Apply**. To return to the default, tap **Reset** and **Apply**.
 
@@ -90,7 +104,7 @@ Open **Player options → Edit track** for an MP3 with standard ID3v2.3 or v2.4 
 
 Long-press a file under **Recent files** on Home to start selection. A banner at the top shows the selection count. Tap additional rows to select them. The bottom bar offers Copy, Move, Select all, Bin and More. Select all applies only to the displayed recent files. Press Back to clear the selection.
 
-Pinch inward in a grid to fit more files per row. Spread two fingers to enlarge the tiles. Gallery and file grids remember separate column counts. To turn this off, go to **Settings → Navigation bars → Pinch to resize grids**. Pinching is inactive in split view, lists and selection mode.
+Pinch inward in a grid to fit more files per row. Spread two fingers to enlarge the tiles. Gallery and file grids remember separate column counts. To turn this off, go to **Settings → Behaviour → Pinch to resize grids**. Pinching is inactive in split view, lists and selection mode.
 
 When Android provides predictive back progress, drag from the screen edge to preview the motion and reverse the gesture to cancel. Swipe down from a sheet handle to dismiss it.
 
@@ -149,7 +163,7 @@ Search by name or folder. A match brings up the entire group so you can compare 
 3. Tap a file name to open it. Tap the icon or hold the row to select it. Hold and drag across rows or tiles to select a range. Drag back to shrink it, or start on a selected item to deselect a range. Hold near the top or bottom to scroll. You can also hold another row to extend the selection. Select multiple items and use **More** for batch rename, tags, ZIP, share and invert. **Copy path** copies selected paths in order as one line of single-quoted shell arguments, for example `'/Music/Track 01.mp3' '/Music/Track 02.mp3'`.
 4. Tap the split icon to browse two folders. Tap the inactive header to switch the active panel. Hold a file icon and drag onto a folder or panel header, then choose **Copy here** or **Move here**. Alternatively select items and use the transfer button in the destination header.
 5. Open **More** to undo the last move or rename. Copies get a numbered suffix on name collisions. A stopped batch keeps already completed changes. Keep the app open during transfers.
-6. In **Settings → Behaviour**, choose pull-down behaviour, per-folder sorting, thumbnails, haptics and other controls. **Remember sort order per folder** keeps sorting independent while Browse uses the same list or grid layout across folders. Under **Look & Feel**, turn **Phone colours** on to replace the default lilac palette with your system colours. Choose **AMOLED** for a pure black background or **AMOLED · Monochrome** for a grayscale interface. Monochrome pauses phone colours until you change themes. **Other storage & cloud** connects Android document providers. Import a copy for local editing, then use **Save a copy to…** to export.
+6. In **Settings → Behaviour**, choose pull-down behaviour, per-folder sorting, thumbnails and other controls. **Remember sort order per folder** keeps sorting independent while Browse uses the same list or grid layout across folders. Under **Look & Feel**, turn **Phone colours** on to replace the default lilac palette with your system colours. Choose **AMOLED** for a pure black background or **AMOLED · Monochrome** for a grayscale interface. Monochrome pauses phone colours until you change themes. **Other storage & cloud** connects Android document providers. Import a copy for local editing, then use **Save a copy to…** to export.
 
 **Before uninstalling or clearing data**, use **Settings → Data & Backup → Recover previous files** if you used Workspace in earlier versions. This copies your private files, including hidden items, into a new shared folder. **Recover previous Bin** copies deleted items separately. These options appear only when previous data exists. Restore any current Bin items you need. Lilac stores these in `.LilacBin` with original paths recorded in app preferences. Clearing data loses that mapping.
 
@@ -177,7 +191,8 @@ The script looks for a private key and password file under `.signing/`. If absen
 | Source | Responsibility |
 | --- | --- |
 | HomeIndex.java | Background category counts and the six most recent files |
-| Main.java | Activity, appearance, local browsing, text editor, bin and operation results |
+| DocumentActivity.java, AttachmentPlayer.java, AttachmentView.java, OfficePreview.java | Full-screen editor and shared documents |
+| Main.java | Activity, appearance, local browsing, bin and operation results |
 | MediaStage.java, PhotoSurface.java and Movie.java | Immersive media controls, photo paging, image decoding and video gestures |
 | FileCell.java and Motion.java | Reusable file rows and tiles, selection feedback and transitions |
 | Navigator.java | Tab navigation, gestures, history, panels and drag targets |

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.19.0) · 2026-12-22
+
+- Edit UTF-8 documents full screen with Find, undo, redo, word wrap and Save a copy. Lilac checks for external changes before replacing a file.
+- Open images, videos, text, PDFs, ZIP files and Office text previews from other apps.
+- Choose Home shortcuts visually, review storage usage and find navigation and behaviour preferences in smaller groups.
+- Configure biometric unlock and the device screen lock fallback in Privacy & Security.
+
 ## [1.18.0](https://github.com/sawaransh/LilacFiles/releases/tag/v1.18.0) · 2026-12-22
 
 - Choose a floating or fixed bottom bar in Settings → Navigation bars. The choice applies to tabs, Browse tools and selection actions.

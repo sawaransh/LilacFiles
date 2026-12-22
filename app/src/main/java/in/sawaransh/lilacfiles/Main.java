@@ -392,11 +392,15 @@ public class Main extends Activity {
     }
   }
 
+  void receive(Intent intent) {
+    music.receive(intent);
+  }
+
   @Override
   protected void onNewIntent(Intent intent) {
     super.onNewIntent(intent);
     if (MusicService.SHOW.equals(intent.getAction())) music.expand();
-    else music.receive(intent);
+    else receive(intent);
   }
 
   @Override
@@ -422,13 +426,14 @@ public class Main extends Activity {
     if (all) reportExpired();
     BinCleanup.sync(this);
     music.resume();
-    if (first && getIntent() != null && !restoredAudioIntent) music.receive(getIntent());
+    if (first && getIntent() != null && !restoredAudioIntent) receive(getIntent());
     updates.resume();
     first = false;
   }
 
   @Override
   public void onDestroy() {
+    secure.cancelPrompt();
     dockMotion.reset();
     if (banner != null) ui.removeCallbacks(banner.timeout);
     if (deletion != null && deletion.owner == this) deletion.owner = null;
@@ -825,7 +830,11 @@ public class Main extends Activity {
 
   TextView metric(LinearLayout parent, String title) {
     LinearLayout column = put(parent, col(), 0, WRAP, 1);
-    add(column, label(title, 14, sub, false));
+    LinearLayout line = add(column, row());
+    put(line, new View(this), 9, 9, 0)
+        .setBackground(shape(title.equals("Used") ? accent : blend(panel, accent, .29f), 5));
+    gap(line, 6);
+    put(line, label(title, 14, sub, false), WRAP, WRAP, 0);
     gap(column, 3);
     return add(column, label("", 21, fg, true));
   }
@@ -839,8 +848,16 @@ public class Main extends Activity {
 
   void styleStorage() {
     touch(storageCard, panel, 22, () -> openDir(root));
-    gauge.setProgressTintList(ColorStateList.valueOf(accent));
-    gauge.setProgressBackgroundTintList(ColorStateList.valueOf(blend(panel, accent, .32f)));
+    LayerDrawable meter =
+        new LayerDrawable(
+            new Drawable[] {
+              shape(blend(panel, accent, .29f), 8),
+              new ScaleDrawable(shape(accent, 8), Gravity.START, 1f, -1f)
+            });
+    meter.setId(0, android.R.id.background);
+    meter.setId(1, android.R.id.progress);
+    gauge.setProgressDrawable(meter);
+    meter.getDrawable(1).setLevel(gauge.getProgress() * 10);
   }
 
   void home() {
@@ -848,6 +865,7 @@ public class Main extends Activity {
       LinearLayout h = add(frame, row());
       pad(h, 16, 8);
 
+      put(h, icon(mark, accent), 44, 44, 0);
       put(h, one("Lilac Files", 23, fg, true), 0, WRAP, 1);
       button(h, ic_settings, "Settings", this::settings);
       body = put(frame, col(), MATCH, 0, 1);
@@ -874,6 +892,7 @@ public class Main extends Activity {
         Objects.hash(
             all,
             providers.revision,
+            QuickAccess.mask(this),
             navx.pref("thumb", true),
             navx.pref("extension", true),
             navx.pref("fullName", false),
@@ -906,8 +925,7 @@ public class Main extends Activity {
     pad(body, 18, 10);
     LinearLayout h = add(body, row());
     brand = h;
-    ImageView locations = put(h, icon(ic_folder_open, accent), 48, 48, 0);
-    pad(locations, 9, 9);
+    ImageView locations = put(h, icon(mark, accent), 48, 48, 0);
     locations.setContentDescription("Locations");
     touch(locations, 0, 24, navx::drawer);
     gap(h, 6);
@@ -944,6 +962,8 @@ public class Main extends Activity {
     LinearLayout values = add(storageCard, row());
     homeUsed = metric(values, "Used");
     gap(values, 8);
+    put(values, new View(this), 1, 34, 0).setBackground(shape(line, 1));
+    gap(values, 16);
     homeFree = metric(values, "Free");
     updateStorage(root.getTotalSpace(), root.getUsableSpace());
     gap(body, 10);
@@ -989,16 +1009,7 @@ public class Main extends Activity {
       gap(tile, 4);
       counts[i] = add(tile, one("…", 12, tints[i], false));
     }
-    section(body, "Quick access");
-    LinearLayout quick = add(body, row());
-    put(quick, pill(ic_upload_file, "Import", raised, onChip, () -> pick(root)), 0, WRAP, 1);
-    gap(quick, 8);
-    put(
-        quick,
-        pill(ic_download, "Downloads", raised, onChip, () -> openDir(new File(root, "Download"))),
-        0,
-        WRAP,
-        1);
+    QuickAccess.draw(this, body, false);
     header = recentHead = add(body, row());
     pad(recentHead, 4, 10);
     put(recentHead, label("Recent files", 17, fg, true), 0, WRAP, 1);
@@ -1703,7 +1714,7 @@ public class Main extends Activity {
   }
 
   void toggle(File f) {
-    if (navx.pref("haptic", true)) frame.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    frame.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
     if (!selected.remove(f)) selected.add(f);
     selectionChanged();
   }
@@ -2342,7 +2353,7 @@ public class Main extends Activity {
     }
     option(l, ic_content_copy, "Copy path", () -> tools.copyPath(f));
     if (f.isFile()) option(l, ic_lock_fill, "Copy to Secure", () -> secure.copy(f));
-    if (f.isFile() && f.length() <= 512000)
+    if (f.isFile() && f.length() <= DocumentActivity.LIMIT)
       option(l, ic_article_fill, "Open as text", () -> edit(f, false));
     if (f.isDirectory())
       option(
@@ -2880,13 +2891,6 @@ public class Main extends Activity {
         music.editor.image(data.getData());
       return;
     }
-    if (code == 46) {
-      if (page == 6 && result == RESULT_OK) {
-        secure.unlocked = true;
-        render();
-      }
-      return;
-    }
     if (drive.result(code, result, data)) return;
     if (providers.result(code, result, data)) return;
     if (code != 8 || result != RESULT_OK || data == null || importDir == null) return;
@@ -2972,12 +2976,33 @@ public class Main extends Activity {
   void external(File f, boolean share) {
     try {
       Uri u = Reader.grant(this, f);
+      String type = Reader.mime(f);
       Intent i = new Intent(share ? Intent.ACTION_SEND : Intent.ACTION_VIEW);
-      if (share) i.setType(Reader.mime(f)).putExtra(Intent.EXTRA_STREAM, u);
-      else i.setDataAndType(u, Reader.mime(f));
+      if (share) i.setType(type).putExtra(Intent.EXTRA_STREAM, u);
+      else i.setDataAndType(u, type);
       i.setClipData(ClipData.newRawUri("File", u));
       i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-      startActivity(Intent.createChooser(i, share ? "Share file" : "Open with"));
+      try {
+        startActivity(
+            Intent.createChooser(i, share ? "Share file" : "Open with")
+                .putExtra(
+                    Intent.EXTRA_EXCLUDE_COMPONENTS,
+                    new ComponentName[] {new ComponentName(this, AttachmentPlayer.class)}));
+      } catch (ActivityNotFoundException e) {
+        // Some handlers reject the specific MIME; fall back to a generic type.
+        Intent fallback = new Intent(i);
+        if (share) fallback.setType("*/*");
+        else fallback.setDataAndType(u, "*/*");
+        fallback.setClipData(ClipData.newRawUri("File", u));
+        fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(
+            Intent.createChooser(fallback, share ? "Share file" : "Open with")
+                .putExtra(
+                    Intent.EXTRA_EXCLUDE_COMPONENTS,
+                    new ComponentName[] {new ComponentName(this, AttachmentPlayer.class)}));
+      }
+    } catch (ActivityNotFoundException e) {
+      toast("No app found to open this file");
     } catch (Exception e) {
       toast(error(e));
     }
@@ -2989,10 +3014,12 @@ public class Main extends Activity {
 
   void open(File f, ImageView source) {
     if (viewers.open(f, source)) return;
-    if (Disk.ext(f)
-            .matches(
-                "txt|md|json|csv|xml|log|html|css|js|kt|py|java|cpp|yaml|yml|ini|toml|gradle|c|sh|sql|ts|srt|vtt")
-        && f.length() <= 512000) edit(f, false);
+    if (Disk.ext(f).matches("docx|pptx|xlsx")) {
+      startActivity(
+          DocumentActivity.screen(this).putExtra("path", f.getPath()).putExtra("preview", true));
+      return;
+    }
+    if (DocumentActivity.textFile(f) && f.length() <= DocumentActivity.LIMIT) edit(f, false);
     else external(f, false);
   }
 
@@ -3002,73 +3029,10 @@ public class Main extends Activity {
       Disk.check(
           valid(f) && f.equals(Disk.child(f.getParentFile(), f.getName())), "Invalid location");
       Disk.check(
-          fresh ? !f.exists() : f.isFile() && f.length() <= 512000, "Choose another file name");
-      byte[] original = fresh ? new byte[0] : Files.readAllBytes(f.toPath());
-      String text = new String(original, java.nio.charset.StandardCharsets.UTF_8);
-      Disk.check(
-          Arrays.equals(text.getBytes(java.nio.charset.StandardCharsets.UTF_8), original),
-          "Use an external editor for this encoding");
-      LinearLayout l = sheet(f.getName());
-      EditText edit =
-          put(
-              l,
-              new EditText(this),
-              MATCH,
-              Math.min(380, getResources().getConfiguration().screenHeightDp / 2),
-              0);
-      edit.setBackground(shape(raised, 18));
-      pad(edit, 14, 12);
-      edit.setGravity(Gravity.TOP | Gravity.START);
-      edit.setTextColor(fg);
-      edit.setHintTextColor(sub);
-      edit.setHint("Start writing…");
-      edit.setTextSize(16);
-      edit.setText(text);
-      edit.setTypeface(Typeface.MONOSPACE);
-      gap(l, 10);
-      add(
-          l,
-          pill(
-              ic_check,
-              "Save",
-              accent,
-              onAccent,
-              () -> {
-                byte[] bytes =
-                    edit.getText().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                if (bytes.length > 512000) {
-                  toast("Text editor limit is 500 KB");
-                  return;
-                }
-                if (busy) return;
-                job(
-                    () -> {
-                      if (fresh) Disk.write(new ByteArrayInputStream(bytes), f, 512000);
-                      else {
-                        Disk.safe(f);
-                        File tmp = Disk.child(f.getParentFile(), ".lilac-" + UUID.randomUUID());
-                        Disk.write(new ByteArrayInputStream(bytes), tmp, 512000);
-                        try {
-                          Disk.check(
-                              f.length() == original.length
-                                  && Arrays.equals(Files.readAllBytes(f.toPath()), original),
-                              "File changed. Reopen it before saving.");
-                          Files.move(
-                              tmp.toPath(),
-                              f.toPath(),
-                              java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                              java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                        } finally {
-                          tmp.delete();
-                        }
-                      }
-                      return "Saved";
-                    },
-                    () -> {
-                      close();
-                      refresh();
-                    });
-              }));
+          fresh ? !f.exists() : f.isFile() && f.length() <= DocumentActivity.LIMIT,
+          "Choose another file name");
+      startActivity(
+          DocumentActivity.screen(this).putExtra("path", f.getPath()).putExtra("new", fresh));
     } catch (Exception e) {
       toast(error(e));
     }

@@ -202,8 +202,21 @@ public class RunTest {
     snap(m, "tabs");
     File note = new File(m.dir, "memo.txt");
     m.edit(note, true);
-    action(m.dialog.getWindow().getDecorView(), "Save").performClick();
-    waitJob(m);
+    android.content.Intent editor = Shadows.shadowOf(m).getNextStartedActivity();
+    Assert.assertEquals(DocumentActivity.class.getName(), editor.getComponent().getClassName());
+    org.robolectric.android.controller.ActivityController<DocumentActivity> screen =
+        Robolectric.buildActivity(DocumentActivity.class, editor).setup();
+    DocumentActivity a = screen.get();
+    try {
+      awaitEditor(a);
+      a.edit.setText("First note");
+      action(a.root, "Save").performClick();
+      awaitEditor(a);
+      Assert.assertFalse(a.dirty);
+      Assert.assertEquals("First note", java.nio.file.Files.readString(note.toPath()));
+    } finally {
+      screen.pause().stop().destroy();
+    }
     Assert.assertTrue(note.isFile());
     android.net.Uri u = Reader.grant(m, note);
     Assert.assertEquals("text/plain", m.getContentResolver().getType(u));
@@ -2714,5 +2727,169 @@ public class RunTest {
     idle();
     Assert.assertEquals(0f, m.dockMotion.fixed, 0f);
     Assert.assertEquals(m.dp(82), m.homeScroll.getPaddingBottom());
+  }
+
+  void awaitEditor(DocumentActivity a) throws Exception {
+    a.io.submit(() -> {}).get(4, TimeUnit.SECONDS);
+    idle();
+  }
+
+  @Test
+  public void editorProtectsChangesAndSupportsFind() throws Exception {
+    Main m = start();
+    File f = new File(m.root, "sample.txt");
+    java.nio.file.Files.writeString(f.toPath(), "\ufeffalpha\r\nbeta");
+    m.open(f);
+    Assert.assertNull(m.dialog);
+    android.content.Intent intent = Shadows.shadowOf(m).getNextStartedActivity();
+    org.robolectric.android.controller.ActivityController<DocumentActivity> screen =
+        Robolectric.buildActivity(DocumentActivity.class, intent).setup();
+    DocumentActivity a = screen.get();
+    try {
+      awaitEditor(a);
+      Assert.assertTrue(a.bom);
+      a.query.setText("beta");
+      a.search(false);
+      Assert.assertEquals(7, a.edit.getSelectionStart());
+      a.edit.append("!");
+      Assert.assertTrue(a.dirty);
+      a.save();
+      awaitEditor(a);
+      Assert.assertEquals("\ufeffalpha\r\nbeta!", java.nio.file.Files.readString(f.toPath()));
+      java.nio.file.Files.writeString(f.toPath(), "other app");
+      a.edit.append(" draft");
+      a.save();
+      awaitEditor(a);
+      Assert.assertTrue(a.dirty);
+      Assert.assertTrue(a.edit.isEnabled());
+      Assert.assertEquals("other app", java.nio.file.Files.readString(f.toPath()));
+      a.back();
+      Assert.assertTrue(
+          org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().isShowing());
+    } finally {
+      screen.pause().stop().destroy();
+    }
+  }
+
+  @Test
+  public void defaultViewerAndGenericAttachments() throws Exception {
+    Main m = start();
+    for (String mime :
+        new String[] {
+          "image/jpeg",
+          "video/mp4",
+          "text/plain",
+          "application/pdf",
+          "application/zip",
+          "application/json",
+          "application/octet-stream"
+        }) {
+      android.content.Intent view =
+          new android.content.Intent(android.content.Intent.ACTION_VIEW)
+              .setDataAndType(android.net.Uri.parse("content://chat.provider/item/123"), mime)
+              .setPackage(m.getPackageName())
+              .addFlags(1);
+      Assert.assertEquals(
+          AttachmentPlayer.class.getName(),
+          view.resolveActivity(m.getPackageManager()).getClassName());
+    }
+    Assert.assertEquals(
+        "application/pdf",
+        AttachmentPlayer.detect(
+            "application/octet-stream",
+            "unknown",
+            new ByteArrayInputStream("%PDF-1.7".getBytes())));
+    Assert.assertTrue(
+        AttachmentPlayer.audio(
+            AttachmentPlayer.detect(
+                "application/octet-stream", "123", new ByteArrayInputStream("fLaC".getBytes()))));
+    Assert.assertEquals(
+        "image/*",
+        AttachmentPlayer.detect(
+            "application/octet-stream",
+            "unknown",
+            new ByteArrayInputStream(new byte[] {-1, -40, -1})));
+    Assert.assertThrows(
+        IOException.class,
+        () ->
+            DocumentActivity.read(new ByteArrayInputStream(new byte[DocumentActivity.LIMIT + 1])));
+  }
+
+  @Test
+  public void quickAccessAndLockSettings() throws Exception {
+    Main m = start();
+    m.settings();
+    Assert.assertNull(action(m.settingsUi.box, "Secure Folder"));
+    click(m, "Privacy & Security");
+    click(m, "Secure Folder");
+    Assert.assertEquals(13, m.settingsUi.screen);
+    Assert.assertEquals(0, m.page);
+    Assert.assertFalse(m.secure.unlocked);
+    m.settingsUi.back();
+    m.settingsUi.back();
+    click(m, "Quick access");
+    click(m, "Import");
+    click(m, "Camera");
+    Assert.assertEquals(10, QuickAccess.mask(m));
+    m.close();
+    idle();
+    Assert.assertNotNull(action(m.frame, "Camera"));
+    Assert.assertNull(action(m.frame, "Import"));
+    Assert.assertNotNull(action(m.frame, "Downloads"));
+    m.settings();
+    click(m, "Behaviour");
+    Assert.assertNull(action(m.settingsUi.box, "Vibrate on selection"));
+  }
+
+  @Test
+  public void previewOfficeText() throws Exception {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(out)) {
+      zip.putNextEntry(new java.util.zip.ZipEntry("word/document.xml"));
+      zip.write(
+          "<w:document xmlns:w='test'><w:p><w:t>One</w:t></w:p><w:p><w:t>Two</w:t></w:p></w:document>"
+              .getBytes());
+      zip.closeEntry();
+    }
+    Assert.assertEquals(
+        "One\nTwo", OfficePreview.read(new ByteArrayInputStream(out.toByteArray())));
+  }
+
+  @Test
+  public void openingSharedTextDoesNotRequireStorageAccess() throws Exception {
+    Storage.allowed = false;
+    android.net.Uri uri = android.net.Uri.parse("content://chat/document/a.txt");
+    android.content.Intent intent =
+        new android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(uri, "text/plain")
+            .addFlags(1);
+    controller = Robolectric.buildActivity(AttachmentPlayer.class, intent).setup();
+    Main m = controller.get();
+    Assert.assertFalse(m.all);
+    android.content.Intent next = null;
+    for (int i = 0; i < 30 && next == null; i++) {
+      Thread.sleep(15);
+      idle();
+      next = Shadows.shadowOf(m).getNextStartedActivity();
+    }
+    Assert.assertNotNull(next);
+    Assert.assertEquals(uri, next.getData());
+    Assert.assertNull(next.getStringExtra("path"));
+    Shadows.shadowOf(m.getContentResolver())
+        .registerInputStream(uri, new ByteArrayInputStream("shared attachment".getBytes()));
+    org.robolectric.android.controller.ActivityController<DocumentActivity> screen =
+        Robolectric.buildActivity(DocumentActivity.class, next).setup();
+    try {
+      DocumentActivity a = screen.get();
+      awaitEditor(a);
+      Assert.assertEquals("shared attachment", a.edit.getText().toString());
+      a.edit.append(" changed");
+      a.save();
+      Assert.assertEquals(
+          android.content.Intent.ACTION_CREATE_DOCUMENT,
+          Shadows.shadowOf(a).getNextStartedActivity().getAction());
+    } finally {
+      screen.pause().stop().destroy();
+    }
   }
 }

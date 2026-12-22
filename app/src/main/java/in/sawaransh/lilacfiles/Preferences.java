@@ -19,7 +19,7 @@ final class Preferences {
   Dialog owner;
   int screen = -1;
   boolean refreshOnClose;
-  final int[] scrollPositions = new int[13];
+  final int[] scrollPositions = new int[15];
 
   final Feedback feedback;
 
@@ -41,7 +41,11 @@ final class Preferences {
     box = m.sheet("Settings");
     owner = m.dialog;
     sc = (ScrollView) box.getParent();
-    sc.getLayoutParams().height = MATCH;
+    FrameLayout.LayoutParams bounds = (FrameLayout.LayoutParams) sc.getLayoutParams();
+    bounds.topMargin = 0;
+    bounds.height = MATCH;
+    box.getChildAt(0).setVisibility(View.GONE);
+    sc.setElevation(0);
     sc.setFillViewport(true);
     sc.setVerticalScrollBarEnabled(false);
     screen = -1;
@@ -76,7 +80,7 @@ final class Preferences {
 
   void back() {
     if (screen == 0) owner.cancel();
-    else show(screen == 8 || screen == 9 ? 5 : 0);
+    else show(screen == 13 ? 3 : screen == 8 || screen == 9 ? 5 : 0);
   }
 
   void group(String title) {
@@ -216,37 +220,24 @@ final class Preferences {
     if (previous >= 0) scrollPositions[previous] = sc.getScrollY();
     screen = page;
     box.removeViews(1, box.getChildCount() - 1);
-    GradientDrawable bg = m.shape(m.bg, 0);
-    float r = m.dp(30);
-    bg.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
-    sc.setBackground(bg);
+    sc.setBackgroundColor(m.bg);
     if (page == 0) {
       LinearLayout brand = m.add(box, m.col());
-      brand.setGravity(Gravity.CENTER);
-      m.gap(brand, 7);
-      ImageView badge =
-          m.put(
-              brand,
-              m.icon(mark, m.prefs.getInt("mode", 0) == 4 ? m.accent : 0xffe1ccfa),
-              72,
-              72,
-              0);
-      badge.setBackground(m.shape(m.prefs.getInt("mode", 0) == 4 ? m.chip : 0xff321352, 36));
-
-      m.gap(brand, 14);
-      m.put(brand, m.label("Lilac Files", 21, m.fg, true), WRAP, WRAP, 0);
-      m.gap(brand, 10);
+      LinearLayout wordmark = m.add(brand, m.row());
+      m.put(wordmark, m.icon(mark, m.accent), 52, 52, 0);
+      m.put(wordmark, m.one("Lilac Files", 23, m.fg, true), 0, WRAP, 1);
+      m.button(wordmark, ic_close, "Close", owner::cancel);
+      m.gap(brand, 12);
       LinearLayout links = m.add(brand, m.row());
       m.put(
           links, m.pill(ic_heart_outline, "Support", m.chip, m.onChip, () -> show(11)), 0, WRAP, 1);
       m.gap(links, 8);
       m.put(links, m.pill(ic_edit, "Feedback", m.chip, m.onChip, () -> show(12)), 0, WRAP, 1);
-      group("Management");
-      item(ic_lock_fill, "Secure Folder", 3, () -> done(() -> m.go(6)));
       group("Data & Backup");
       link(ic_folder_data, "Data & Backup", 3, 1);
       group("Settings");
       link(ic_settings, "General", 1, 2);
+      link(ic_grid_view, "Quick access", 0, 14);
       link(ic_fingerprint, "Privacy & Security", 0, 3);
       link(ic_palette, "Look & Feel", 0, 4);
       link(ic_swipe, "Navigation bars", 0, 5);
@@ -273,7 +264,9 @@ final class Preferences {
                     "Browse tools",
                     "Behaviour",
                     "Support Lilac Files",
-                    "Feedback"
+                    "Feedback",
+                    "Secure Folder",
+                    "Quick access"
                   }
                   [page],
               20,
@@ -323,12 +316,28 @@ final class Preferences {
           break;
         case 2:
           m.navx.toggle(box, "start", "Start in last folder", false);
-          m.navx.toggle(box, "extension", "Show file extensions", true);
-          m.navx.toggle(box, "fullName", "Wrap long names", false);
-          m.navx.toggle(box, "haptic", "Vibrate on selection", true);
+          m.hint(box, "When turned off, Lilac opens on Home.");
+          group("Opening files");
+          m.hint(
+              box,
+              "Open an attachment in another app and choose Lilac Files. Tap Always if Android"
+                  + " offers it. If another viewer opens automatically, clear its defaults in"
+                  + " Android app settings.");
+          item(
+              ic_open_in_new,
+              "Manage Android apps",
+              3,
+              () -> {
+                try {
+                  m.startActivity(
+                      new Intent(android.provider.Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS));
+                } catch (ActivityNotFoundException | SecurityException e) {
+                  m.toast("Open Apps in Android settings");
+                }
+              });
           break;
         case 3:
-          item(ic_lock_fill, "Secure Folder", 1, () -> done(() -> m.go(6)));
+          link(ic_lock_fill, "Secure Folder", 1, 13);
           item(
               ic_visibility,
               "Hidden files · " + (m.hidden ? "On" : "Off"),
@@ -375,13 +384,25 @@ final class Preferences {
           m.navx.toggle(box, "wideMedia", "Black media background", true);
           break;
         case 5:
+          group("Bottom bar");
           m.navx.toggle(box, "floatingDock", "Floating navigation bar", true);
           m.hint(box, "Turn off to keep the bar fixed at the bottom.");
-          link(ic_home, "Main navigation", 1, 8);
-          link(ic_folder_open, "Browse tools", 2, 9);
           m.navx.toggle(box, "dockLabels", "Label the current page", true);
           m.navx.toggle(box, "dockSwipe", "Slide between sections", true);
-          m.navx.toggle(box, "pinchGrid", "Pinch to resize grids", true);
+          group("Arrange buttons");
+          link(ic_home, "Main navigation", 1, 8);
+          link(ic_folder_open, "Browse tools", 2, 9);
+          group("Folder navigation");
+          m.navx.toggle(box, "tabs", "Show tab bar", true);
+          m.navx.toggle(box, "closeTab", "Show tab close buttons", true);
+          m.navx.toggle(box, "crumbs", "Show breadcrumbs", true);
+          break;
+        case 13:
+          m.secure.settings(this);
+          break;
+        case 14:
+          m.hint(box, "Tap a tile to show or hide it on Home. Highlighted tiles are visible.");
+          QuickAccess.draw(m, m.add(box, m.col()), true);
           break;
         case 6:
           item(
@@ -405,15 +426,16 @@ final class Preferences {
                 m.cache.evictAll();
                 show(6);
               });
-          m.navx.toggle(box, "thumb", "Show thumbnails", true);
+
           break;
         case 7:
           m.hint(box, appTitle() + " · Android file manager");
           group("What’s new in this version");
           m.hint(
               box,
-              "Choose a floating or fixed bar in Navigation bars. Home now shows used and free"
-                  + " space with a simple storage meter.");
+              "Edit text full screen, open attachments from other apps and choose shortcuts for"
+                  + " Home. Secure Folder now supports biometric unlock with your device screen"
+                  + " lock as backup.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

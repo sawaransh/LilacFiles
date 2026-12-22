@@ -183,35 +183,25 @@ final class Navigator {
     boolean value = pref(key, def);
     LinearLayout item = m.add(b, m.row());
     m.pad(item, 13, 14);
-    ImageView icon =
-        m.put(
-            item,
-            m.icon(
-                value ? ic_check_circle_fill : ic_radio_button_unchecked, value ? m.accent : m.sub),
-            23,
-            23,
-            0);
-    m.gap(item, 15);
-    m.put(item, m.label(label, 16, m.fg, false), 0, WRAP, 1);
+    m.put(item, m.label(label, 15, m.fg, false), 0, WRAP, 1);
+    Switch icon = m.put(item, new Switch(m), WRAP, WRAP, 0);
+    icon.setChecked(value);
+    icon.setClickable(false);
+    icon.setFocusable(false);
+    icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    icon.setThumbTintList(android.content.res.ColorStateList.valueOf(value ? m.accent : m.sub));
+    icon.setTrackTintList(android.content.res.ColorStateList.valueOf(m.chip));
+    m.gap(b, 4);
     item.setStateDescription(value ? "On" : "Off");
     m.touch(
         item,
-        0,
-        20,
+        m.panel,
+        18,
         () -> {
           boolean next = !pref(key, def);
-          icon.setImageResource(next ? ic_check_circle_fill : ic_radio_button_unchecked);
-          icon.setColorFilter(next ? m.accent : m.sub);
-          if (Motion.enabled()) {
-            icon.setScaleX(.76f);
-            icon.setScaleY(.76f);
-            icon.animate()
-                .scaleX(1)
-                .scaleY(1)
-                .setDuration(170)
-                .setInterpolator(Motion.EASE)
-                .start();
-          }
+          icon.setChecked(next);
+          icon.setThumbTintList(
+              android.content.res.ColorStateList.valueOf(next ? m.accent : m.sub));
           item.setStateDescription(next ? "On" : "Off");
 
           m.prefs.edit().putBoolean(key, next).apply();
@@ -246,21 +236,19 @@ final class Navigator {
   }
 
   void preferences(LinearLayout b) {
-    toggle(b, "start", "Start in last folder", false);
-    toggle(b, "pullHidden", "Pull down to toggle hidden files", false);
+    m.settingsUi.group("Folders");
     toggle(b, "lastFolder", "Back visits previous folder", false);
-    toggle(b, "tabs", "Show tab bar", true);
-    toggle(b, "closeTab", "Show tab close buttons", true);
-    toggle(b, "crumbs", "Show breadcrumbs", true);
-    toggle(b, "iconSelect", "Tap icons to select", true);
-    toggle(b, "thumb", "Show thumbnails", true);
-    toggle(b, "round", "Rounded thumbnails", true);
-    toggle(b, "fullName", "Wrap long names", false);
-    toggle(b, "extension", "Show file extensions", true);
     toggle(b, "folderView", "Remember sort order per folder", false);
     toggle(b, "autoDual", "Dual panel in landscape", true);
-    toggle(b, "wideMedia", "Black media background", true);
-    toggle(b, "haptic", "Vibrate on selection", true);
+    m.settingsUi.group("File names & thumbnails");
+    toggle(b, "extension", "Show file extensions", true);
+    toggle(b, "fullName", "Wrap long names", false);
+    toggle(b, "thumb", "Show thumbnails", true);
+    toggle(b, "round", "Rounded thumbnails", true);
+    m.settingsUi.group("Gestures");
+    toggle(b, "iconSelect", "Tap icons to select", true);
+    toggle(b, "pinchGrid", "Pinch to resize grids", true);
+    toggle(b, "pullHidden", "Pull down to toggle hidden files", false);
   }
 
   void drawer() {

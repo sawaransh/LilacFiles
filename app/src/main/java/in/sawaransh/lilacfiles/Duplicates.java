@@ -871,7 +871,7 @@ final class Duplicates extends BaseAdapter {
       }
       chosen.add(c);
     }
-    if (m.navx.pref("haptic", true)) list.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    list.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
     if (similar) manual.add(g);
     automatic.remove(g);
     notifyDataSetChanged();

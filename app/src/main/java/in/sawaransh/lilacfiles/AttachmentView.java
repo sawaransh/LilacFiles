@@ -1,0 +1,290 @@
+package in.sawaransh.lilacfiles;
+
+import static in.sawaransh.lilacfiles.DocumentActivity.*;
+import static in.sawaransh.lilacfiles.R.drawable.*;
+
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.graphics.pdf.PdfRenderer;
+import android.os.ParcelFileDescriptor;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.zip.*;
+
+final class AttachmentView {
+  final DocumentActivity a;
+  VideoView video;
+  ImageView image;
+  PdfRenderer pdf;
+  TextView counter;
+  int page;
+  boolean rendering;
+
+  AttachmentView(DocumentActivity a) {
+    this.a = a;
+  }
+
+  void open() {
+    if (a.type.startsWith("video/")) {
+      if (MusicService.current != null) MusicService.current.pause();
+      FrameLayout frame = a.add(a.root, new FrameLayout(a), MATCH, 0, 1);
+      frame.setBackgroundColor(Color.BLACK);
+      video = new VideoView(a);
+      frame.addView(video, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
+      MediaController controls = new MediaController(a);
+      video.setMediaController(controls);
+      video.setOnErrorListener(
+          (v, x, y) -> {
+            error();
+            return true;
+          });
+      try {
+        video.setVideoURI(a.uri);
+        video.start();
+      } catch (RuntimeException e) {
+        error();
+      }
+      return;
+    }
+    boolean document = a.type.equals("application/pdf");
+    if (!document && !a.type.startsWith("image/")) {
+      details();
+      return;
+    }
+    FrameLayout viewport = a.add(a.root, new FrameLayout(a), MATCH, 0, 1);
+    image = new ImageView(a);
+    viewport.addView(image, new FrameLayout.LayoutParams(MATCH, MATCH));
+    image.setContentDescription(a.name);
+    image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    image.setOnTouchListener(new Zoom(image));
+    if (document) {
+      LinearLayout bar = a.row();
+      a.button(bar, ic_chevron_left, "Previous page", () -> showPage(page - 1));
+      counter = a.text(bar, "Opening…", 15, a.fg);
+      counter.setGravity(Gravity.CENTER);
+      a.button(bar, ic_chevron_right, "Next page", () -> showPage(page + 1));
+    }
+    a.io.execute(
+        () -> {
+          try {
+            if (document) {
+              ParcelFileDescriptor fd = a.getContentResolver().openFileDescriptor(a.uri, "r");
+              if (fd == null) throw new IOException("Missing PDF");
+              if (fd.getStatSize() < 0) {
+                // A streaming provider can return a pipe. PdfRenderer requires a seekable
+                // descriptor.
+                File spool = File.createTempFile("attachment-", ".pdf", a.getCacheDir());
+                try {
+                  try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(fd);
+                      OutputStream out = new FileOutputStream(spool)) {
+                    Disk.pump(in, out, 128L * 1024 * 1024);
+                  }
+                  fd = ParcelFileDescriptor.open(spool, ParcelFileDescriptor.MODE_READ_ONLY);
+                } finally {
+                  spool.delete();
+                }
+              }
+              try {
+                pdf = new PdfRenderer(fd);
+              } catch (Exception e) {
+                fd.close();
+                throw e;
+              }
+              a.post(() -> showPage(0));
+            } else {
+              Drawable d =
+                  ImageDecoder.decodeDrawable(
+                      ImageDecoder.createSource(a.getContentResolver(), a.uri),
+                      (decoder, info, src) -> {
+                        int span = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                        decoder.setTargetSampleSize(Math.max(1, (int) Math.ceil(span / 3072d)));
+                      });
+              a.post(
+                  () -> {
+                    image.setImageDrawable(d);
+                    if (d instanceof Animatable) ((Animatable) d).start();
+                  });
+            }
+          } catch (Exception | OutOfMemoryError e) {
+            a.post(this::error);
+          }
+        });
+  }
+
+  void showPage(int n) {
+    if (rendering || pdf == null || n < 0 || n >= pdf.getPageCount()) return;
+    rendering = true;
+    a.io.execute(
+        () -> {
+          try (PdfRenderer.Page p = pdf.openPage(n)) {
+            float scale = 2400f / Math.max(p.getWidth(), p.getHeight());
+            Bitmap b =
+                Bitmap.createBitmap(
+                    Math.max(1, Math.round(p.getWidth() * scale)),
+                    Math.max(1, Math.round(p.getHeight() * scale)),
+                    Bitmap.Config.ARGB_8888);
+            b.eraseColor(Color.WHITE);
+            p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            a.post(
+                () -> {
+                  image.setScaleX(1);
+                  image.setScaleY(1);
+                  image.setTranslationX(0);
+                  image.setTranslationY(0);
+                  image.setImageBitmap(b);
+                  page = n;
+                  rendering = false;
+                  counter.setText((n + 1) + " / " + pdf.getPageCount());
+                });
+          } catch (Exception | OutOfMemoryError e) {
+            a.post(this::error);
+          }
+        });
+  }
+
+  void details() {
+    if (a.uri != null && a.header.getChildCount() == 3)
+      a.button(a.header, ic_open_in_new, "Open with", a::openWith);
+    ScrollView scroll = a.add(a.root, new ScrollView(a), MATCH, 0, 1);
+    TextView content = new TextView(a);
+    scroll.addView(content);
+    content.setTextColor(a.fg);
+    content.setTextSize(16);
+    content.setPadding(a.dp(20), a.dp(20), a.dp(20), a.dp(20));
+    content.setTextIsSelectable(true);
+    content.setText(
+        a.name
+            + "\n"
+            + a.type
+            + "\n\nNo built-in preview for this format. Use the download button to save a copy.");
+    if (a.type.contains("openxmlformats") || Disk.ext(new File(a.name)).matches("docx|pptx|xlsx")) {
+      content.setText("Preparing text preview…");
+      a.io.execute(
+          () -> {
+            try (InputStream in =
+                a.uri == null
+                    ? new FileInputStream(a.file)
+                    : a.getContentResolver().openInputStream(a.uri)) {
+              String value = OfficePreview.read(in);
+              a.post(
+                  () ->
+                      content.setText(
+                          value.isEmpty() ? "No readable text found" : "Text preview\n\n" + value));
+            } catch (Exception e) {
+              a.post(() -> content.setText("Text preview unavailable for this document."));
+            }
+          });
+      return;
+    }
+    if (a.type.contains("zip") && !a.type.contains("gzip") || a.name.endsWith(".cbz")) {
+      a.io.execute(
+          () -> {
+            try (InputStream stream = a.getContentResolver().openInputStream(a.uri);
+                ZipInputStream zip = new ZipInputStream(stream)) {
+              StringBuilder list = new StringBuilder();
+              ZipEntry entry;
+              long total = 0;
+              byte[] buf = new byte[16384];
+              while ((entry = zip.getNextEntry()) != null) {
+                list.append(entry.getName()).append("\n\n");
+                int count;
+                while (list.length() < 40000
+                    && total < 32 * 1024 * 1024
+                    && (count = zip.read(buf)) != -1) {
+                  if (Thread.interrupted()) return;
+                  total += count;
+                }
+                if (list.length() >= 40000 || total >= 32 * 1024 * 1024) {
+                  list.append("Preview limited");
+                  break;
+                }
+              }
+              if (list.length() > 0) a.post(() -> content.setText(list));
+            } catch (Exception ignored) {
+            }
+          });
+    }
+  }
+
+  void error() {
+    if (a.root.getChildCount() > 1) a.root.removeViews(1, a.root.getChildCount() - 1);
+    details();
+  }
+
+  void pause() {
+    if (video != null) video.pause();
+  }
+
+  void close() {
+    if (video != null) video.stopPlayback();
+    if (image != null && image.getDrawable() instanceof Animatable)
+      ((Animatable) image.getDrawable()).stop();
+    a.io.execute(
+        () -> {
+          if (pdf != null) pdf.close();
+        });
+  }
+
+  static final class Zoom extends GestureDetector.SimpleOnGestureListener
+      implements View.OnTouchListener {
+    final ImageView image;
+    final GestureDetector taps;
+    final ScaleGestureDetector scale;
+
+    Zoom(ImageView v) {
+      image = v;
+      taps = new GestureDetector(v.getContext(), this);
+      scale =
+          new ScaleGestureDetector(
+              v.getContext(),
+              new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override
+                public boolean onScale(ScaleGestureDetector detector) {
+                  zoom(detector.getScaleFactor() * image.getScaleX());
+                  return true;
+                }
+              });
+    }
+
+    void zoom(float factor) {
+      float k = Math.max(1, Math.min(factor, 6));
+      image.setScaleX(k);
+      image.setScaleY(k);
+      move(0, 0);
+    }
+
+    void move(float dx, float dy) {
+      float x = (image.getScaleX() - 1) * image.getWidth() / 2,
+          y = (image.getScaleY() - 1) * image.getHeight() / 2;
+      image.setTranslationX(Math.max(-x, Math.min(x, image.getTranslationX() - dx)));
+      image.setTranslationY(Math.max(-y, Math.min(y, image.getTranslationY() - dy)));
+    }
+
+    @Override
+    public boolean onDown(MotionEvent e) {
+      return true;
+    }
+
+    @Override
+    public boolean onDoubleTap(MotionEvent e) {
+      zoom(image.getScaleX() > 1 ? 1 : 2);
+      return true;
+    }
+
+    @Override
+    public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
+      if (!scale.isInProgress()) move(dx, dy);
+      return true;
+    }
+
+    public boolean onTouch(View v, MotionEvent e) {
+      MotionEvent event = MotionEvent.obtain(e);
+      event.setLocation(e.getRawX(), e.getRawY());
+      scale.onTouchEvent(event);
+      taps.onTouchEvent(event);
+      event.recycle();
+      return true;
+    }
+  }
+}

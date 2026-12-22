@@ -105,7 +105,7 @@ final class GridMotion {
     g.setNumColumns(n);
     g.setSelectionFromTop(focus, y);
     reflow(g, before);
-    if (m.navx.pref("haptic", true)) g.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    g.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
   }
 
   static Map<File, RectF> capture(GridView grid) {

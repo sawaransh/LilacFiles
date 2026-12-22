@@ -1,10 +1,14 @@
 package in.sawaransh.lilacfiles;
 
+import static android.hardware.biometrics.BiometricManager.Authenticators.*;
 import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
 import android.app.*;
 import android.content.*;
+import android.hardware.biometrics.*;
+import android.os.CancellationSignal;
+import android.provider.Settings;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
@@ -35,16 +39,120 @@ final class Secure {
     }
   }
 
-  void unlock() {
-    KeyguardManager k = m.getSystemService(KeyguardManager.class);
-    Intent prompt =
-        k.createConfirmDeviceCredentialIntent(
-            "Unlock Secure", "Confirm your screen lock to view private copies");
-    if (!k.isDeviceSecure() || prompt == null) {
-      m.toast("Set a device screen lock first");
+  CancellationSignal prompt;
+
+  boolean biometrics() {
+    return m.navx.pref("secureBiometric", false);
+  }
+
+  void cancelPrompt() {
+    if (prompt != null) prompt.cancel();
+    prompt = null;
+  }
+
+  void authenticate(int methods, String title, Runnable success) {
+    if (prompt != null) return;
+    if (!m.getSystemService(KeyguardManager.class).isDeviceSecure()) {
+      m.toast("Set a device PIN, password or pattern first");
       return;
     }
-    m.startActivityForResult(prompt, 46);
+    CancellationSignal request = prompt = new CancellationSignal();
+    try {
+      new BiometricPrompt.Builder(m)
+          .setTitle(title)
+          .setAllowedAuthenticators(methods)
+          .build()
+          .authenticate(
+              request,
+              m.getMainExecutor(),
+              new BiometricPrompt.AuthenticationCallback() {
+                @Override
+                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                  if (prompt != request) return;
+                  prompt = null;
+                  if (!m.isFinishing() && !m.isDestroyed() && !m.paused) success.run();
+                }
+
+                @Override
+                public void onAuthenticationError(int code, CharSequence message) {
+                  if (prompt != request) return;
+                  prompt = null;
+                  if (code != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED
+                      && code != BiometricPrompt.BIOMETRIC_ERROR_CANCELED)
+                    m.toast(message.toString());
+                }
+              });
+    } catch (RuntimeException e) {
+      prompt = null;
+      m.toast("Screen lock unavailable. Check device security settings.");
+    }
+  }
+
+  void unlock() {
+    boolean available =
+        biometrics()
+            && m.getSystemService(BiometricManager.class).canAuthenticate(BIOMETRIC_STRONG)
+                == BiometricManager.BIOMETRIC_SUCCESS;
+    authenticate(
+        DEVICE_CREDENTIAL | (available ? BIOMETRIC_STRONG : 0),
+        "Unlock Secure",
+        () -> {
+          if (m.page == 6) {
+            unlocked = true;
+            m.render();
+          }
+        });
+  }
+
+  void setup(boolean biometric) {
+    try {
+      m.startActivity(
+          biometric
+              ? new Intent(Settings.ACTION_BIOMETRIC_ENROLL)
+                  .putExtra(Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED, BIOMETRIC_STRONG)
+              : new Intent("android.app.action.SET_NEW_PASSWORD"));
+    } catch (ActivityNotFoundException | SecurityException e) {
+      try {
+        m.startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
+      } catch (RuntimeException ignored) {
+        m.toast("Open Security in Android settings");
+      }
+    }
+  }
+
+  void settings(Preferences ui) {
+    boolean enabled = biometrics();
+    ui.group("Unlock methods");
+    ui.item(
+        ic_fingerprint,
+        "Biometric unlock · " + (enabled ? "On" : "Off"),
+        1,
+        () -> {
+          if (!enabled
+              && m.getSystemService(BiometricManager.class).canAuthenticate(BIOMETRIC_STRONG)
+                  != BiometricManager.BIOMETRIC_SUCCESS) {
+            setup(true);
+            return;
+          }
+          authenticate(
+              DEVICE_CREDENTIAL,
+              "Confirm unlock settings",
+              () -> {
+                m.prefs.edit().putBoolean("secureBiometric", !enabled).apply();
+                if (ui.owner != null && ui.screen == 13) ui.show(13);
+              });
+        });
+    ui.item(ic_settings, "Manage fingerprints & biometrics", 2, () -> setup(true));
+    m.hint(
+        ui.box,
+        "Use an enrolled fingerprint or another strong biometric supported by your phone. Confirm"
+            + " your screen lock to change this option.");
+    ui.group("Backup lock");
+    ui.item(ic_lock_fill, "Set or change screen lock", 3, () -> setup(false));
+    m.hint(
+        ui.box,
+        "Your phone’s PIN, pattern or password also unlocks Secure if biometrics fail. Changing"
+            + " this lock affects the entire device. Secure locks when you leave.");
   }
 
   void copy(File f) {
