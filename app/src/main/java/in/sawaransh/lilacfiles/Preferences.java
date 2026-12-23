@@ -574,9 +574,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Turn off Split folder tree in Behaviour for a full-width file list. Only folders"
-                  + " with visible subfolders show arrows. Landscape menus open from the side,"
-                  + " and Settings scrolls with the sidebar tools.");
+              "Choose a start page or folder in General. On Home, see used and total space for SD"
+                  + " cards and USB drives. Hold a shortcut to change its name or icon without"
+                  + " renaming the original folder or drive.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

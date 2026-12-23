@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.4](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.4) · 2026-12-23
+
+### Shortcuts, drive usage and startup
+
+- Hold a shortcut or tap the pencil in **Home → Storage** to change its label and icon. Terminal and USB icons are included. The original folder or drive keeps its name. [#26](https://github.com/sawaransh/LilacFiles/issues/26)
+- Check used and total space for mounted SD cards and USB drives inside the Home storage card. Tap a drive to browse it. [#27](https://github.com/sawaransh/LilacFiles/issues/27)
+- Choose **Settings → General → Start page** to open a page, a connected folder or a specific path on launch. If a saved drive is disconnected, Lilac opens Home and keeps your choice. [#28](https://github.com/sawaransh/LilacFiles/issues/28)
+
 ## [2.3.3](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.3) · 2026-12-23
 
 ### Landscape browsing
