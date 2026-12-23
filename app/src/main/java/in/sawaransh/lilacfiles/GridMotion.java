@@ -23,7 +23,7 @@ final class GridMotion {
   }
 
   int maximum() {
-    return Math.max(2, Math.min(9, m.side.contentWidth() / (m.gallery() ? 76 : 94)));
+    return Math.max(2, Math.min(9, m.tree.fileWidth() / (m.gallery() ? 76 : 94)));
   }
 
   int columns(int width) {

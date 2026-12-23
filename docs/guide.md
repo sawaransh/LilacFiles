@@ -10,6 +10,14 @@ Secure stores separate app-private copies. Your original stays where it was. Unl
 
 In **Settings → Privacy & Security → Secure Folder**, turn on biometric unlock and confirm your current screen lock. If prompted to enroll a biometric, return here after enrollment and enable the option. Your device PIN, pattern or password remains available as a fallback. **Set or change screen lock** changes the lock for the whole phone.
 
+## Landscape browsing
+
+In single-pane **Browse**, landscape windows with at least 416 dp available beside the sidebar show a folder tree. The tree follows your current storage drive. Tap an arrow to expand or collapse a branch without changing the file list. Tap a folder name to open it on the right. The two sides scroll independently. In list view, drag a file’s icon onto a folder name and confirm the destination to transfer it.
+
+If two file lists appear, tap the split icon to switch to the tree. To keep that layout on wide screens, turn off **Settings → Behaviour → Dual panel in wide landscape windows**. You can still open two folders with the split icon.
+
+In landscape, **Settings** slides in beside the Home panel. Collapse the panel for extra space, choose a location to leave Settings or tap **Close** to return to the previous screen. [See both layouts](screenshots/README.md#landscape).
+
 ## Customize Home
 
 Open **Settings → Home layout**. Drag a handle to move a section and tap the eye to show or hide it. Changes save automatically. Tap **Preview** to try your layout at full size. Tap the pencil to keep editing or the check mark to finish.

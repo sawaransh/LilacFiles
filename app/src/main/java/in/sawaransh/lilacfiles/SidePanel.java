@@ -20,7 +20,7 @@ final class SidePanel {
   LinearLayout rail, links;
   ScrollView scroll;
   Uri connected;
-  boolean tracking;
+  boolean settings, tracking;
   int startInset;
 
   SidePanel(Main m) {
@@ -108,12 +108,13 @@ final class SidePanel {
       android.transition.TransitionManager.beginDelayedTransition(host, move);
     }
     bind();
+    if (this != m.side) m.side.bind();
     if (connected == null) {
       m.positionFeedback();
       if (m.listView != null) m.configureGrid(m.listView);
+      if (m.tree.list != null) m.tree.notifyDataSetChanged();
 
     } else {
-      m.side.bind();
       if (m.providers.current != null) m.providers.current.configure();
     }
   }
@@ -135,7 +136,7 @@ final class SidePanel {
       m.gap(bar, 6);
       m.put(
           bar,
-          m.icon(m.page == 0 && connected == null ? ic_folder_open : mark, m.accent),
+          m.icon(m.page == 0 && connected == null && !settings ? ic_folder_open : mark, m.accent),
           28,
           28,
           0);
@@ -143,7 +144,11 @@ final class SidePanel {
       TextView name =
           m.put(
               bar,
-              m.one(m.page == 0 && connected == null ? "Locations" : "Lilac Files", 17, m.fg, true),
+              m.one(
+                  m.page == 0 && connected == null && !settings ? "Locations" : "Lilac Files",
+                  17,
+                  m.fg,
+                  true),
               0,
               WRAP,
               1);
@@ -154,7 +159,7 @@ final class SidePanel {
     links = m.col();
     m.pad(links, 10, 2);
     scroll.addView(links);
-    boolean local = connected == null;
+    boolean local = !settings && connected == null;
     item(ic_home_fill, "Home", local && m.page == 0, () -> m.go(0));
     section("Storage");
     File current = local && m.page == 1 ? m.volumes.rootFor(m.dir) : null;
@@ -218,7 +223,7 @@ final class SidePanel {
     LinearLayout items = links;
     links = m.add(rail, m.col());
     m.pad(links, 10, 4);
-    item(ic_settings, "Settings", false, m::settings);
+    item(ic_settings, "Settings", settings, settings ? m.settingsUi::back : m::settings);
     links = items;
     ScrollView currentScroll = scroll;
     currentScroll.post(() -> currentScroll.scrollTo(0, y));
@@ -253,7 +258,7 @@ final class SidePanel {
         active ? m.chip : 0,
         24,
         () -> {
-          if (connected != null) m.close();
+          if (connected != null || (settings && !active)) m.close();
           run.run();
         });
     Motion.press(row, .97f);

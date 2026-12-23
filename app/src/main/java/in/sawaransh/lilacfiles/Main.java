@@ -96,6 +96,7 @@ public class Main extends Activity {
   final Updates updates = new Updates(this);
   final Providers providers = new Providers(this);
   final Volumes volumes = new Volumes(this);
+  final FolderTree tree = new FolderTree(this);
   final SidePanel side = new SidePanel(this);
   static final String[] SORT = {
     "Name A–Z",
@@ -113,7 +114,8 @@ public class Main extends Activity {
 
   @Override
   public boolean dispatchTouchEvent(MotionEvent e) {
-    if (side.intercept(e) || fastDragging != null) return super.dispatchTouchEvent(e);
+    if (side.intercept(e) || tree.intercept(e) || fastDragging != null)
+      return super.dispatchTouchEvent(e);
     if (gridMotion.handle(e)) {
       if (e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
         MotionEvent cancel = MotionEvent.obtain(e);
@@ -271,6 +273,7 @@ public class Main extends Activity {
     if (state != null && state.containsKey("other")) {
       navx.other = new File(state.getString("other"));
       navx.secondActive = state.getBoolean("side");
+      tree.restore(state);
       navx.denyAuto = state.getBoolean("denyAuto");
     }
     if (state != null) {
@@ -430,6 +433,7 @@ public class Main extends Activity {
     b.putInt("kind", tools.kind);
     b.putLong("minimum", tools.minBytes);
     b.putBoolean("side", navx.secondActive);
+    tree.save(b);
     b.putBoolean("denyAuto", navx.denyAuto);
     b.putInt("page", page);
     b.putInt("cat", category);
@@ -495,6 +499,7 @@ public class Main extends Activity {
 
   @Override
   public void onDestroy() {
+    tree.detach();
     volumes.stop();
     for (Background.Task t : new ArrayList<>(Background.tasks))
       if (t.owner == this && !t.photo) {
@@ -838,6 +843,7 @@ public class Main extends Activity {
     leavingGallery = gallery();
     if (selectionBar != null && selectionBar.getParent() == frame.getParent())
       ((ViewGroup) frame.getParent()).removeView(selectionBar);
+    tree.detach();
     pageMotion.before();
     frame.removeAllViews();
     listView = navx.second = null;
@@ -1666,6 +1672,7 @@ public class Main extends Activity {
     slideDirection = 0;
     File base = root, current = dir, scope = prev == 1 && tools.preset == 0 ? dir : root;
     String q = query.trim().toLowerCase(Locale.ROOT);
+    boolean needTree = p == 1 && tree.list != null;
     boolean show = hidden;
     boolean recursive = tools.recursive;
     int days = tools.days, preset = tools.preset;
@@ -1801,11 +1808,18 @@ public class Main extends Activity {
                     Comparator.<File>comparingInt(f -> dirs.contains(f) ? 0 : 1)
                         .thenComparing(order)
                         .thenComparing(name));
+                List<File> folders = needTree ? new ArrayList<>(dirs) : null;
+                if (needTree) folders.sort(name);
                 boolean truncated = limited;
                 ui.post(
                     () -> {
                       if (id != epoch || isDestroyed()) return;
                       if (!omissions.isEmpty()) data.removeIf(f -> Deletion.contains(omissions, f));
+                      if (needTree) {
+                        if (!omissions.isEmpty())
+                          folders.removeIf(f -> Deletion.contains(omissions, f));
+                        tree.loaded(folders);
+                      }
                       body.removeAllViews();
                       if (data.isEmpty()) {
                         emptyList(p, truncated);
@@ -1872,8 +1886,7 @@ public class Main extends Activity {
   }
 
   void configureGrid(GridView g) {
-    int width = side.contentWidth();
-    if (navx.dual() && navx.horizontal()) width /= 2;
+    int width = tree.fileWidth();
     g.setNumColumns(grid ? gridMotion.columns(width) : 1);
     g.setHorizontalSpacing(dp(gallery() ? 4 : 7));
     g.setVerticalSpacing(dp(grid ? gallery() ? 4 : 7 : 3));
@@ -3173,6 +3186,7 @@ public class Main extends Activity {
       if (listView == null || navx.dual() && navx.second == null) omissions.addAll(removed);
       FileRows.prune(listView, removed);
       FileRows.prune(navx.second, removed);
+      tree.prune(removed);
     }
     if (page == 3 && !task.permanent) load();
     if (dialog instanceof MediaStage && ((MediaStage) dialog).deleting) {

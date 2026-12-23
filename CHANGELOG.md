@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.3.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.0) · 2026-12-23
+
+### Browse with a folder tree
+
+In single-pane landscape, expand a branch with its arrow to see subfolders while keeping the current files in view. Tap a folder name to open it on the right. In list view, drag a file’s icon onto a folder name in the tree to choose a transfer.
+
+If two folders open side by side, tap the split icon to return to the tree. To start there every time, turn off **Settings → Behaviour → Dual panel in wide landscape windows**.
+
+### Settings beside the sidebar
+
+Landscape Settings slides in from the right and fills the space beside the Home panel. You can collapse the sidebar or jump straight to a different location while Settings is open.
+
 ## [2.2.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.2.0) · 2026-12-23
 
 ### A Home panel for wider screens

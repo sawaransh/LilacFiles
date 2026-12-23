@@ -462,6 +462,10 @@ final class Navigator {
   void setupBody() {
     second = null;
     activeActions = otherActions = null;
+    if (m.tree.enabled()) {
+      m.tree.attach();
+      return;
+    }
     if (!dual()) {
       m.body = m.put(m.frame, m.col(), MATCH, 0, 1);
       m.pad(m.body, 12, 3);

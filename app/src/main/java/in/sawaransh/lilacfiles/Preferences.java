@@ -38,8 +38,86 @@ final class Preferences {
     }
   }
 
+  SidePanel panel;
+
+  private LinearLayout landscape() {
+    m.close();
+    ScrollView content = new ScrollView(m);
+    FrameLayout host = new FrameLayout(m);
+    host.addView(content, new FrameLayout.LayoutParams(MATCH, MATCH));
+    panel = new SidePanel(m);
+    panel.settings = true;
+    panel.attach(host, content, null);
+    panel.bind();
+    LinearLayout body = m.col();
+    content.addView(body);
+    m.gap(body, 0); // Same first child slot as the portrait sheet handle.
+    content.setAccessibilityPaneTitle("Settings");
+    content.setOnApplyWindowInsetsListener(
+        (v, insets) -> {
+          Insets safe =
+              insets.getInsets(
+                  WindowInsets.Type.systemBars()
+                      | WindowInsets.Type.displayCutout()
+                      | WindowInsets.Type.ime());
+          boolean rtl = v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+          int pad = m.dp(m.side.contentWidth() > 760 ? 32 : 18);
+          v.setPadding(
+              pad + (m.side.wide() && !rtl ? 0 : safe.left),
+              safe.top + m.dp(6),
+              pad + (m.side.wide() && rtl ? 0 : safe.right),
+              safe.bottom + m.dp(16));
+          return insets;
+        });
+    Dialog dialog =
+        new Dialog(m, android.R.style.Theme_Material_Light_NoActionBar) {
+          @Override
+          public void cancel() {
+            if (!Motion.enabled() || !content.isLaidOut()) {
+              super.cancel();
+              return;
+            }
+            content
+                .animate()
+                .translationX(
+                    content.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                        ? -content.getWidth()
+                        : content.getWidth())
+                .setDuration(190)
+                .setInterpolator(Motion.EASE)
+                .withEndAction(
+                    () -> {
+                      if (m.dialog == this) m.close();
+                    })
+                .start();
+          }
+        };
+    m.dialog = dialog;
+    dialog.setContentView(host);
+    Window window = dialog.getWindow();
+    window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+    window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+    window.setDecorFitsSystemWindows(false);
+    window.setWindowAnimations(0);
+    window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    content.addOnLayoutChangeListener(
+        new View.OnLayoutChangeListener() {
+          public void onLayoutChange(
+              View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+            v.removeOnLayoutChangeListener(this);
+            Motion.enter(
+                v, v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -(r - l) : r - l, 0);
+          }
+        });
+    dialog.show();
+    m.systemBars(window);
+    return body;
+  }
+
   void open() {
-    box = m.sheet("Settings");
+    panel = null;
+    android.content.res.Configuration config = m.getResources().getConfiguration();
+    box = config.screenWidthDp > config.screenHeightDp ? landscape() : m.sheet("Settings");
     owner = m.dialog;
     sc = (ScrollView) box.getParent();
     FrameLayout.LayoutParams bounds = (FrameLayout.LayoutParams) sc.getLayoutParams();
@@ -71,6 +149,7 @@ final class Preferences {
           if (owner == d) {
             box = null;
             sc = null;
+            panel = null;
             owner = null;
             if (refreshOnClose && !m.isFinishing() && !m.isDestroyed()) m.refresh();
             refreshOnClose = false;
@@ -231,18 +310,35 @@ final class Preferences {
     if (page == 0) {
       LinearLayout brand = m.add(box, m.col());
       LinearLayout wordmark = m.add(brand, m.row());
-      m.put(wordmark, m.icon(mark, m.accent), 52, 52, 0);
-      m.put(wordmark, m.one("Lilac Files", 23, m.fg, true), 0, WRAP, 1);
-      m.button(wordmark, ic_close, "Close", owner::cancel);
-      m.gap(brand, 12);
-      LinearLayout links = m.add(brand, m.row());
+      boolean inline =
+          panel != null
+              && m.getResources().getConfiguration().screenWidthDp >= 800
+              && m.getResources().getConfiguration().fontScale <= 1.15f;
+      if (panel == null) m.put(wordmark, m.icon(mark, m.accent), 52, 52, 0);
+      else m.gap(wordmark, 10);
       m.put(
-          links, m.pill(ic_heart_outline, "Support", m.chip, m.onChip, () -> show(11)), 0, WRAP, 1);
+          wordmark, m.one(panel == null ? "Lilac Files" : "Settings", 23, m.fg, true), 0, WRAP, 1);
+      if (!inline) m.gap(brand, 12);
+      LinearLayout links = inline ? wordmark : m.add(brand, m.row());
+      m.put(
+          links,
+          m.pill(ic_heart_outline, "Support", m.chip, m.onChip, () -> show(11)),
+          inline ? WRAP : 0,
+          WRAP,
+          inline ? 0 : 1);
       m.gap(links, 8);
-      m.put(links, m.pill(ic_edit, "Feedback", m.chip, m.onChip, () -> show(12)), 0, WRAP, 1);
-      group("Data & Backup");
+      m.put(
+          links,
+          m.pill(ic_edit, "Feedback", m.chip, m.onChip, () -> show(12)),
+          inline ? WRAP : 0,
+          WRAP,
+          inline ? 0 : 1);
+      if (inline) m.gap(wordmark, 10);
+      m.button(wordmark, ic_close, "Close", owner::cancel);
+      if (panel == null) group("Data & Backup");
+      else m.gap(box, 16);
       link(ic_folder_data, "Data & Backup", 3, 1);
-      group("Settings");
+      group(panel == null ? "Settings" : "Preferences");
       link(ic_settings, "General", 1, 2);
       link(ic_grid_view, "Home layout", 0, 14);
       link(ic_fingerprint, "Privacy & Security", 0, 3);
@@ -456,8 +552,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Use the collapsible Home panel on wide screens. Browse SD cards and USB drives, pin"
-                  + " storage locations and connect folders from Termux.");
+              "Explore folders in landscape with a tree beside your files. Expand a branch with its"
+                  + " arrow or tap a folder to open it. Settings now slides in beside the"
+                  + " sidebar.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);
@@ -534,6 +631,7 @@ final class Preferences {
     int[] old = palette(), past = m.pastels, tints = m.tints;
     m.colors();
     m.side.bind();
+    if (panel != null) panel.bind();
     m.systemBars(owner.getWindow());
     Map<Integer, Integer> colors = new HashMap<>();
     int[] now = palette();

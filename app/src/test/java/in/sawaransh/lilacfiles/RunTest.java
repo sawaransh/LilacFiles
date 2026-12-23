@@ -3276,6 +3276,114 @@ public class RunTest {
     }
   }
 
+  void treeReady(Main m) throws Exception {
+    for (int i = 0; i < 8; i++) {
+      m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+      idle();
+      if (m.tree.pending.isEmpty()) return;
+    }
+    Assert.fail("Tree did not settle");
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
+  public void landscapeTreeSeparatesExpansionAndNavigation() throws Exception {
+    Main m = start();
+    File parent = new File(m.root, "Design");
+    File child = new File(parent, "Drafts");
+    File hidden = new File(parent, ".internal");
+    File text = new File(child, "Note.txt");
+    Assert.assertTrue(child.mkdirs());
+    Assert.assertTrue(hidden.mkdir());
+    Assert.assertTrue(text.createNewFile());
+    Assert.assertTrue(new File(parent, Disk.BIN).mkdir());
+    m.openDir(m.root);
+    treeReady(m);
+    Assert.assertNotNull(m.tree.list);
+    Assert.assertTrue(m.tree.list.getPaddingBottom() > 0);
+    Assert.assertTrue(m.tree.rows.contains(parent));
+    Assert.assertFalse(m.tree.rows.contains(child));
+    Assert.assertTrue(action(m.tree.list, "Expand Design").performClick());
+    treeReady(m);
+    Assert.assertEquals(m.root, m.dir);
+    Assert.assertTrue(m.tree.rows.contains(child));
+    Assert.assertFalse(m.tree.rows.contains(hidden));
+    Assert.assertFalse(m.tree.rows.contains(new File(parent, Disk.BIN)));
+    Assert.assertTrue(action(m.tree.list, "Open Drafts").performClick());
+    treeReady(m);
+    Assert.assertEquals(child, m.dir);
+    Assert.assertTrue(action(m.tree.list, "Open Drafts").isSelected());
+    Assert.assertEquals(text, m.listView.getItemAtPosition(0));
+    Assert.assertFalse(m.tree.rows.contains(text));
+    m.tree.toggle(parent);
+    Assert.assertFalse(m.tree.rows.contains(child));
+    Assert.assertEquals(child, m.dir);
+    m.navx.hidden();
+    treeReady(m);
+    Assert.assertTrue(m.tree.rows.contains(hidden));
+    Assert.assertFalse(m.tree.rows.contains(new File(parent, Disk.BIN)));
+    m.navx.dualToggle();
+    treeReady(m);
+    Assert.assertNull(m.tree.list);
+    Assert.assertTrue(m.navx.dual());
+    m.navx.dualToggle();
+    treeReady(m);
+    Assert.assertTrue(m.tree.rows.contains(child));
+    m.tree.prune(java.util.Collections.singleton(hidden));
+    Assert.assertFalse(m.tree.rows.contains(hidden));
+  }
+
+  @Test
+  @Config(qualifiers = "w1280dp-h800dp-land-320dpi", sdk = 37)
+  public void tabletTreeAndSettingsShareSidebarBounds() throws Exception {
+    Main m = start();
+    File path = new File(m.root, "Archive/2026/December");
+    Assert.assertTrue(path.mkdirs());
+    m.openDir(path);
+    Assert.assertTrue(m.navx.dual());
+    Assert.assertNull(m.tree.list);
+    m.navx.dualToggle();
+    treeReady(m);
+    Assert.assertTrue(m.tree.rows.contains(path));
+    Assert.assertTrue(m.tree.rows.contains(path.getParentFile()));
+    Assert.assertTrue(m.tree.list.getWidth() < m.body.getWidth());
+    m.settings();
+    idle();
+    Preferences settings = m.settingsUi;
+    Assert.assertNotNull(settings.panel);
+    Assert.assertEquals(settings.panel.rail.getRight(), settings.sc.getLeft());
+    Assert.assertEquals(settings.panel.host.getRight(), settings.sc.getRight());
+    Assert.assertEquals(settings.panel.host.getHeight(), settings.sc.getHeight());
+    int before = settings.sc.getWidth();
+    click(m, "Collapse side panel");
+    idle();
+    Assert.assertTrue(settings.sc.getWidth() > before);
+    click(m, "Behaviour");
+    Assert.assertEquals(10, settings.screen);
+    settings.back();
+    idle();
+    Assert.assertEquals(0, settings.screen);
+    click(m, "Home");
+    idle();
+    Assert.assertNull(m.dialog);
+    Assert.assertEquals(0, m.page);
+    Assert.assertTrue(m.side.wide());
+    Assert.assertNull(m.tree.list);
+  }
+
+  @Test
+  public void portraitKeepsFileListAndSettingsSheet() throws Exception {
+    Main m = start();
+    m.openDir(m.root);
+    Assert.assertNull(m.tree.list);
+    m.settings();
+    idle();
+    Assert.assertNull(m.settingsUi.panel);
+    Assert.assertNotNull(m.settingsUi.sc);
+    click(m, "Behaviour");
+    Assert.assertEquals(10, m.settingsUi.screen);
+  }
+
   @Test
   @Config(qualifiers = "w892dp-h412dp-land-420dpi", sdk = 37)
   public void widePanelResizesWithoutChangingLocation() throws Exception {

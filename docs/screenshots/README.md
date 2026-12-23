@@ -25,6 +25,20 @@
   <sub>Folder tabs &nbsp; · &nbsp; Split view &nbsp; · &nbsp; PDF reader</sub>
 </p>
 
+## Landscape
+
+<p align="center">
+  <a href="folder-tree.png"><img src="folder-tree.png" width="82%" alt="Tablet folder tree with Projects selected and its contents on the right"></a>
+  <br>
+  <sub>Browse · Expand folders independently of the file list</sub>
+</p>
+
+<p align="center">
+  <a href="landscape-settings.png"><img src="landscape-settings.png" width="82%" alt="Landscape phone with Settings open beside the Home panel"></a>
+  <br>
+  <sub>Settings · Switch locations from the sidebar</sub>
+</p>
+
 ## Personal touches
 
 <p align="center">

@@ -81,7 +81,7 @@ final class DockMotion {
     travel = 0;
   }
 
-  void watch(GridView grid) {
+  void watch(AbsListView grid) {
     grid.setClipToPadding(false);
     scrollables.add(grid);
     inset(grid);
@@ -92,7 +92,10 @@ final class DockMotion {
 
           public void onScrollStateChanged(AbsListView view, int state) {
             scrolling = state != SCROLL_STATE_IDLE;
-            if (state == SCROLL_STATE_TOUCH_SCROLL) travel = 0;
+            if (state == SCROLL_STATE_TOUCH_SCROLL) {
+              travel = 0;
+              if (view == m.tree.list) m.tree.reveal = null;
+            }
           }
 
           public void onScroll(AbsListView view, int position, int visible, int count) {
@@ -103,8 +106,11 @@ final class DockMotion {
             View row = view.getChildAt(0);
             int y = row.getTop();
             if (scrolling && first >= 0) {
-              int rows = (position - first) / Math.max(1, grid.getNumColumns());
-              scroll(grid, top - y + rows * (row.getHeight() + grid.getVerticalSpacing()));
+              GridView tiles = grid instanceof GridView ? (GridView) grid : null;
+              int columns = tiles == null ? 1 : Math.max(1, tiles.getNumColumns());
+              int spacing = tiles == null ? 0 : tiles.getVerticalSpacing();
+              int rows = (position - first) / columns;
+              scroll(grid, top - y + rows * (row.getHeight() + spacing));
             }
             first = position;
             top = y;
