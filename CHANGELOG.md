@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.2.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.2.0) · 2026-12-23
+
+### A Home panel for wider screens
+
+On landscape phones, tablets and desktop windows, jump between storage, shortcuts and categories while keeping your folders in view. Tap the chevron to collapse the panel to icons or expand it again. Lilac remembers your choice. Short landscape windows use a single toolbar to leave more room for files. [#18](https://github.com/sawaransh/LilacFiles/issues/18)
+
+### SD cards, USB drives and Termux
+
+- Open **Home → Storage** to browse drives mounted by Android. Star a drive to keep its shortcut when disconnected. You can also enter its path in **Browse → More → Go to folder**.
+- Search the current drive, copy between drives and restore items from Bin on their original drive. Reconnect the drive to see its Bin items again.
+- To pin a Termux directory, choose **Home → Storage → Connect Termux folder → Choose folder**. Open **Termux** in Android’s picker, select the folder and tap **Use this folder**. [#17](https://github.com/sawaransh/LilacFiles/issues/17)
+
 ## [2.1.2](https://github.com/sawaransh/LilacFiles/releases/tag/v2.1.2) · 2026-12-23
 
 - Fixed the white strip behind the status and navigation bars in Storage cleaner. Exact duplicates, Duplicate photos and Similar photos now use the active theme all the way to the screen edges, including during folder selection and review. [#16](https://github.com/sawaransh/LilacFiles/issues/16)

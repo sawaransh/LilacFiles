@@ -46,17 +46,27 @@ final class Folders {
     int id = ++generation;
     sheet.removeAllViews();
     ((android.view.View) sheet.getParent().getParent()).scrollTo(0, 0);
-    m.hint(sheet, "Internal storage" + folder.getPath().substring(m.root.getPath().length()));
-    if (!folder.equals(m.root)) {
+    if (!m.valid(folder)) {
+      m.hint(sheet, "Folder unavailable");
+      return;
+    }
+    File root = m.volumes.rootFor(folder);
+    m.hint(
+        sheet,
+        m.title(root)
+            + (folder.equals(root) ? "" : " / " + root.toPath().relativize(folder.toPath())));
+    if (!folder.equals(root)) {
       link(
           sheet,
           ic_arrow_upward,
           "Up to " + m.title(folder.getParentFile()),
           () -> show(folder.getParentFile()));
-      if (!folder.getParentFile().equals(m.root))
-        link(sheet, ic_storage, "Internal storage", () -> show(m.root));
+      if (!folder.getParentFile().equals(root))
+        link(sheet, ic_storage, m.title(root), () -> show(root));
     }
-    if (!folder.equals(m.root) || allowRoot) {
+    for (File drive : m.volumes.roots())
+      if (!drive.equals(root)) link(sheet, ic_hard_drive, m.title(drive), () -> show(drive));
+    if (!folder.equals(root) || allowRoot) {
       m.add(
           sheet,
           m.pill(
@@ -83,6 +93,7 @@ final class Folders {
                 "New folder",
                 name -> {
                   try {
+                    Disk.check(m.valid(folder) && folder.isDirectory(), "Folder unavailable");
                     File next = Disk.child(folder, name);
                     Disk.check(next.mkdir(), "Cannot create folder");
                     new Folders(m, title, action, allowRoot, accept).show(next);

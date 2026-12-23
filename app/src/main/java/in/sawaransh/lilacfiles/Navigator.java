@@ -251,7 +251,7 @@ final class Navigator {
     m.settingsUi.group("Folders");
     toggle(b, "lastFolder", "Back visits previous folder", false);
     toggle(b, "folderView", "Remember sort order per folder", false);
-    toggle(b, "autoDual", "Dual panel in landscape", true);
+    toggle(b, "autoDual", "Dual panel in wide landscape windows", true);
     m.settingsUi.group("File names & thumbnails");
     toggle(b, "extension", "Show file extensions", true);
     toggle(b, "fullName", "Wrap long names", false);
@@ -280,6 +280,7 @@ final class Navigator {
     m.option(b, ic_home, "Home", () -> m.go(0));
     m.option(b, ic_storage, m.title(m.root), () -> m.openDir(m.root));
     m.option(b, ic_download, "Downloads", () -> m.openDir(new File(m.root, "Download")));
+    m.volumes.rows(b, false);
     m.providers.shortcuts(b, false);
     m.option(b, ic_cloud, "Other storage & cloud", m.providers::locations);
     m.option(
@@ -304,7 +305,8 @@ final class Navigator {
     m.option(b, ic_storage, "Storage cleaner", m.tools::insights);
     m.option(b, ic_settings, "Settings", m::settings);
     if (!past.isEmpty()) m.hint(b, "Visited folders");
-    for (File f : past) if (f.exists()) m.option(b, ic_schedule, m.title(f), () -> m.openDir(f));
+    for (File f : past)
+      if (m.valid(f) && f.exists()) m.option(b, ic_schedule, m.title(f), () -> m.openDir(f));
   }
 
   String sortKey() {
@@ -313,11 +315,16 @@ final class Navigator {
 
   boolean denyAuto;
 
+  boolean horizontal() {
+    return m.side.contentWidth() >= 600 || m.side.shortWindow();
+  }
+
   boolean dual() {
     return m.page == 1
         && (split
             || (!denyAuto
                 && pref("autoDual", true)
+                && m.getResources().getConfiguration().screenWidthDp >= 840
                 && m.getResources().getConfiguration().screenWidthDp
                     > m.getResources().getConfiguration().screenHeightDp));
   }
@@ -449,14 +456,7 @@ final class Navigator {
   }
 
   void path() {
-    m.ask(
-        "Go to folder",
-        m.dir.getPath(),
-        s -> {
-          File f = s.startsWith("/") ? new File(s) : new File(m.dir, s);
-          if (m.valid(f)) m.openDir(f);
-          else m.toast("Choose a folder in " + m.title(m.root));
-        });
+    m.ask("Go to folder", m.dir.getPath(), m.volumes::path);
   }
 
   void setupBody() {
@@ -469,7 +469,7 @@ final class Navigator {
       return;
     }
     if (other == null || !m.valid(other) || !other.isDirectory()) other = m.root;
-    boolean landscape = m.getResources().getConfiguration().screenWidthDp >= 600;
+    boolean landscape = horizontal();
     LinearLayout pair = m.put(m.frame, landscape ? m.row() : m.col(), MATCH, 0, 1);
     m.pad(pair, 9, 3);
     LinearLayout a = m.col(), b = m.col();
@@ -538,7 +538,7 @@ final class Navigator {
         ic_arrow_upward,
         "Up in " + m.title(f),
         () -> {
-          if (f.equals(m.root)) return;
+          if (m.volumes.atRoot(f)) return;
           if (active) m.openDir(f.getParentFile());
           else {
             other = f.getParentFile();

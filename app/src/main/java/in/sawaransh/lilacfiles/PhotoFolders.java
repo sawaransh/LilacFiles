@@ -193,10 +193,7 @@ final class PhotoFolders extends BaseAdapter {
 
   void bind(LinearLayout row, File f, boolean top) {
     boolean mixed = scope.partial.contains(f), checked = scope.includes(f);
-    String name =
-        top && !f.equals(m.root)
-            ? f.getPath().substring(m.root.getPath().length() + 1)
-            : m.title(f);
+    String name = top ? m.volumes.relative(f) : m.title(f);
     LinearLayout choice = m.put(row, m.row(), 0, WRAP, 1);
     choice.setMinimumHeight(m.dp(56));
     m.pad(choice, 14, 4);

@@ -80,9 +80,10 @@ final class Organize {
       if (!k.startsWith("tag:") && !k.startsWith("tags:")) continue;
       String path = k.substring(k.indexOf(':') + 1);
       if (scoped && m.page == 1 && !path.startsWith(m.dir + "/")) continue;
-      if (!path.startsWith(m.root + "/") || path.contains("/" + Disk.BIN + "/") || !paths.add(path))
+      File base = scoped && m.page == 1 ? m.dir : m.root;
+      if (!path.startsWith(base + "/") || path.contains("/" + Disk.BIN + "/") || !paths.add(path))
         continue;
-      if (!m.hidden && path.substring(m.root.getPath().length()).contains("/.")) continue;
+      if (!m.hidden && path.substring(base.getPath().length()).contains("/.")) continue;
       for (String name : tags(new File(path))) names.merge(name, 1, Integer::sum);
     }
     return names;

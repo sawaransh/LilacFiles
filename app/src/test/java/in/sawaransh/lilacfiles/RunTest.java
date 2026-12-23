@@ -2853,14 +2853,14 @@ public class RunTest {
     click(m, "Home layout");
     click(m, "Reorder Quick access");
     click(m, "Storage tools");
-    click(m, "Cloud");
+    click(m, "Storage");
     m.settingsUi.back();
     click(m, "Recent files visibility");
     click(m, "Starred visibility");
     click(m, "Preview");
     idle();
     Assert.assertTrue(m.previewHome);
-    Assert.assertNull(action(m.frame, "Cloud"));
+    Assert.assertNull(action(m.frame, "Storage"));
     Assert.assertNotNull(action(m.frame, "Clean up"));
     Assert.assertNull(action(m.frame, "All recent files"));
     Assert.assertNotNull(action(m.frame, "All starred files"));
@@ -2871,7 +2871,7 @@ public class RunTest {
     click(m, "Restore default layout");
     m.close();
     idle();
-    Assert.assertNotNull(action(m.frame, "Cloud"));
+    Assert.assertNotNull(action(m.frame, "Storage"));
     Assert.assertNotNull(action(m.frame, "All recent files"));
     Assert.assertNull(action(m.frame, "All starred files"));
   }
@@ -3274,5 +3274,137 @@ public class RunTest {
     } finally {
       screen.pause().stop().destroy();
     }
+  }
+
+  @Test
+  @Config(qualifiers = "w892dp-h412dp-land-420dpi", sdk = 37)
+  public void widePanelResizesWithoutChangingLocation() throws Exception {
+    Main m = start();
+    File file = new File(m.root, "Draft.txt");
+    Assert.assertTrue(file.createNewFile());
+    idle();
+    Assert.assertTrue(m.side.wide());
+    Assert.assertTrue(action(m.side.rail, "Internal storage").performClick());
+    snap(m, "wideBrowse");
+    Assert.assertEquals(1, m.page);
+    m.toggle(file);
+    int width = m.frame.getWidth();
+    Assert.assertTrue(action(m.side.rail, "Collapse side panel").performClick());
+    idle();
+    Assert.assertTrue(m.frame.getWidth() > width);
+    Assert.assertTrue(m.selected.contains(file));
+    Assert.assertEquals(m.root, m.dir);
+    controller.recreate();
+    m = controller.get();
+    idle();
+    Assert.assertFalse(m.side.expanded());
+    Assert.assertTrue(m.selected.contains(file));
+    Assert.assertTrue(action(m.side.rail, "Expand side panel").performClick());
+    Assert.assertTrue(action(m.side.rail, "Images").performClick());
+    Assert.assertEquals(4, m.page);
+    Assert.assertTrue(m.selected.isEmpty());
+    Assert.assertTrue(action(m.side.rail, "Settings").performClick());
+    click(m, "Default apps");
+    controller.recreate();
+    m = controller.get();
+    waitFor(m, "Office documents");
+    Assert.assertEquals(19, m.settingsUi.screen);
+  }
+
+  @Test
+  @Config(qualifiers = "w720dp-h1024dp-320dpi", sdk = 37)
+  public void tabletPanelWorksFromProvider() throws Exception {
+    Main m = start();
+    Assert.assertTrue(m.side.wide());
+    Robolectric.setupContentProvider(TestCloud.class, "test.documents");
+    android.net.Uri tree =
+        android.provider.DocumentsContract.buildTreeDocumentUri("test.documents", "root");
+    m.providers.browse(tree);
+    CloudFolder f = m.providers.current;
+    f.job.get(5, TimeUnit.SECONDS);
+    idle();
+    View panel = f.dialog.getWindow().getDecorView();
+    Assert.assertTrue(action(panel, "Collapse side panel").performClick());
+    Assert.assertEquals(2, f.getCount());
+    Assert.assertTrue(action(panel, "Home").performClick());
+    Assert.assertNull(m.dialog);
+    Assert.assertEquals(0, m.page);
+  }
+
+  @Test
+  public void externalLocationsBoundSearchBinAndReconnect() throws Exception {
+    Main m = start();
+    Assert.assertFalse(m.side.wide());
+    File card = java.nio.file.Files.createTempDirectory("volume").toFile().getCanonicalFile();
+    try {
+      File folder = new File(card, "Notes");
+      Assert.assertTrue(folder.mkdir());
+      File file = new File(folder, "Journal.txt");
+      java.nio.file.Files.writeString(file.toPath(), "test");
+      Volumes.Drive drive = new Volumes.Drive(card, "SD-test", "Test SD", false);
+      Assert.assertFalse(m.valid(file));
+      m.volumes.replace(java.util.Map.of(card, drive));
+      Assert.assertTrue(m.valid(file));
+      Assert.assertFalse(m.valid(new File(card.getPath() + "-other")));
+      Assert.assertFalse(m.valid(new File(card, "../private")));
+      Assert.assertFalse(m.valid(new File(card, Disk.BIN + "/hidden")));
+      Assert.assertTrue(m.volumes.atRoot(card));
+      m.providers.locations();
+      click(m, "Pin Test SD");
+      Assert.assertTrue(m.volumes.pins().contains("SD-test"));
+      m.close();
+      m.volumes.path(folder.getPath());
+      Assert.assertEquals(folder, m.dir);
+      Assert.assertEquals("Test SD/Notes", m.volumes.relative(folder));
+      m.prev = 1;
+      m.query = "Journal";
+      m.go(5);
+      snap(m, "externalSearch");
+      Assert.assertEquals(1, m.listView.getCount());
+      Assert.assertEquals(file, m.listView.getItemAtPosition(0));
+      m.back();
+      m.transferTo(java.util.List.of(file), false, m.root);
+      waitJob(m);
+      Assert.assertEquals(
+          "test", java.nio.file.Files.readString(new File(m.root, file.getName()).toPath()));
+      m.startDeletion(java.util.List.of(file), false, false);
+      waitJob(m);
+      Assert.assertFalse(file.exists());
+      java.util.List<File> items = m.binItems();
+      Assert.assertEquals(1, items.size());
+      Assert.assertTrue(Disk.inside(m.bin(card), items.get(0)));
+      m.restore(items);
+      waitJob(m);
+      Assert.assertTrue(file.exists());
+      m.openDir(folder);
+      m.back();
+      Assert.assertEquals(card, m.dir);
+      m.back();
+      Assert.assertEquals(0, m.page);
+      m.openDir(folder);
+      m.volumes.replace(java.util.Map.of());
+      Assert.assertEquals(m.root, m.dir);
+      Assert.assertFalse(m.valid(file));
+      Assert.assertNull(m.volumes.shortcuts().get(0).root);
+      m.volumes.replace(java.util.Map.of(card, drive));
+      Assert.assertEquals(card, m.volumes.shortcuts().get(0).root);
+      m.volumes.path("/sdcard");
+      Assert.assertEquals(m.root, m.dir);
+    } finally {
+      m.volumes.replace(java.util.Map.of());
+      Disk.erase(card);
+    }
+  }
+
+  @Test
+  public void termuxUsesFolderGrantInsteadOfPrivatePath() throws Exception {
+    Main m = start();
+    m.volumes.path("/data/data/com.termux/files/home");
+    click(m, "Choose folder");
+    android.content.Intent request = Shadows.shadowOf(m).getNextStartedActivity();
+    Assert.assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE, request.getAction());
+    Assert.assertTrue(
+        (request.getFlags() & android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0);
+    Assert.assertFalse(m.valid(new File("/data/data/com.termux/files/home")));
   }
 }

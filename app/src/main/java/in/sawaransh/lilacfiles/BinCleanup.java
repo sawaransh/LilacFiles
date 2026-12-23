@@ -44,8 +44,11 @@ public final class BinCleanup extends JobService {
 
   static void check(Main m) {
     SharedPreferences prefs = m.prefs;
-    File root = m.root;
-    Main.writes.execute(() -> expire(prefs, root, System.currentTimeMillis(), () -> true));
+    List<File> roots = m.volumes.roots();
+    Main.writes.execute(
+        () -> {
+          for (File root : roots) expire(prefs, root, System.currentTimeMillis(), () -> true);
+        });
   }
 
   public boolean onStartJob(JobParameters params) {
@@ -61,6 +64,12 @@ public final class BinCleanup extends JobService {
                   root,
                   System.currentTimeMillis(),
                   () -> running == params);
+              for (File drive : Volumes.discover(this).keySet())
+                expire(
+                    getSharedPreferences("lilac", 0),
+                    drive,
+                    System.currentTimeMillis(),
+                    () -> running == params);
             }
           } catch (IOException | RuntimeException e) {
             retry = true;

@@ -32,6 +32,7 @@ final class Providers {
     }
   }
 
+  Dialog locationsDialog;
   CloudFolder current;
   int revision;
   Uri pendingUpload;
@@ -50,6 +51,7 @@ final class Providers {
     m.prefs.edit().putString("tree:" + tree, name).apply();
     revision++;
     if (m.page == 0) m.render();
+    else m.side.bind();
   }
 
   void shortcuts(LinearLayout b, boolean manage) {
@@ -85,6 +87,7 @@ final class Providers {
                         m.prefs.edit().remove("tree:" + tree).apply();
                         revision++;
                         if (m.page == 0) m.render();
+                        else m.side.bind();
                         locations();
                       } catch (Exception e) {
                         m.toast(m.error(e));
@@ -95,36 +98,51 @@ final class Providers {
   }
 
   void locations() {
-    LinearLayout b = m.sheet("Cloud & connected folders");
+    LinearLayout b = m.sheet("Storage & connected folders");
+    locationsDialog = m.dialog;
+    m.option(b, ic_storage, "Internal storage", () -> m.openDir(m.root));
+    if (!m.volumes.mounted.isEmpty() || !m.volumes.pins().isEmpty()) {
+      m.hint(b, "Star a drive to keep its shortcut when disconnected.");
+      m.volumes.rows(b, true);
+    }
+    m.hint(b, "Connected folders");
     shortcuts(b, true);
-    m.add(
-        b,
-        m.pill(
-            ic_add,
-            "Connect folder",
-            m.chip,
-            m.onChip,
-            () -> {
-              m.close();
-              try {
-                m.startActivityForResult(
-                    new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                        .addFlags(
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                                | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION),
-                    71);
-              } catch (Exception e) {
-                m.toast(m.error(e));
-              }
-            }));
+    m.add(b, m.pill(ic_add, "Connect folder", m.chip, m.onChip, this::connect));
     m.hint(
         b,
-        "Choose a folder in Drive, another provider or an SD card. Tap Use this folder to pin it to"
-            + " Home.");
-    m.option(b, ic_download, "Import individual files", () -> m.pick(m.dir));
-    m.hint(b, "If a provider only offers individual files, use Import instead.");
+        "Select a folder on an SD card, USB drive or cloud provider. Choose Use this folder to pin"
+            + " it to Home.");
+    m.option(b, ic_folder_shared, "Connect Termux folder", this::termux);
+    if (m.all) m.option(b, ic_download, "Import individual files", () -> m.pick(m.dir));
+  }
+
+  void termux() {
+    LinearLayout b = m.sheet("Connect Termux");
+    m.hint(
+        b,
+        "In the Android folder picker, open the side menu, choose Termux, then select a folder and"
+            + " tap Use this folder. Lilac saves the shortcut under Connected folders.");
+    m.hint(
+        b,
+        "If Termux is missing, open it once and check that your installation provides Android"
+            + " folder access. Its private paths cannot be opened directly.");
+    m.option(b, ic_folder_shared, "Choose folder", this::connect);
+  }
+
+  void connect() {
+    m.close();
+    try {
+      m.startActivityForResult(
+          new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+              .addFlags(
+                  Intent.FLAG_GRANT_READ_URI_PERMISSION
+                      | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                      | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                      | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION),
+          71);
+    } catch (Exception e) {
+      m.toast(m.error(e));
+    }
   }
 
   void browse(Uri tree) {
@@ -180,6 +198,8 @@ final class Providers {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | (data.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
         revision++;
+        if (m.page == 0) m.render();
+        else m.side.bind();
       } catch (Exception e) {
         m.toast("Access lasts this session");
       }

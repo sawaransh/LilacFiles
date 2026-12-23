@@ -150,6 +150,7 @@ final class CloudFolder extends BaseAdapter {
     m.dialog = dialog;
     LinearLayout body = m.col();
     body.setBackgroundColor(m.bg);
+    LinearLayout h = m.add(body, m.row());
     body.setOnApplyWindowInsetsListener(
         (v, i) -> {
           android.graphics.Insets a =
@@ -157,10 +158,20 @@ final class CloudFolder extends BaseAdapter {
                   WindowInsets.Type.systemBars()
                       | WindowInsets.Type.displayCutout()
                       | WindowInsets.Type.ime());
-          v.setPadding(a.left + m.dp(12), a.top + m.dp(6), a.right + m.dp(12), a.bottom + m.dp(12));
+          boolean typing = m.side.shortWindow() && i.isVisible(WindowInsets.Type.ime());
+          h.setVisibility(typing ? View.GONE : View.VISIBLE);
+          ((View) crumbs.getParent())
+              .setVisibility(!typing && path.size() > 1 ? View.VISIBLE : View.GONE);
+          actions.setVisibility(typing ? View.GONE : View.VISIBLE);
+          status.setVisibility(typing ? View.GONE : View.VISIBLE);
+          boolean rtl = v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+          v.setPadding(
+              (m.side.wide() && !rtl ? 0 : a.left) + m.dp(12),
+              a.top + m.dp(6),
+              (m.side.wide() && rtl ? 0 : a.right) + m.dp(12),
+              a.bottom + m.dp(12));
           return i;
         });
-    LinearLayout h = m.add(body, m.row());
     m.tonalButton(h, ic_arrow_back, "Back", this::back, true);
     m.gap(h, 8);
     title = m.put(h, m.one(here().name, 20, m.fg, true), 0, WRAP, 1);
@@ -189,6 +200,15 @@ final class CloudFolder extends BaseAdapter {
     search.setBackground(m.shape(m.panel, 24));
     search.setSingleLine();
     search.setHint("Search this folder");
+    search.setImeOptions(
+        android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    search.setOnEditorActionListener(
+        (v, a, e) -> {
+          m.getSystemService(android.view.inputmethod.InputMethodManager.class)
+              .hideSoftInputFromWindow(v.getWindowToken(), 0);
+          return true;
+        });
     search.setTextSize(15);
     search.setTextColor(m.fg);
     search.setHintTextColor(m.sub);
@@ -232,8 +252,14 @@ final class CloudFolder extends BaseAdapter {
     configure();
     m.gap(body, 10);
     actions = m.add(body, m.row());
-    dialog.setContentView(body);
+    FrameLayout host = new FrameLayout(m);
+    host.addView(body, new FrameLayout.LayoutParams(MATCH, MATCH));
+    SidePanel panel = new SidePanel(m);
+    panel.attach(host, body, tree);
+    panel.bind();
+    dialog.setContentView(host);
     Window w = dialog.getWindow();
+    w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(m.bg));
     w.setDecorFitsSystemWindows(false);
     w.setWindowAnimations(0);
     w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -253,8 +279,7 @@ final class CloudFolder extends BaseAdapter {
   }
 
   void configure() {
-    grid.setNumColumns(
-        tiles ? Math.max(2, m.getResources().getConfiguration().screenWidthDp / 155) : 1);
+    grid.setNumColumns(tiles ? Math.max(2, m.side.contentWidth() / 155) : 1);
     notifyDataSetChanged();
   }
 
@@ -380,7 +405,7 @@ final class CloudFolder extends BaseAdapter {
                       if (id != generation || dialog != m.dialog) return;
                       progress.setVisibility(View.INVISIBLE);
                       status.setText(
-                          "Couldn’t open this folder. Check your connection or reconnect the"
+                          "Couldn’t open this folder. Reconnect the drive or grant access to the"
                               + " folder.");
                       m.add(
                           actions,

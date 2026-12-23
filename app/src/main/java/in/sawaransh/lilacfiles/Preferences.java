@@ -456,8 +456,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Fixed the white strip along the edges of Storage cleaner when scanning and"
-                  + " reviewing duplicates or similar photos.");
+              "Use the collapsible Home panel on wide screens. Browse SD cards and USB drives, pin"
+                  + " storage locations and connect folders from Termux.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);
@@ -533,6 +533,7 @@ final class Preferences {
   void recolor() {
     int[] old = palette(), past = m.pastels, tints = m.tints;
     m.colors();
+    m.side.bind();
     m.systemBars(owner.getWindow());
     Map<Integer, Integer> colors = new HashMap<>();
     int[] now = palette();

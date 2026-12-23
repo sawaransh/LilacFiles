@@ -162,8 +162,8 @@ public class MusicService extends Service {
         File root = Environment.getExternalStorageDirectory().getCanonicalFile();
         Disk.check(
             file.isFile()
-                && Disk.inside(root, file)
-                && !Disk.inside(new File(root, Disk.BIN), file)
+                && Volumes.allowed(
+                    Volumes.rootFor(root, Volumes.discover(this).keySet(), file), file)
                 && Disk.fileKind(file) == 2,
             "Audio unavailable");
       }

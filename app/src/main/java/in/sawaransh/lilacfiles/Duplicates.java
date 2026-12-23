@@ -298,8 +298,7 @@ final class Duplicates extends BaseAdapter {
   }
 
   String relative(File file) {
-    String path = file.getPath();
-    return file.equals(m.root) ? "Internal storage" : path.substring(m.root.getPath().length() + 1);
+    return m.volumes.relative(file);
   }
 
   int generation;

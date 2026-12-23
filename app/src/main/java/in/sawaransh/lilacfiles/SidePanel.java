@@ -1,0 +1,261 @@
+package in.sawaransh.lilacfiles;
+
+import static in.sawaransh.lilacfiles.Main.*;
+import static in.sawaransh.lilacfiles.R.drawable.*;
+
+import android.content.UriPermission;
+import android.content.res.Configuration;
+import android.graphics.*;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.view.*;
+import android.widget.*;
+import java.io.File;
+
+/** Navigation belongs to the window, outside the scrolling page and its dock. */
+final class SidePanel {
+  final Main m;
+  FrameLayout host;
+  View content;
+  LinearLayout rail, links;
+  ScrollView scroll;
+  Uri connected;
+  boolean tracking;
+  int startInset;
+
+  SidePanel(Main m) {
+    this.m = m;
+  }
+
+  boolean wide() {
+    Configuration c = m.getResources().getConfiguration();
+    return m.all && c.screenWidthDp >= 600;
+  }
+
+  boolean expanded() {
+    return m.prefs.getBoolean(
+        "sideExpanded", m.getResources().getConfiguration().screenWidthDp >= 720);
+  }
+
+  boolean shortWindow() {
+    return wide() && m.getResources().getConfiguration().screenHeightDp < 500;
+  }
+
+  float centerOffset() {
+    return wide()
+        ? (m.dp(width()) + startInset)
+            * (m.frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -.5f : .5f)
+        : 0;
+  }
+
+  int width() {
+    if (!wide()) return 0;
+    return expanded() ? Math.min(224, m.getResources().getConfiguration().screenWidthDp - 416) : 68;
+  }
+
+  int contentWidth() {
+    return m.getResources().getConfiguration().screenWidthDp - width();
+  }
+
+  void attach(FrameLayout parent, View body, Uri tree) {
+    host = parent;
+    content = body;
+    connected = tree;
+    rail = m.col();
+    rail.setAccessibilityPaneTitle("Home panel");
+    host.addView(rail, new FrameLayout.LayoutParams(0, MATCH, Gravity.START));
+    host.setOnApplyWindowInsetsListener(
+        (v, i) -> {
+          Insets a =
+              i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+          startInset = v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? a.right : a.left;
+          rail.setPaddingRelative(startInset, a.top, 0, a.bottom);
+          size();
+          return i;
+        });
+  }
+
+  void size() {
+    int pixels = wide() ? m.dp(width()) + startInset : 0;
+    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) content.getLayoutParams();
+    if (lp.getMarginStart() != pixels) {
+      lp.setMarginStart(pixels);
+      content.setLayoutParams(lp);
+      rail.getLayoutParams().width = pixels;
+      rail.requestLayout();
+    }
+    rail.setVisibility(pixels == 0 ? View.GONE : View.VISIBLE);
+  }
+
+  boolean intercept(MotionEvent e) {
+    if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+      Rect area = new Rect();
+      tracking =
+          rail != null
+              && rail.getGlobalVisibleRect(area)
+              && area.contains((int) e.getX(), (int) e.getY());
+    }
+    return tracking;
+  }
+
+  void toggle() {
+    if (!wide()) return;
+    m.prefs.edit().putBoolean("sideExpanded", !expanded()).apply();
+    if (Motion.enabled()) {
+      android.transition.ChangeBounds move = new android.transition.ChangeBounds();
+      move.addTarget(rail).addTarget(content);
+      move.setDuration(215).setInterpolator(Motion.EASE);
+      android.transition.TransitionManager.beginDelayedTransition(host, move);
+    }
+    bind();
+    if (connected == null) {
+      m.positionFeedback();
+      if (m.listView != null) m.configureGrid(m.listView);
+
+    } else {
+      m.side.bind();
+      if (m.providers.current != null) m.providers.current.configure();
+    }
+  }
+
+  void bind() {
+    if (host == null) return;
+    size();
+    if (!wide()) {
+      rail.removeAllViews();
+      return;
+    }
+    int y = scroll == null ? 0 : scroll.getScrollY();
+    rail.removeAllViews();
+    rail.setBackgroundColor(m.panel);
+    LinearLayout bar = m.add(rail, m.row());
+    m.pad(bar, 10, 4);
+    String action = expanded() ? "Collapse side panel" : "Expand side panel";
+    if (expanded()) {
+      m.gap(bar, 6);
+      m.put(
+          bar,
+          m.icon(m.page == 0 && connected == null ? ic_folder_open : mark, m.accent),
+          28,
+          28,
+          0);
+      m.gap(bar, 9);
+      TextView name =
+          m.put(
+              bar,
+              m.one(m.page == 0 && connected == null ? "Locations" : "Lilac Files", 17, m.fg, true),
+              0,
+              WRAP,
+              1);
+      name.setAutoSizeTextTypeUniformWithConfiguration(12, 17, 1, 2);
+    }
+    m.button(bar, expanded() ? ic_right_panel_open : ic_left_panel_open, action, this::toggle);
+    scroll = m.put(rail, new ScrollView(m), MATCH, 0, 1);
+    links = m.col();
+    m.pad(links, 10, 2);
+    scroll.addView(links);
+    boolean local = connected == null;
+    item(ic_home_fill, "Home", local && m.page == 0, () -> m.go(0));
+    section("Storage");
+    File current = local && m.page == 1 ? m.volumes.rootFor(m.dir) : null;
+    item(ic_storage, "Internal storage", m.root.equals(current), () -> m.openDir(m.root));
+    for (Volumes.Drive d : m.volumes.shortcuts())
+      item(
+          ic_hard_drive,
+          d.name + (d.root == null ? " · Offline" : ""),
+          d.root != null && d.root.equals(current),
+          () -> m.volumes.open(d));
+    for (UriPermission grant : m.getContentResolver().getPersistedUriPermissions()) {
+      Uri tree = grant.getUri();
+      if (grant.isReadPermission() && DocumentsContract.isTreeUri(tree))
+        item(
+            ic_folder_shared,
+            m.providers.title(tree),
+            tree.equals(connected),
+            () -> m.providers.browse(tree));
+    }
+    item(ic_add, "Manage storage", false, m.providers::locations);
+    HomeLayout layout = new HomeLayout(m);
+    int mask = QuickAccess.mask(m);
+    if (layout.shows(HomeLayout.QUICK) && (mask & 127) != 0) {
+      section("Quick access");
+      for (int i = 0; i < 7; i++) {
+        int n = i;
+        if ((mask & (1 << n)) != 0)
+          item(QuickAccess.icons[n], QuickAccess.labels[n], false, () -> QuickAccess.open(m, n));
+      }
+    }
+    if (layout.shows(HomeLayout.CATEGORIES) && layout.categories != 0) {
+      section("Categories");
+      for (int i = 0; i < 6; i++) {
+        int n = i;
+        if ((layout.categories & (1 << n)) != 0)
+          item(
+              m.symbols[n],
+              m.kinds[n],
+              local && m.page == 4 && m.category == n,
+              () -> {
+                m.category = n;
+                m.go(4);
+              });
+      }
+    }
+    section("Library");
+    item(
+        ic_history,
+        "Recent files",
+        local && m.page == 4 && m.category < 0,
+        () -> {
+          m.category = -1;
+          m.go(4);
+        });
+    item(ic_star_fill, "Starred", local && m.page == 2, () -> m.go(2));
+    item(ic_lock_fill, "Secure", local && m.page == 6, () -> m.go(6));
+    item(ic_delete, "Bin", local && m.page == 3, () -> m.go(3));
+    section("Tools");
+    item(ic_storage, "Storage cleaner", false, m.tools::insights);
+    item(ic_tag_outline, "File tags", false, m.organize::library);
+    LinearLayout items = links;
+    links = m.add(rail, m.col());
+    m.pad(links, 10, 4);
+    item(ic_settings, "Settings", false, m::settings);
+    links = items;
+    ScrollView currentScroll = scroll;
+    currentScroll.post(() -> currentScroll.scrollTo(0, y));
+  }
+
+  void section(String label) {
+    if (expanded()) {
+      TextView t = m.add(links, m.one(label, 13, m.accent, true));
+      t.setPadding(m.dp(14), m.dp(14), m.dp(14), m.dp(6));
+    } else {
+      m.gap(links, 6);
+      m.put(links, new View(m), MATCH, 1, 0).setBackgroundColor(m.line);
+      m.gap(links, 6);
+    }
+  }
+
+  void item(int icon, String name, boolean active, Runnable run) {
+    LinearLayout row = m.put(links, m.row(), MATCH, 48, 0);
+    row.setContentDescription(name);
+    row.setTooltipText(name);
+    row.setSelected(active);
+    int ink = active ? m.onChip : m.fg;
+    m.gap(row, 13);
+    m.put(row, m.icon(icon, active ? m.accent : m.sub), 22, 22, 0);
+    if (expanded()) {
+      m.gap(row, 12);
+      m.put(row, m.one(name, 14, ink, active), 0, WRAP, 1);
+      m.gap(row, 10);
+    }
+    m.touch(
+        row,
+        active ? m.chip : 0,
+        24,
+        () -> {
+          if (connected != null) m.close();
+          run.run();
+        });
+    Motion.press(row, .97f);
+  }
+}

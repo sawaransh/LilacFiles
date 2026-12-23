@@ -4,6 +4,8 @@
 
 Home opens by default. **Internal storage** shows used, free and total space. Tap it to browse the device. Swipe across the page or drag across the bottom bar to switch sections. Swipe left across the Home header or tap the Lilac logo to open Locations. With the default order, swiping right on Home also opens Locations. In **Settings → Navigation bars**, turn off **Floating navigation bar** to dock the bar at the bottom. The fixed bar stays visible while you scroll. The floating bar is the default and slides away as you scroll down and returns when you reverse direction. It stays visible during selection. Only the current section displays its name by default. The capsule follows your swipe into Browse. Shared icons slide into place as the other tools appear. Browse shows seven icons in order — **Home**, **Copy**, **Search**, **New**, **Select all**, **More** and **Bin**. Tap Copy, choose files, then tap Copy again to choose a destination and confirm with **Copy here**. Without a selection, Bin opens the list of removed items. With files selected, Bin asks for confirmation before moving them there. Use Move in the top bar to transfer selected files. Tap a folder tab to switch folders. The Up arrow goes to the parent folder or returns Home from the storage root. Settings → Navigation bars lets you reorder sections, assign tools, and toggle labels and gestures. Look & Feel changes the current palette in place.
 
+With **All files access**, windows at least 600 dp wide show a Home panel beside your files. Tap the panel’s top arrow to switch between labels and icons. Lilac saves your choice. On short landscape screens, open **More → Manage tabs** to switch folder tabs. In landscape windows at least 840 dp wide, Browse can open two folders side by side automatically. Use the split icon to switch back to one folder.
+
 Secure stores separate app-private copies. Your original stays where it was. Unlock with your device credential to copy files to a shared folder or remove them. Secure locks on pause. Clearing data or uninstalling Lilac removes these copies.
 
 In **Settings → Privacy & Security → Secure Folder**, turn on biometric unlock and confirm your current screen lock. If prompted to enroll a biometric, return here after enrollment and enable the option. Your device PIN, pattern or password remains available as a fallback. **Set or change screen lock** changes the lock for the whole phone.
@@ -12,7 +14,7 @@ In **Settings → Privacy & Security → Secure Folder**, turn on biometric unlo
 
 Open **Settings → Home layout**. Drag a handle to move a section and tap the eye to show or hide it. Changes save automatically. Tap **Preview** to try your layout at full size. Tap the pencil to keep editing or the check mark to finish.
 
-- **Storage tools** lets you keep Clean up, Cloud or both. Connected folders appear once you pin a folder.
+- **Storage tools** lets you keep Clean up, Storage or both. Connected folders appear once you pin a folder.
 - **Categories** and **Quick access** let you choose individual tiles. Highlighted tiles appear on Home.
 - **Recent files** shows one to six files. To put favorites in that spot, hide Recent files, show **Starred** and drag it into position. You can also show both sections.
 
@@ -177,9 +179,20 @@ The stop button in the upper right ends the scan and keeps the results found so 
 
 When you move a photo to the Bin from its viewer, the top banner confirms the move. The next photo opens automatically, or the previous one if you reached the end.
 
+## SD cards and USB drives
+
+Open **Home → Storage** after Android mounts your card or USB drive. Tap its name to browse or the star to keep a shortcut even while it is disconnected. If you disconnect the current drive, Browse returns to internal storage. Read-only drives can be browsed and copied from.
+
+To enter a path, use **Browse → More → Go to folder** and enter the path shown under the drive name followed by the folder, for example `/storage/1234-ABCD/DCIM`. The Android alias `/sdcard` points to primary shared storage. For a search on removable storage, open the drive in Browse first. Home categories still use internal storage.
+
+Use **Copy** to transfer files between drives. Check the copy before deleting the original. Items moved to Bin stay on their original drive. Connect the drive again to view or restore them.
+
 ## Connected folders
 
-Open **Home → Cloud → Connect folder**. Choose a provider and tap **Use this folder** in Android’s picker. If the provider grants ongoing access, the folder appears on Home and in Locations. Disconnecting a folder removes its shortcut and permission while leaving its files in place.
+For Termux, open **Home → Storage → Connect Termux folder → Choose folder**. In the Android picker, open the side menu, tap **Termux**, select a directory and choose **Use this folder → Allow**. The shortcut appears on Home. Typing `~/` in **Go to folder** also starts this process. Android requires you to grant access to the directory through the picker.
+
+
+Open **Home → Storage → Connect folder**. Choose a provider and tap **Use this folder** in Android’s picker. If the provider grants ongoing access, the folder appears on Home and in Locations. Disconnecting a folder removes its shortcut and permission while leaving its files in place.
 
 Tap folders to enter them and use breadcrumbs or Back to return. Search filters the current folder. Tap an image to preview it, or open other files in a compatible app. Hold a file for options including saving a local copy. Upload, folder creation and rename depend on provider permissions.
 

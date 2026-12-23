@@ -510,7 +510,7 @@ final class Dock extends LinearLayout {
         else m.go(3);
         break;
       case 5:
-        if (!m.root.equals(m.dir)) m.openDir(m.dir.getParentFile());
+        if (!m.volumes.atRoot(m.dir)) m.openDir(m.dir.getParentFile());
         else m.toast("At storage root");
         break;
       case 6:

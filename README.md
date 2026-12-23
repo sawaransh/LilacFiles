@@ -54,13 +54,13 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 
 1. Open the [latest GitHub release](https://github.com/sawaransh/LilacFiles/releases/latest), download the APK and tap it to open the Android installer.
 2. In Lilac Files, tap **Connect storage** and grant **All files access** to browse shared storage.
-3. Open **Browse** and tap the split icon. Drag a file to the other panel’s header and choose **Copy here** or **Move here**.
+3. Open **Browse**. On wider screens, use the collapsible Home panel to change locations. Tap the split icon to open a second folder if needed, then drag a file to the other folder’s header and choose **Copy here**.
 
 **Updates** live in **Settings → About & GitHub updates**. Prompts are on by default. Automatic downloads are optional. Android asks before installing. [How updates work →](docs/guide.md#updates)
 
 ## <img src="docs/showcase/storage.svg" width="28" align="top" alt=""> Storage and backups
 
-- **Shared storage** is where Browse works. [Connect a folder](docs/guide.md#connected-folders) from a cloud provider to pin it to Home. Available actions depend on the provider.
+- **Home → Storage** lists [mounted SD cards and USB drives](docs/guide.md#sd-cards-and-usb-drives). Star a drive to keep its shortcut when disconnected. You can also [pin a folder](docs/guide.md#connected-folders) from Termux or a cloud provider. Available actions depend on the provider.
 - **Bin** automatically removes items after 30 days by default. Change this in **Settings → Memory & Storage**. [How Bin cleanup works →](docs/guide.md#selection-and-gestures)
 - **Secure** keeps a separate copy behind your device credential. The original stays in place. Secure locks when the app pauses.
 - **Backups** use Android’s file picker. Choose Google Drive or another destination in **Settings → Data & Backup**. Backups are unencrypted and exclude Secure and the Bin. [Backup and restore guide →](docs/guide.md#google-drive-backup-and-import)

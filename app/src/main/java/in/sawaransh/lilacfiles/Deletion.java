@@ -8,6 +8,13 @@ import java.util.*;
 /** Serialized with the other disk writes. Only the main thread touches the attached screen. */
 final class Deletion implements Runnable {
   final File root, bin;
+  final Set<File> drives;
+
+  File storage(File file) {
+    File base = Volumes.rootFor(root, drives, file);
+    return base == null ? root : base;
+  }
+
   final SharedPreferences prefs;
   final List<File> items;
   final boolean permanent, privateCopy;
@@ -26,6 +33,7 @@ final class Deletion implements Runnable {
   Deletion(Main m, List<File> selection, boolean permanent, boolean privateCopy) {
     this.privateCopy = privateCopy;
     root = m.root;
+    drives = new HashSet<>(m.volumes.mounted.keySet());
     bin = privateCopy ? m.secure.folder() : m.bin(root);
     prefs = m.prefs;
     items = new ArrayList<>(selection);
@@ -58,7 +66,7 @@ final class Deletion implements Runnable {
   public void run() {
     try {
       if (background != null) Disk.monitor.set(background);
-      Disk.safe(bin);
+      if (privateCopy) Disk.safe(bin);
       long last = SystemClock.uptimeMillis();
       for (int start = 0; start < items.size(); start += 128) {
         Disk.checkpoint(0);
@@ -70,7 +78,7 @@ final class Deletion implements Runnable {
         if (!permanent) {
           SharedPreferences.Editor records = prefs.edit();
           for (File file : chunk) {
-            File box = new File(bin, UUID.randomUUID().toString());
+            File box = new File(new File(storage(file), Disk.BIN), UUID.randomUUID().toString());
             boxes.put(file, box);
             records.putString("bin:" + box, file.getPath());
           }
@@ -90,7 +98,10 @@ final class Deletion implements Runnable {
             break;
           }
           File file = items.get(i);
+          File root = storage(file);
+          File bin = privateCopy ? this.bin : new File(root, Disk.BIN);
           try {
+            Disk.safe(bin);
             if (privateCopy) {
               Disk.check(
                   bin.equals(file.getParentFile()) && file.isFile(), "Private copy unavailable");
@@ -132,10 +143,7 @@ final class Deletion implements Runnable {
               }
               Disk.safe(file);
               Disk.check(
-                  !file.equals(root)
-                      && file.toPath().startsWith(root.toPath())
-                      && !file.toPath().startsWith(bin.toPath()),
-                  "Outside storage location");
+                  !file.equals(root) && Volumes.allowed(root, file), "Outside storage location");
               Disk.check(box.mkdirs(), "Cannot create bin folder");
               File target = new File(box, file.getName());
               Disk.transfer(file, target, true);

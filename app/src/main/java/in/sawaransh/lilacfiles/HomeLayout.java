@@ -26,8 +26,8 @@ final class HomeLayout {
     "Recent files",
     "Starred"
   };
-  static final String[] actions = {"Clean up", "Cloud"};
-  static final int[] actionIcons = {ic_storage, ic_cloud};
+  static final String[] actions = {"Clean up", "Storage"};
+  static final int[] actionIcons = {ic_storage, ic_hard_drive};
   static final String ORDER = "homeOrder",
       VISIBLE = "homeVisible",
       TILES = "homeCategories",
@@ -91,7 +91,8 @@ final class HomeLayout {
       m.put(row, m.pill(ic_storage, "Clean up", m.panel, m.fg, m.tools::insights), 0, WRAP, 1);
     if ((tools & 3) == 3) m.gap(row, 8);
     if ((tools & 2) != 0)
-      m.put(row, m.pill(ic_cloud, "Cloud", m.panel, m.fg, m.providers::locations), 0, WRAP, 1);
+      m.put(
+          row, m.pill(ic_hard_drive, "Storage", m.panel, m.fg, m.providers::locations), 0, WRAP, 1);
   }
 
   void starred(LinearLayout box) {

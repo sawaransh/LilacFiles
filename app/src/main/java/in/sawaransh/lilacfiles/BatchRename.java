@@ -102,7 +102,7 @@ final class BatchRename implements TextWatcher {
     Set<String> used = new HashSet<>();
     for (File f : files) {
       if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-      Disk.check(m.valid(f) && !f.equals(m.root) && f.exists(), "Unavailable: " + f.getName());
+      Disk.check(m.valid(f) && !m.volumes.atRoot(f) && f.exists(), "Unavailable: " + f.getName());
       String name = f.getName();
       int dot = f.isFile() ? name.lastIndexOf('.') : -1;
       String stem = dot > 0 ? name.substring(0, dot) : name,

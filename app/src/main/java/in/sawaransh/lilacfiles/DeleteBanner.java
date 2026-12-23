@@ -61,6 +61,7 @@ final class DeleteBanner extends LinearLayout {
     else if (m.comparing != null && m.dialog == m.comparing.dialog) parent = m.comparing.overlay;
     if (parent == null || getParent() == parent) return;
     if (getParent() != null) ((ViewGroup) getParent()).removeView(this);
+    setTranslationX(0);
     parent.addView(this, layout(m));
   }
 
