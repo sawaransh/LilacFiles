@@ -19,7 +19,7 @@ final class Preferences {
   Dialog owner;
   int screen = -1;
   boolean refreshOnClose;
-  final int[] scrollPositions = new int[22];
+  final int[] scrollPositions = new int[24];
   int viewerType;
 
   final Feedback feedback;
@@ -166,11 +166,15 @@ final class Preferences {
     if (screen == 0) owner.cancel();
     else
       show(
-          screen == 21
-              ? 19
-              : screen >= 15 && screen <= 18
-                  ? 14
-                  : screen == 13 ? 3 : screen == 8 || screen == 9 ? 5 : 0);
+          screen == 23
+              ? 22
+              : screen == 22
+                  ? 2
+                  : screen == 21
+                      ? 19
+                      : screen >= 15 && screen <= 18
+                          ? 14
+                          : screen == 13 ? 3 : screen == 8 || screen == 9 ? 5 : 0);
   }
 
   void group(String title) {
@@ -310,6 +314,9 @@ final class Preferences {
 
   void show(int page) {
     int previous = screen;
+    if (previous == 23 && page != 23)
+      m.getSystemService(android.view.inputmethod.InputMethodManager.class)
+          .hideSoftInputFromWindow(box.getWindowToken(), 0);
     if (previous >= 0) scrollPositions[previous] = sc.getScrollY();
     screen = page;
     box.removeAllViews();
@@ -385,7 +392,9 @@ final class Preferences {
                     "Recent files",
                     "Default apps",
                     "Background activity",
-                    Viewers.names[viewerType]
+                    Viewers.names[viewerType],
+                    "Start page",
+                    "Choose start folder"
                   }
                   [page],
               20,
@@ -435,9 +444,15 @@ final class Preferences {
               "To back up a file, choose Save a copy to… from its menu. Export important files"
                   + " before uninstalling Lilac.");
           break;
+        case 22:
+          StartPage.choices(this);
+          break;
+        case 23:
+          StartPage.picker(this);
+          break;
         case 2:
-          m.navx.toggle(box, "start", "Start in last folder", false);
-          m.hint(box, "When turned off, Lilac opens on Home.");
+          link(ic_home, "Start page", 3, 22);
+          m.hint(box, StartPage.description(m));
           group("Opening files");
           m.hint(
               box,

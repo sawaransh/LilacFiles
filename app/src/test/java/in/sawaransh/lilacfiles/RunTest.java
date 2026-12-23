@@ -2915,6 +2915,133 @@ public class RunTest {
   }
 
   @Test
+  public void startPageDefaultIsHome() {
+    Main m = start();
+    Assert.assertEquals(0, m.page);
+  }
+
+  Main launchAgain() {
+    controller.pause().stop().destroy();
+    idle();
+    return start();
+  }
+
+  @Test
+  public void startPageHonoursFreshLaunchAndRotation() throws Exception {
+    Main m = start();
+    Assert.assertEquals("home", StartPage.key(m));
+    File work = new File(m.root, "Work");
+    Assert.assertTrue(work.mkdir());
+    m.openDir(work);
+    m.prefs.edit().putBoolean("start", true).apply();
+    m = launchAgain();
+    Assert.assertEquals(1, m.page);
+    Assert.assertEquals(work, m.dir);
+    m.settings();
+    click(m, "General");
+    click(m, "Start page");
+    click(m, "Choose folder");
+    click(m, "Up to Internal storage");
+    click(m, "Work");
+    click(m, "Use this folder");
+    Assert.assertEquals(22, m.settingsUi.screen);
+    Assert.assertEquals(work, StartPage.saved(m));
+    m.close();
+    m.openDir(m.root);
+    controller.recreate();
+    m = controller.get();
+    Assert.assertEquals(m.root, m.dir);
+    m = launchAgain();
+    Assert.assertEquals(1, m.page);
+    Assert.assertEquals(work, m.dir);
+    Assert.assertTrue(work.delete());
+    m = launchAgain();
+    Assert.assertEquals(0, m.page);
+    Assert.assertEquals("folder", StartPage.key(m));
+    Assert.assertTrue(work.mkdir());
+    m = launchAgain();
+    Assert.assertEquals(work, m.dir);
+    m.settings();
+    click(m, "General");
+    click(m, "Start page");
+    click(m, "Starred");
+    m = launchAgain();
+    Assert.assertEquals(2, m.page);
+    m.settings();
+    click(m, "General");
+    click(m, "Start page");
+    click(m, "Images");
+    m = launchAgain();
+    Assert.assertEquals(4, m.page);
+    Assert.assertEquals(0, m.category);
+  }
+
+  @Test
+  public void startPageCanOpenConnectedFolderAndHandleRevokedAccess() throws Exception {
+    Main m = start();
+    Robolectric.setupContentProvider(TestCloud.class, "test.start");
+    android.net.Uri uri =
+        android.provider.DocumentsContract.buildTreeDocumentUri("test.start", "root");
+    int read = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION;
+    m.getContentResolver().takePersistableUriPermission(uri, read);
+    m.providers.remember(uri, "Road trip");
+    m.settings();
+    click(m, "General");
+    click(m, "Start page");
+    click(m, "Road trip");
+    Assert.assertEquals(uri, StartPage.apply(m));
+    m = launchAgain();
+    Assert.assertNotNull(m.providers.current);
+    Assert.assertEquals(uri, m.providers.current.tree);
+    m.getContentResolver().releasePersistableUriPermission(uri, read);
+    m = launchAgain();
+    Assert.assertNull(m.providers.current);
+    Assert.assertEquals(0, m.page);
+  }
+
+  @Test
+  public void startPagePathAndDriveValidation() throws Exception {
+    Main m = start();
+    File work = new File(m.root, "Work");
+    Assert.assertTrue(work.mkdir());
+    m.settings();
+    click(m, "General");
+    click(m, "Start page");
+    click(m, "Choose folder");
+    idle();
+    java.util.ArrayList<View> found = new java.util.ArrayList<>();
+    m.dialog
+        .getWindow()
+        .getDecorView()
+        .findViewsWithText(found, "Folder path", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+    android.widget.EditText input = (android.widget.EditText) found.get(0);
+    input.setText("/sdcard/../private");
+    click(m, "Use this folder");
+    Assert.assertNotNull(input.getError());
+    Assert.assertEquals("home", StartPage.key(m));
+    input.setText("/sdcard/Work");
+    click(m, "Use this folder");
+    Assert.assertEquals(work, StartPage.saved(m));
+    File card = java.nio.file.Files.createTempDirectory("volume").toFile().getCanonicalFile();
+    try {
+      Volumes.Drive first = new Volumes.Drive(card, "sd1", "Test card", true);
+      m.volumes.replace(java.util.Map.of(card, first));
+      StartPage.select(m.settingsUi, card);
+      Assert.assertEquals(card, StartPage.saved(m));
+      m.volumes.replace(
+          java.util.Map.of(card, new Volumes.Drive(card, "sd2", "Other card", false)));
+      Assert.assertNull(StartPage.saved(m));
+      m.volumes.replace(java.util.Map.of());
+      Assert.assertNull(StartPage.saved(m));
+      m.volumes.replace(java.util.Map.of(card, first));
+      Assert.assertEquals(card, StartPage.saved(m));
+    } finally {
+      m.volumes.replace(java.util.Map.of());
+      Disk.erase(card);
+    }
+  }
+
+  @Test
   public void homeMetersFollowMountedDrives() throws Exception {
     Main m = start();
     Assert.assertTrue(m.driveMeters.isEmpty());

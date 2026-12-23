@@ -269,7 +269,14 @@ public class Main extends Activity {
     tab = Math.min(tabs.size() - 1, prefs.getInt("index" + root, 0));
     dir = tabs.get(tab);
     navx.split = prefs.getBoolean("split", false);
-    page = all && prefs.getBoolean("start", false) ? 1 : 0;
+    Uri startTree = null;
+    if (state == null
+        && !(this instanceof AttachmentPlayer)
+        && (getIntent() == null
+            || getIntent().getAction() == null
+            || Intent.ACTION_MAIN.equals(getIntent().getAction()))) {
+      startTree = StartPage.apply(this);
+    }
     if (state != null && state.containsKey("other")) {
       navx.other = new File(state.getString("other"));
       navx.secondActive = state.getBoolean("side");
@@ -360,6 +367,7 @@ public class Main extends Activity {
       if (!navx.dual() && page == 1) selected.removeIf(f -> !dir.equals(f.getParentFile()));
     }
     render();
+    if (startTree != null) providers.browse(startTree);
     if (state != null && state.containsKey("settingsPage")) {
       settings();
       settingsUi.viewerType = state.getInt("viewerType");

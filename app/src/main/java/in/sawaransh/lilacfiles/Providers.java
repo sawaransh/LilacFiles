@@ -88,6 +88,8 @@ final class Providers {
                                         : 0));
                         SharedPreferences.Editor edit = m.prefs.edit().remove("tree:" + tree);
                         shortcut.clear(edit);
+                        if (StartPage.key(m).equals("tree:" + tree))
+                          edit.putString("startPage", "home");
                         edit.apply();
                         revision++;
                         if (m.page == 0) m.render();

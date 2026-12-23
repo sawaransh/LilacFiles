@@ -12,6 +12,12 @@ In **Settings → Privacy & Security → Secure Folder**, turn on biometric unlo
 
 In Browse, tap **Refresh** to reload a folder while keeping the first visible file in view. Each side of a split view remembers its own position. Connected folders use document IDs to find the same item after syncing.
 
+## Start page
+
+Choose **Settings → General → Start page** to open Home, the last folder, a specific folder, a connected folder, a library page or a category on a fresh launch. Home is the default. If you previously enabled **Start in last folder**, Lilac keeps that choice.
+
+Tap **Choose folder** to browse internal storage or a mounted drive. You can also paste an absolute folder path such as `/sdcard/Download`. Tap **Use this folder** to save it. If the saved local folder is unavailable, Lilac opens Home and keeps the path for a later launch. Returning to a running session or rotating the screen keeps your place.
+
 ## Landscape browsing
 
 In single-pane **Browse**, landscape windows with at least 416 dp available beside the sidebar show a folder tree by default. The tree follows your current storage drive. An arrow appears only when Lilac finds at least one visible subfolder. Tap an arrow to expand or collapse a branch without changing the file list. Tap a folder name to open it on the right. The two sides scroll independently. In list view, drag a file’s icon onto a folder name and confirm the destination to transfer it.

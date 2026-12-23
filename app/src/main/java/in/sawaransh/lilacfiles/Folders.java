@@ -6,6 +6,7 @@ import android.app.Dialog;
 import android.widget.LinearLayout;
 import java.io.*;
 import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** A folder choice belongs to one operation and never changes the active tab. */
@@ -16,6 +17,7 @@ final class Folders {
   final Consumer<File> accept;
   final LinearLayout sheet;
   final Dialog owner;
+  final BiConsumer<LinearLayout, File> header;
   int generation;
 
   static void choose(Main m, String title, String action, Consumer<File> accept) {
@@ -38,8 +40,20 @@ final class Folders {
     this.m = m;
     this.action = action;
     this.accept = accept;
+    header = null;
     sheet = m.add(m.sheet(title), m.col());
     owner = m.dialog;
+  }
+
+  // An embedded picker keeps Settings open and lets the caller render its own confirmation.
+  Folders(Preferences ui, BiConsumer<LinearLayout, File> header) {
+    m = ui.m;
+    this.header = header;
+    sheet = m.add(ui.box, m.col());
+    owner = m.dialog;
+    allowRoot = true;
+    title = action = null;
+    accept = null;
   }
 
   void show(File folder) {
@@ -51,10 +65,12 @@ final class Folders {
       return;
     }
     File root = m.volumes.rootFor(folder);
-    m.hint(
-        sheet,
-        m.title(root)
-            + (folder.equals(root) ? "" : " / " + root.toPath().relativize(folder.toPath())));
+    if (header != null) header.accept(sheet, folder);
+    else
+      m.hint(
+          sheet,
+          m.title(root)
+              + (folder.equals(root) ? "" : " / " + root.toPath().relativize(folder.toPath())));
     if (!folder.equals(root)) {
       link(
           sheet,
@@ -65,8 +81,16 @@ final class Folders {
         link(sheet, ic_storage, m.title(root), () -> show(root));
     }
     for (File drive : m.volumes.roots())
-      if (!drive.equals(root)) link(sheet, ic_hard_drive, m.title(drive), () -> show(drive));
-    if (!folder.equals(root) || allowRoot) {
+      if (!drive.equals(root)) {
+        Volumes.Drive volume = m.volumes.mounted.get(drive);
+        Shortcut shortcut = volume != null ? Shortcut.drive(m, volume) : null;
+        link(
+            sheet,
+            shortcut == null ? ic_storage : shortcut.icon(),
+            shortcut == null ? m.title(drive) : shortcut.name(),
+            () -> show(drive));
+      }
+    if (header == null && (!folder.equals(root) || allowRoot)) {
       m.add(
           sheet,
           m.pill(
@@ -83,25 +107,26 @@ final class Folders {
                 accept.accept(folder);
               }));
     }
-    link(
-        sheet,
-        ic_create_new_folder,
-        "New folder",
-        () ->
-            m.ask(
-                "New folder",
-                "New folder",
-                name -> {
-                  try {
-                    Disk.check(m.valid(folder) && folder.isDirectory(), "Folder unavailable");
-                    File next = Disk.child(folder, name);
-                    Disk.check(next.mkdir(), "Cannot create folder");
-                    new Folders(m, title, action, allowRoot, accept).show(next);
-                  } catch (IOException e) {
-                    m.toast(e.getMessage());
-                    new Folders(m, title, action, allowRoot, accept).show(folder);
-                  }
-                }));
+    if (header == null)
+      link(
+          sheet,
+          ic_create_new_folder,
+          "New folder",
+          () ->
+              m.ask(
+                  "New folder",
+                  "New folder",
+                  name -> {
+                    try {
+                      Disk.check(m.valid(folder) && folder.isDirectory(), "Folder unavailable");
+                      File next = Disk.child(folder, name);
+                      Disk.check(next.mkdir(), "Cannot create folder");
+                      new Folders(m, title, action, allowRoot, accept).show(next);
+                    } catch (IOException e) {
+                      m.toast(e.getMessage());
+                      new Folders(m, title, action, allowRoot, accept).show(folder);
+                    }
+                  }));
     LinearLayout list = m.add(sheet, m.col());
     m.hint(list, "Loading folders…");
     boolean hidden = m.hidden;
