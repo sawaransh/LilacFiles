@@ -216,7 +216,12 @@ final class Volumes {
   }
 
   void rows(LinearLayout box, boolean manage) {
+    rows(box, manage, false);
+  }
+
+  void rows(LinearLayout box, boolean manage, boolean offlineOnly) {
     for (Drive d : shortcuts()) {
+      if (offlineOnly && d.root != null) continue;
       boolean pinned = pins().contains(d.id);
       Shortcut shortcut = Shortcut.drive(m, d);
       String name = shortcut.name();

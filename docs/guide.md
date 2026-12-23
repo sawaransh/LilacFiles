@@ -206,6 +206,8 @@ For a bookmarked local folder, open its file menu and choose **Edit shortcut**.
 
 ## SD cards and USB drives
 
+Each SD card or USB drive mounted by Android appears inside the storage card on Home. Its bar shows the fraction used and the numbers show used space / total capacity. Tap the row to browse the drive. Disconnected drives have no meter.
+
 Open **Home → Storage** after Android mounts your card or USB drive. Tap its name to browse or the star to keep a shortcut even while it is disconnected. If you disconnect the current drive, Browse returns to internal storage. Read-only drives can be browsed and copied from.
 
 To enter a path, use **Browse → More → Go to folder** and enter the path shown under the drive name followed by the folder, for example `/storage/1234-ABCD/DCIM`. The Android alias `/sdcard` points to primary shared storage. For a search on removable storage, open the drive in Browse first. Home categories still use internal storage.

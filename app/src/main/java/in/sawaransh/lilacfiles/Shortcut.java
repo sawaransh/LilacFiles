@@ -13,10 +13,10 @@ import java.io.File;
 /** Display preferences are separate from drive identities, provider metadata and file paths. */
 final class Shortcut {
   private static final String[] SYMBOLS = {
-    "Default", "Terminal", "USB", "Drive", "Folder", "Cloud", "Photos", "Music"
+    "Default", "Terminal", "USB", "Storage", "Folder", "Cloud", "Photos", "Music"
   };
   private static final int[] ICONS = {
-    0, ic_terminal, ic_usb, ic_hard_drive, ic_folder_open, ic_cloud, ic_photo, ic_music_note
+    0, ic_terminal, ic_usb, ic_storage, ic_folder_open, ic_cloud, ic_photo, ic_music_note
   };
   final Main m;
   final String key, original;

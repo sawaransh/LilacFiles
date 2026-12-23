@@ -2915,6 +2915,45 @@ public class RunTest {
   }
 
   @Test
+  public void homeMetersFollowMountedDrives() throws Exception {
+    Main m = start();
+    Assert.assertTrue(m.driveMeters.isEmpty());
+    File card = java.nio.file.Files.createTempDirectory("sd").toFile().getCanonicalFile();
+    File usb = java.nio.file.Files.createTempDirectory("usb").toFile().getCanonicalFile();
+    try {
+      Volumes.Drive first = new Volumes.Drive(card, "sd", "SD card", false);
+      Volumes.Drive second = new Volumes.Drive(usb, "usb", "USB drive", true);
+      m.prefs.edit().putStringSet("volumePins", java.util.Set.of("usb", "offline")).apply();
+      m.volumes.replace(java.util.Map.of(card, first, usb, second));
+      idle();
+      Assert.assertEquals(2, m.driveMeters.size());
+      DriveMeter meter = m.driveMeters.get(0);
+      Assert.assertEquals(second, meter.drive);
+      Assert.assertSame(m.storageCard, meter.row.getParent());
+      meter.update(1000, 250);
+      Assert.assertEquals(750, meter.gauge.getProgress());
+      Assert.assertEquals(m.size(750) + " / " + m.size(1000), meter.amount.getText().toString());
+      meter.update(0, 0);
+      Assert.assertEquals("Unavailable", meter.amount.getText().toString());
+      Assert.assertEquals(View.INVISIBLE, meter.gauge.getVisibility());
+      meter.update(1000, 1200);
+      Assert.assertEquals(0, meter.gauge.getProgress());
+      Assert.assertTrue(meter.row.performClick());
+      Assert.assertEquals(usb, m.dir);
+      m.volumes.replace(java.util.Map.of(card, first));
+      m.go(0);
+      Assert.assertEquals(1, m.driveMeters.size());
+      Assert.assertEquals(card, m.driveMeters.get(0).drive.root);
+      m.volumes.replace(java.util.Map.of());
+      Assert.assertTrue(m.driveMeters.isEmpty());
+    } finally {
+      m.volumes.replace(java.util.Map.of());
+      Disk.erase(card);
+      Disk.erase(usb);
+    }
+  }
+
+  @Test
   public void storageMeterAndRoute() throws Exception {
     Main m = start();
     snap(m, "meter");

@@ -937,6 +937,7 @@ public class Main extends Activity {
   boolean previewHome;
   TextView[] homeCounts, homeSizes;
   LinearLayout storageCard;
+  final List<DriveMeter> driveMeters = new ArrayList<>();
   TextView homeUsed, homeFree, homeTotal;
   ProgressBar gauge;
 
@@ -951,6 +952,7 @@ public class Main extends Activity {
     homeUsed.setText(total <= 0 ? "—" : size(used));
     homeFree.setText(total <= 0 ? "—" : size(free));
     homeTotal.setText(total <= 0 ? "Unavailable" : size(total) + " total");
+    for (DriveMeter meter : driveMeters) meter.refresh();
   }
 
   TextView metric(LinearLayout parent, String title) {
@@ -973,6 +975,11 @@ public class Main extends Activity {
 
   void styleStorage() {
     touch(storageCard, panel, 22, () -> openDir(root));
+    styleMeter(gauge);
+    for (DriveMeter drive : driveMeters) styleMeter(drive.gauge);
+  }
+
+  void styleMeter(ProgressBar gauge) {
     LayerDrawable meter =
         new LayerDrawable(
             new Drawable[] {
@@ -1109,7 +1116,6 @@ public class Main extends Activity {
             12,
             0);
     gauge.setMax(1000);
-    styleStorage();
     gap(storageCard, 10);
     LinearLayout values = add(storageCard, row());
     homeUsed = metric(values, "Used");
@@ -1117,10 +1123,18 @@ public class Main extends Activity {
     put(values, new View(this), 1, 34, 0).setBackground(shape(line, 1));
     gap(values, 16);
     homeFree = metric(values, "Free");
+    driveMeters.clear();
+    if (layout.shows(HomeLayout.STORAGE) && !volumes.mounted.isEmpty()) {
+      gap(storageCard, 14);
+      put(storageCard, new View(this), MATCH, 1, 0).setBackground(shape(line, 0));
+      for (Volumes.Drive d : volumes.shortcuts())
+        if (d.root != null) driveMeters.add(new DriveMeter(this, d));
+    }
+    styleStorage();
     updateStorage(root.getTotalSpace(), root.getUsableSpace());
     layout.storageTools(parts[HomeLayout.TOOLS]);
     if (layout.shows(HomeLayout.CONNECTED)) {
-      volumes.rows(parts[HomeLayout.CONNECTED], false);
+      volumes.rows(parts[HomeLayout.CONNECTED], false, layout.shows(HomeLayout.STORAGE));
       providers.shortcuts(parts[HomeLayout.CONNECTED], false);
     }
     LinearLayout categories = parts[HomeLayout.CATEGORIES];
