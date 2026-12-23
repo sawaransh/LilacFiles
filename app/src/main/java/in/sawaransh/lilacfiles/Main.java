@@ -2911,17 +2911,17 @@ public class Main extends Activity {
       return;
     }
     if (cut) {
-      for (File file : items)
-        if (!Objects.equals(targetVolume, volumes.rootFor(file))) {
+      for (File file : items) {
+        Volumes.Drive source = volumes.mounted.get(volumes.rootFor(file));
+        if (source != null && source.readOnly) {
           confirm(
-              "Copy between drives?",
-              "Moving between drives is unavailable. Copy the selection to "
-                  + title(dest)
-                  + " and leave the originals in place?",
+              "This drive is read only",
+              "The originals cannot be removed. Copy the selection to " + title(dest) + " instead?",
               "Copy here",
               () -> transferTo(items, false, dest));
           return;
         }
+      }
     }
     transfer(
         cut ? "Moving files" : "Copying files",
@@ -2934,7 +2934,8 @@ public class Main extends Activity {
               Disk.check(valid(f) && !volumes.atRoot(f), "Source unavailable");
               if (cut && dest.equals(f.getParentFile())) continue;
               File target = Disk.unique(dest, f.getName());
-              Disk.transfer(f, target, cut);
+              if (cut) volumes.move(f, target);
+              else Disk.transfer(f, target, false);
               if (cut) {
                 relink(f, target);
                 changes.add(new Undo.Change(f, target));

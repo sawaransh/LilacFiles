@@ -1,7 +1,8 @@
 package in.sawaransh.lilacfiles;
 
 import java.io.*;
-import java.nio.file.Files;
+import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.zip.*;
 
@@ -149,6 +150,114 @@ final class Disk {
         });
   }
 
+  private static final class MovedEntry {
+    final File source, target;
+    final BasicFileAttributes original, copy;
+
+    MovedEntry(File source, File target, BasicFileAttributes original) throws IOException {
+      this.source = source;
+      this.target = target;
+      this.original = original;
+      copy =
+          Files.readAttributes(
+              target.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    void verify() throws IOException {
+      unchanged(source, original);
+      unchanged(target, copy);
+    }
+
+    static void unchanged(File file, BasicFileAttributes expected) throws IOException {
+      safe(file);
+      BasicFileAttributes now =
+          Files.readAttributes(file.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+      check(
+          Objects.equals(expected.fileKey(), now.fileKey())
+              && now.isRegularFile()
+              && now.size() == expected.size()
+              && now.lastModifiedTime().equals(expected.lastModifiedTime()),
+          "File changed during move: " + file.getName());
+    }
+  }
+
+  // Finish the entire copy before committing any source removals. Never recursively
+  // erase the source, since another app may add files while the transfer runs.
+  static void moveAcrossDrives(File src, File dest) throws IOException {
+    safe(src);
+    safe(dest);
+    check(!inside(src, dest), "Choose a location outside this folder");
+    List<File> created = new ArrayList<>();
+    List<File> directories = new ArrayList<>();
+    List<MovedEntry> files = new ArrayList<>();
+    try {
+      Files.walkFileTree(
+          src.toPath(),
+          new SimpleFileVisitor<Path>() {
+            File target(Path path) throws IOException {
+              checkpoint(0);
+              safe(path.toFile());
+              File out = dest.toPath().resolve(src.toPath().relativize(path)).toFile();
+              safe(out);
+              return out;
+            }
+
+            @Override
+            public FileVisitResult preVisitDirectory(Path path, BasicFileAttributes attrs)
+                throws IOException {
+              File out = target(path);
+              check(out.mkdir(), "Cannot create " + out.getName());
+              created.add(out);
+              directories.add(path.toFile());
+              return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path path, BasicFileAttributes attrs)
+                throws IOException {
+              File out = target(path);
+              check(attrs.isRegularFile(), "Unsupported file");
+              check(out.createNewFile(), "Name already taken");
+              created.add(out);
+              try (InputStream in = new FileInputStream(path.toFile());
+                  FileOutputStream stream = new FileOutputStream(out)) {
+                check(pump(in, stream, Long.MAX_VALUE) == attrs.size(), "Source size changed");
+                stream.getFD().sync();
+              }
+              check(out.length() == attrs.size(), "Incomplete copy");
+              out.setLastModified(attrs.lastModifiedTime().toMillis());
+              files.add(new MovedEntry(path.toFile(), out, attrs));
+              return FileVisitResult.CONTINUE;
+            }
+          });
+      for (MovedEntry entry : files) {
+        checkpoint(0);
+        entry.verify();
+      }
+      checkpoint(0);
+    } catch (IOException | RuntimeException failure) {
+      for (int i = created.size() - 1; i >= 0; i--) created.get(i).delete();
+      throw failure;
+    }
+
+    // After the first removal the destination may contain the only remaining copy.
+    try {
+      for (MovedEntry entry : files) {
+        entry.verify();
+        Files.delete(entry.source.toPath());
+      }
+      for (int i = directories.size() - 1; i >= 0; i--) {
+        File dir = directories.get(i);
+        safe(dir);
+        check(dir.isDirectory(), "Folder changed");
+        Files.delete(dir.toPath());
+      }
+    } catch (IOException | RuntimeException failure) {
+      throw new IOException(
+          "Copied to " + dest + ". Some originals could not be removed.", failure);
+    }
+  }
+
   static void transfer(File src, File dest, boolean moving) throws IOException {
     checkpoint(0);
     safe(src);
@@ -156,7 +265,7 @@ final class Disk {
     check(!inside(src, dest), "Choose a location outside this folder");
     check(!dest.exists(), "Destination already exists");
     if (moving) {
-      check(src.renameTo(dest), "Move failed. Try copying between volumes instead.");
+      check(src.renameTo(dest), "Move failed. Check folder permissions.");
       return;
     }
     if (src.isDirectory()) {

@@ -574,9 +574,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Choose a start page or folder in General. On Home, see used and total space for SD"
-                  + " cards and USB drives. Hold a shortcut to change its name or icon without"
-                  + " renaming the original folder or drive.");
+              "Move files and folders between internal storage, SD cards and USB drives."
+                  + " You can undo a move while both drives are connected.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

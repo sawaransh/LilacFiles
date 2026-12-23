@@ -94,7 +94,7 @@ final class Undo {
                           last = null;
                           for (Change change : batch.changes) {
                             change.validate(m);
-                            Disk.transfer(change.after, change.before, true);
+                            m.volumes.move(change.after, change.before);
                             m.relink(change.after, change.before);
                           }
                           return "Undone";

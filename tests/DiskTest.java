@@ -40,6 +40,27 @@ public class DiskTest {
       assert !b.exists() && c.isDirectory();
       reject(() -> Disk.transfer(a, c, true));
       assert Disk.unique(a, "a.txt").getName().equals("a (1).txt");
+      File card = new File(root, "Card");
+      File empty = new File(card, "nested/empty");
+      assert empty.mkdirs();
+      File doc = new File(card, "nested/.notes");
+      Files.writeString(doc.toPath(), "original");
+      File target = new File(root, "Internal");
+      Disk.monitor.set(bytes -> {
+        if (bytes > 0) throw new IOException("Cancelled");
+      });
+      try {
+        reject(() -> Disk.moveAcrossDrives(card, target));
+      } finally {
+        Disk.monitor.remove();
+      }
+      assert !target.exists() && empty.isDirectory();
+      assert Files.readString(doc.toPath()).equals("original");
+      reject(() -> Disk.moveAcrossDrives(card, c));
+      assert doc.exists() && c.isDirectory();
+      Disk.moveAcrossDrives(card, target);
+      assert !card.exists() && new File(target, "nested/empty").isDirectory();
+      assert Files.readString(new File(target, "nested/.notes").toPath()).equals("original");
       File z = new File(root, "a.zip");
       Disk.zip(List.of(a), z);
       File u = new File(root, "extracted");

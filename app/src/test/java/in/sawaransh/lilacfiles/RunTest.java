@@ -4187,6 +4187,40 @@ public class RunTest {
   }
 
   @Test
+  public void moveFromCardAndUndoWithoutOverwriting() throws Exception {
+    Main m = start();
+    File card = java.nio.file.Files.createTempDirectory("volume").toFile().getCanonicalFile();
+    try {
+      File file = new File(card, "Card.txt");
+      File existing = new File(m.root, "Card.txt");
+      File moved = new File(m.root, "Card (1).txt");
+      java.nio.file.Files.writeString(file.toPath(), "test");
+      java.nio.file.Files.writeString(existing.toPath(), "keep");
+      m.volumes.replace(java.util.Map.of(card, new Volumes.Drive(card, "sd", "SD", false)));
+      m.go(1);
+      m.transferTo(java.util.List.of(file), true, m.root);
+      waitJob(m);
+      Assert.assertFalse(file.exists());
+      Assert.assertEquals("test", java.nio.file.Files.readString(moved.toPath()));
+      m.options();
+      click(m, "Undo move");
+      click(m, "Undo");
+      waitJob(m);
+      Assert.assertFalse(moved.exists());
+      Assert.assertEquals("test", java.nio.file.Files.readString(file.toPath()));
+      Assert.assertEquals("keep", java.nio.file.Files.readString(existing.toPath()));
+      m.volumes.replace(java.util.Map.of(card, new Volumes.Drive(card, "sd", "SD", true)));
+      m.transferTo(java.util.List.of(file), true, m.root);
+      click(m, "Copy here");
+      waitJob(m);
+      Assert.assertTrue(file.exists() && moved.exists());
+    } finally {
+      m.volumes.replace(java.util.Map.of());
+      Disk.erase(card);
+    }
+  }
+
+  @Test
   public void externalLocationsBoundSearchBinAndReconnect() throws Exception {
     Main m = start();
     Assert.assertFalse(m.side.wide());

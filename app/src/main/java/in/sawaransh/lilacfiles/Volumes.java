@@ -134,6 +134,13 @@ final class Volumes {
     return rootFor(m.root, mounted.keySet(), f);
   }
 
+  void move(File from, File to) throws java.io.IOException {
+    File source = rootFor(from), target = rootFor(to);
+    Disk.check(source != null && target != null, "Drive unavailable");
+    if (source.equals(target)) Disk.transfer(from, to, true);
+    else Disk.moveAcrossDrives(from, to);
+  }
+
   boolean atRoot(File f) {
     return m.root.equals(f) || mounted.containsKey(f);
   }

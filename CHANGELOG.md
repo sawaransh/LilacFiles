@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.3.5](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.5) · 2026-12-23
+
+Move files and folders directly between internal storage, SD cards and USB drives. Lilac checks the copy before removing originals. Undo works while both drives are connected. Read-only drives still offer Copy. [#33](https://github.com/sawaransh/LilacFiles/issues/33)
+
 ## [2.3.4](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.4) · 2026-12-23
 
 ### Shortcuts, drive usage and startup
