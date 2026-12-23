@@ -147,6 +147,15 @@ final class FolderTree extends BaseAdapter {
     rebuild();
   }
 
+  void refreshBranches() {
+    for (Future<?> task : pending.values()) task.cancel(true);
+    pending.clear();
+    requested = reveal = null;
+    // Retain the current tree until the new listings arrive.
+    for (File folder : rows)
+      if (expanded.contains(folder) && !folder.equals(current)) request(folder);
+  }
+
   void request(File folder) {
     if (folder.equals(current) || pending.containsKey(folder)) return;
     int ticket = m.epoch;

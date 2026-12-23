@@ -47,8 +47,22 @@ final class FastScroll {
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
       super.onLayout(changed, l, t, r, b);
       if (pending < 0) return;
-      View child = getChildAt(pending - getFirstVisiblePosition());
+      int target = Math.min(pending, getCount() - 1);
       pending = -1;
+      if (target < 0) return;
+      View child = getChildAt(target - getFirstVisiblePosition());
+      // GridView.handleDataChanged can override an earlier selection when replacing a
+      // listing in touch mode. Place it after that pass, still before the first draw.
+      if (child == null) {
+        positioning = true;
+        try {
+          setSelection(target);
+          super.layoutChildren();
+          child = getChildAt(target - getFirstVisiblePosition());
+        } finally {
+          positioning = false;
+        }
+      }
       if (child != null && child.getTop() != offset) scrollListBy(child.getTop() - offset);
     }
 

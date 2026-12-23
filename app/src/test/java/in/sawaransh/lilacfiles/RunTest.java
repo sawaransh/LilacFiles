@@ -210,6 +210,13 @@ public class RunTest {
     try {
       awaitEditor(a);
       a.edit.setText("First note");
+      a.fullscreen(true);
+      Assert.assertEquals(View.GONE, a.header.getVisibility());
+      Assert.assertEquals(View.GONE, a.tools.getVisibility());
+      a.back();
+      Assert.assertEquals(View.VISIBLE, a.header.getVisibility());
+      Assert.assertTrue(a.dirty);
+      Assert.assertEquals("First note", a.edit.getText().toString());
       action(a.root, "Save").performClick();
       awaitEditor(a);
       Assert.assertFalse(a.dirty);
@@ -1537,7 +1544,10 @@ public class RunTest {
       String id = android.provider.DocumentsContract.getDocumentId(uri);
       String dir = android.provider.DocumentsContract.Document.MIME_TYPE_DIR;
       if ("children".equals(uri.getLastPathSegment())) {
-        if (id.equals("root")) {
+        if (id.equals("long-list")) {
+          for (int n = 100; n < 260; n++)
+            c.addRow(new Object[] {"file" + n, "Note " + n + ".txt", "text/plain", 80, 0, 0});
+        } else if (id.equals("root")) {
           c.addRow(new Object[] {"file", "Itinerary.pdf", "application/pdf", 12300, 0, 0});
           c.addRow(new Object[] {"nested", "Receipts", dir, null, 0, 0});
         } else c.addRow(new Object[] {"bill", "Train ticket.txt", "text/plain", 95, 0, 0});
@@ -1545,6 +1555,26 @@ public class RunTest {
         c.addRow(new Object[] {id, id.equals("root") ? "Road trip" : "Receipts", dir, null, 0, 0});
       return c;
     }
+  }
+
+  @Test
+  public void refreshKeepsConnectedFolderPosition() throws Exception {
+    Main m = start();
+    Robolectric.setupContentProvider(TestCloud.class, "test.scroll");
+    m.providers.browse(
+        android.provider.DocumentsContract.buildTreeDocumentUri("test.scroll", "long-list"));
+    CloudFolder folder = m.providers.current;
+    folder.job.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(160, folder.getCount());
+    folder.grid.setSelectionFromTop(42, -17);
+    idle();
+    Assert.assertEquals(42, folder.grid.getFirstVisiblePosition());
+    click(m, "Refresh");
+    folder.job.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(42, folder.grid.getFirstVisiblePosition());
+    Assert.assertEquals(-17, folder.grid.getChildAt(0).getTop());
   }
 
   @Test
@@ -1973,13 +2003,13 @@ public class RunTest {
     Preferences p = m.settingsUi;
     click(m, "Review on GitHub");
     Assert.assertNull(Shadows.shadowOf(m).getNextStartedActivity());
-    ((android.widget.EditText) p.box.getChildAt(5)).setText("Zoom & crop");
-    ((android.widget.EditText) p.box.getChildAt(7)).setText("Please add 2x + 3x");
+    ((android.widget.EditText) p.box.getChildAt(4)).setText("Zoom & crop");
+    ((android.widget.EditText) p.box.getChildAt(6)).setText("Please add 2x + 3x");
     click(m, "Report a bug");
     captureWindow(m.dialog.getWindow().getDecorView(), "feedback152");
-    ((android.widget.EditText) p.box.getChildAt(5)).setText("Crash");
-    ((android.widget.EditText) p.box.getChildAt(7)).setText("App closed");
-    ((android.widget.EditText) p.box.getChildAt(9)).setText("Tap +");
+    ((android.widget.EditText) p.box.getChildAt(4)).setText("Crash");
+    ((android.widget.EditText) p.box.getChildAt(6)).setText("App closed");
+    ((android.widget.EditText) p.box.getChildAt(8)).setText("Tap +");
     click(m, "Review on GitHub");
     android.net.Uri u = Shadows.shadowOf(m).getNextStartedActivity().getData();
     Assert.assertEquals("/sawaransh/LilacFiles/issues/new", u.getPath());
@@ -2138,6 +2168,85 @@ public class RunTest {
     Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
         .compress(Bitmap.CompressFormat.PNG, 100, png);
     Assert.assertEquals(1024, AudioTags.decode(png.toByteArray()).getWidth());
+  }
+
+  @Test
+  public void externalViewerIdentityIsStableAndReadOnly() throws Exception {
+    Main m = start();
+    File one = new File(m.root, "Movies #1/été 100% + demo.mp4");
+    File two = new File(m.root, "Videos/" + one.getName());
+    one.getParentFile().mkdirs();
+    two.getParentFile().mkdirs();
+    java.nio.file.Files.write(one.toPath(), new byte[] {1, 2, 3});
+    java.nio.file.Files.write(two.toPath(), new byte[] {4});
+    android.net.Uri u = Reader.view(m, one);
+    Assert.assertEquals(one.getAbsolutePath(), u.getPath());
+    Assert.assertEquals(one.getName(), u.getLastPathSegment());
+    Assert.assertEquals("content", u.getScheme());
+    android.content.ContentResolver resolver = m.getContentResolver();
+    try (android.database.Cursor c =
+        resolver.query(u, new String[] {"_display_name", "_size", "_data"}, null, null, null)) {
+      Assert.assertTrue(c.moveToFirst());
+      Assert.assertEquals(one.getName(), c.getString(0));
+      Assert.assertEquals(3, c.getInt(1));
+      Assert.assertEquals(one.getAbsolutePath(), c.getString(2));
+    }
+    android.net.Uri fake = u.buildUpon().path(two.getAbsolutePath()).build();
+    Assert.assertNull(resolver.getType(fake));
+    Assert.assertNotEquals(u, Reader.view(m, two));
+    Assert.assertNotEquals(Reader.grant(m, one), Reader.grant(m, one));
+    Assert.assertFalse(Reader.grant(m, one).getPath().contains(one.getName()));
+    Assert.assertThrows(FileNotFoundException.class, () -> resolver.openFileDescriptor(u, "rw"));
+    m.getSharedPreferences("links", 0).edit().putString(u.toString(), "0:" + one.getPath()).apply();
+    Assert.assertNull(resolver.getType(u));
+    Assert.assertEquals(u, Reader.view(m, one));
+    try (InputStream input = resolver.openInputStream(u)) {
+      Assert.assertEquals(1, input.read());
+    }
+    m.external(one, false);
+    android.content.Intent chooser = Shadows.shadowOf(m).getNextStartedActivity();
+    android.content.Intent open = chooser.getParcelableExtra(android.content.Intent.EXTRA_INTENT);
+    Assert.assertEquals(u, open.getData());
+    Assert.assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, open.getFlags());
+  }
+
+  @Test
+  public void oledMediaControlsAndSettings() throws Exception {
+    Main m = start();
+    for (int mode : new int[] {3, 4}) {
+      m.prefs.edit().putInt("mode", mode).apply();
+      m.colors();
+      m.settings();
+      idle();
+      Assert.assertEquals(
+          Color.BLACK,
+          ((android.graphics.drawable.ColorDrawable) m.settingsUi.sc.getBackground()).getColor());
+      m.close();
+      idle();
+      MediaStage s = new MediaStage(m, new File(m.root, "Video.mp4"), null);
+      s.actions();
+      android.widget.LinearLayout base = (android.widget.LinearLayout) s.bottom.getChildAt(0);
+      Assert.assertNull(base.getBackground());
+      Assert.assertNull(s.bottom.getBackground());
+      android.widget.LinearLayout bar = (android.widget.LinearLayout) base.getChildAt(0);
+      for (int color :
+          new int[] {
+            m.panel,
+            m.raised,
+            m.chip,
+            m.onChip,
+            m.music.tint(null),
+            ((android.graphics.drawable.GradientDrawable) bar.getBackground())
+                .getColor()
+                .getDefaultColor(),
+            ((android.graphics.drawable.GradientDrawable) base.getChildAt(2).getBackground())
+                .getColor()
+                .getDefaultColor()
+          }) {
+        Assert.assertEquals(Color.red(color), Color.green(color));
+        Assert.assertEquals(Color.blue(color), Color.green(color));
+      }
+    }
   }
 
   @Test
@@ -3062,6 +3171,69 @@ public class RunTest {
   }
 
   @Test
+  public void refreshKeepsVisibleFileAndOffset() throws Exception {
+    Main m = start();
+    File dir = new File(m.root, "Refresh");
+    dir.mkdirs();
+    for (int i = 0; i < 150; i++) new File(dir, "item" + i + ".txt").createNewFile();
+    m.openDir(dir);
+    treeReady(m);
+    for (boolean tiles : new boolean[] {false, true}) {
+      if (m.grid != tiles) m.changeLayout();
+      idle();
+      android.widget.GridView grid = m.listView;
+      int columns = grid.getNumColumns();
+      grid.setSelectionFromTop(18 * columns, -13);
+      idle();
+      int first = grid.getFirstVisiblePosition();
+      Assert.assertTrue(first > 0);
+      int y = grid.getChildAt(0).getTop();
+      File anchor = (File) grid.getItemAtPosition(first);
+      for (int i = 0; i < columns * 4; i++) new File(dir, "AAA" + tiles + i).createNewFile();
+      Assert.assertTrue(action(m.frame, "Refresh").performClick());
+      treeReady(m);
+      Assert.assertSame(grid, m.listView);
+      Assert.assertEquals(first + columns * 4, grid.getFirstVisiblePosition());
+      Assert.assertEquals(anchor, grid.getItemAtPosition(grid.getFirstVisiblePosition()));
+      Assert.assertEquals(y, grid.getChildAt(0).getTop());
+      m.refreshFiles();
+      m.refreshFiles();
+      treeReady(m);
+      Assert.assertEquals(anchor, grid.getItemAtPosition(grid.getFirstVisiblePosition()));
+      Assert.assertEquals(y, grid.getChildAt(0).getTop());
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "w1280dp-h800dp-land-320dpi", sdk = 37)
+  public void refreshKeepsIndependentSplitPositions() throws Exception {
+    Main m = start();
+    File left = new File(m.root, "left"), right = new File(m.root, "right");
+    left.mkdirs();
+    right.mkdirs();
+    for (int i = 0; i < 130; i++) {
+      new File(left, "l" + i).createNewFile();
+      new File(right, "r" + i).createNewFile();
+    }
+    m.navx.other = right;
+    m.openDir(left);
+    treeReady(m);
+    m.listView.setSelectionFromTop(42, -12);
+    m.navx.second.setSelectionFromTop(72, -18);
+    idle();
+    Object a = m.listView.getItemAtPosition(m.listView.getFirstVisiblePosition());
+    Object b = m.navx.second.getItemAtPosition(m.navx.second.getFirstVisiblePosition());
+    for (int n = 0; n < 22; n++) new File(right, "a" + n).createNewFile();
+    m.refreshFiles();
+    treeReady(m);
+    Assert.assertEquals(a, m.listView.getItemAtPosition(m.listView.getFirstVisiblePosition()));
+    Assert.assertEquals(
+        b, m.navx.second.getItemAtPosition(m.navx.second.getFirstVisiblePosition()));
+    Assert.assertEquals(-12, m.listView.getChildAt(0).getTop());
+    Assert.assertEquals(-18, m.navx.second.getChildAt(0).getTop());
+  }
+
+  @Test
   public void fastScrollReachesBothEndsAndIgnoresShortLists() throws Exception {
     Main m = start();
     for (int i = 0; i < 145; i++) new File(m.root, "item" + i + ".pdf").createNewFile();
@@ -3372,7 +3544,7 @@ public class RunTest {
   }
 
   @Test
-  public void portraitKeepsFileListAndSettingsSheet() throws Exception {
+  public void portraitKeepsFileListAndFullscreenSettings() throws Exception {
     Main m = start();
     m.openDir(m.root);
     Assert.assertNull(m.tree.list);
@@ -3380,6 +3552,12 @@ public class RunTest {
     idle();
     Assert.assertNull(m.settingsUi.panel);
     Assert.assertNotNull(m.settingsUi.sc);
+    android.widget.ScrollView screen = m.settingsUi.sc;
+    View host = (View) screen.getParent();
+    Assert.assertTrue(screen.getHeight() > 0);
+    Assert.assertEquals(host.getHeight(), screen.getHeight());
+    Assert.assertEquals(host.getWidth(), screen.getWidth());
+    Assert.assertEquals(0, screen.getTop());
     click(m, "Behaviour");
     Assert.assertEquals(10, m.settingsUi.screen);
   }

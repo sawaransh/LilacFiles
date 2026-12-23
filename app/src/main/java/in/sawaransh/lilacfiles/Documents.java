@@ -91,7 +91,7 @@ final class Documents {
 
   static void open(Main m, File f, String preferred) {
     try {
-      if (launch(m, Reader.grant(m, f), Reader.mime(f), preferred)) return;
+      if (launch(m, Reader.view(m, f), Reader.mime(f), preferred)) return;
     } catch (Exception e) {
       m.toast("Couldn’t read this document. Check file access.");
       return;

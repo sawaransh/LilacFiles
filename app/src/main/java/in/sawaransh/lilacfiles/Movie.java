@@ -48,7 +48,15 @@ final class Movie {
             () -> {
               if (player == null) return;
               player.setLooping(!player.isLooping());
-              repeat.setColorFilter(player.isLooping() ? 0xffa8c7ff : 0xffdce5fa);
+              repeat.setSelected(player.isLooping());
+              repeat.setBackground(
+                  m.shape(
+                      s.oled && player.isLooping() ? 0xff595959 : s.tone(0xff3d475c, 0xff303030),
+                      26));
+              repeat.setColorFilter(
+                  player.isLooping()
+                      ? s.tone(0xffa8c7ff, 0xffffffff)
+                      : s.tone(0xffdce5fa, 0xffe5e5e5));
               s.notifyUser(player.isLooping() ? "Repeat on" : "Repeat off");
               scheduleHide();
             });
@@ -88,9 +96,9 @@ final class Movie {
                   c.scale(-1, 1);
                 }
                 float x = left + (right - left) * fraction, r = m.dp(8), gap = m.dp(5);
-                paint.setColor(0xff3d475c);
+                paint.setColor(s.tone(0xff3d475c, 0xff303030));
                 if (right > x + gap) c.drawRoundRect(x + gap, cy - r, right, cy + r, r, r, paint);
-                paint.setColor(0xffabc7ff);
+                paint.setColor(s.tone(0xffabc7ff, 0xffdedede));
                 if (x > left + gap) c.drawRoundRect(left, cy - r, x - gap, cy + r, r, r, paint);
                 c.drawRoundRect(
                     x - m.dp(2.5f), cy - r - 3, x + m.dp(2.5f), cy + r + 3, 6, 6, paint);
@@ -111,6 +119,8 @@ final class Movie {
         new SeekBar.OnSeekBarChangeListener() {
           public void onStartTrackingTouch(SeekBar b) {
             scrubbing = true;
+            s.root.removeCallbacks(commitSeek);
+            pendingSeek = -1;
             s.root.removeCallbacks(hide);
           }
 
@@ -120,7 +130,7 @@ final class Movie {
 
           public void onStopTrackingTouch(SeekBar b) {
             scrubbing = false;
-            seek(b.getProgress());
+            scrubTo(b.getProgress());
             scheduleHide();
           }
         });
@@ -203,8 +213,8 @@ final class Movie {
 
   ImageView control(LinearLayout row, int id, String label, Runnable run) {
     ImageView v = s.icon(row, id, label, run);
-    v.setColorFilter(0xffdce5fa);
-    v.setBackground(m.shape(0xff3d475c, 26));
+    v.setColorFilter(s.tone(0xffdce5fa, 0xffe5e5e5));
+    v.setBackground(m.shape(s.tone(0xff3d475c, 0xff303030), 26));
     if (row != transport) {
       v.getLayoutParams().width = m.dp(36);
       v.getLayoutParams().height = m.dp(36);
@@ -215,9 +225,9 @@ final class Movie {
   }
 
   TextView chip(LinearLayout parent, String label, Runnable r) {
-    TextView v = m.put(parent, m.one(label, 12, 0xffe1e7f6, true), 54, 35, 0);
+    TextView v = m.put(parent, m.one(label, 12, s.tone(0xffe1e7f6, 0xffeeeeee), true), 54, 35, 0);
     v.setGravity(Gravity.CENTER);
-    m.touch(v, 0xff3d475c, 20, r);
+    m.touch(v, s.tone(0xff3d475c, 0xff303030), 20, r);
     m.gap(parent, 6);
     return v;
   }
@@ -301,7 +311,7 @@ final class Movie {
           if (e.getActionMasked() == MotionEvent.ACTION_UP
               || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
             if (scrubbing && e.getActionMasked() == MotionEvent.ACTION_UP)
-              seek(timeline.getProgress());
+              scrubTo(timeline.getProgress());
             scrubbing = false;
             scheduleHide();
           }
@@ -349,19 +359,48 @@ final class Movie {
 
   void jump(int by) {
     if (player == null) return;
-    seek(video.getCurrentPosition() + by);
+    scrubTo(
+        (pendingSeek >= 0 || seekingUntil > android.os.SystemClock.uptimeMillis()
+                ? timeline.getProgress()
+                : video.getCurrentPosition())
+            + by);
     s.notifyUser((by > 0 ? "+" : "−") + Math.abs(by / 1000) + " s");
     scheduleHide();
   }
 
   long seekingUntil;
+  int pendingSeek = -1;
+  final Runnable commitSeek =
+      () -> {
+        int target = pendingSeek;
+        pendingSeek = -1;
+        if (!dead && target >= 0) seek(target);
+      };
+
+  // Keep feedback immediate, but avoid queueing obsolete decoder seeks during rapid skips.
+  void scrubTo(int ms) {
+    if (dead || player == null) return;
+    pendingSeek = Math.max(0, Math.min(duration, ms));
+    timeline.setProgress(pendingSeek);
+    clock(pendingSeek);
+    s.root.removeCallbacks(commitSeek);
+    s.root.postDelayed(commitSeek, 65);
+  }
 
   void seek(int ms) {
-    if (player != null) {
+    if (!dead && player != null) {
+      s.root.removeCallbacks(commitSeek);
+      pendingSeek = -1;
       int to = Math.max(0, Math.min(duration, ms));
       boolean sync =
           m.navx.pref("videoFast", true) && Math.abs(video.getCurrentPosition() - to) > 3000;
-      player.seekTo(to, sync ? MediaPlayer.SEEK_CLOSEST_SYNC : MediaPlayer.SEEK_CLOSEST);
+      try {
+        player.seekTo(to, sync ? MediaPlayer.SEEK_CLOSEST_SYNC : MediaPlayer.SEEK_CLOSEST);
+      } catch (IllegalStateException stopped) {
+        // The playback surface may have gone away during the scrub delay.
+        seekingUntil = 0;
+        return;
+      }
       seekingUntil = android.os.SystemClock.uptimeMillis() + 750;
       timeline.setProgress(to);
       clock(to);
@@ -385,7 +424,7 @@ final class Movie {
       play.setContentDescription(running ? "Pause" : "Play");
       play.setTooltipText(play.getContentDescription());
     }
-    if (!scrubbing && android.os.SystemClock.uptimeMillis() >= seekingUntil) {
+    if (!scrubbing && pendingSeek < 0 && android.os.SystemClock.uptimeMillis() >= seekingUntil) {
       int t = video.getCurrentPosition();
       timeline.setProgress(t);
       clock(t);
@@ -410,6 +449,7 @@ final class Movie {
   void release() {
     dead = true;
     s.root.removeCallbacks(tick);
+    s.root.removeCallbacks(commitSeek);
     s.root.removeCallbacks(hide);
     // A delete can dismiss the viewer before playback has finished preparing.
     video.setOnPreparedListener(null);

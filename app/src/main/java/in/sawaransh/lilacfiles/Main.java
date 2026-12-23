@@ -561,6 +561,10 @@ public class Main extends Activity {
         (int) (Color.blue(a) * (1 - t) + Color.blue(b) * t));
   }
 
+  boolean amoled() {
+    return prefs.getInt("mode", 0) >= 3;
+  }
+
   void colors() {
     int mode = prefs.getInt("mode", 0);
     dark = mode == 0 ? (getResources().getConfiguration().uiMode & 48) == 32 : mode >= 2;
@@ -587,17 +591,17 @@ public class Main extends Activity {
               dark ? android.R.color.system_neutral2_200 : android.R.color.system_neutral2_700);
     }
     if (mode >= 3) bg = Color.BLACK;
-    if (mode == 4) {
+    if (mode == 4) accent = 0xffd8d8d8;
+    if (mode >= 3) {
       fg = 0xffeeeeee;
       sub = 0xffbdbdbd;
-      accent = 0xffd8d8d8;
     }
     panel = dark ? blend(bg, fg, .065f) : Color.WHITE;
-    raised = blend(bg, accent, dark ? .12f : .07f);
+    raised = mode >= 3 ? 0xff1a1a1a : blend(bg, accent, dark ? .12f : .07f);
     line = blend(bg, fg, .14f);
-    chip = blend(bg, accent, dark ? .25f : .19f);
-    onChip = blend(fg, accent, .38f);
-    onAccent = mode == 4 ? 0xff161616 : dark ? 0xff211931 : Color.WHITE;
+    chip = mode >= 3 ? 0xff343434 : blend(bg, accent, dark ? .25f : .19f);
+    onChip = mode >= 3 ? fg : blend(fg, accent, .38f);
+    onAccent = mode >= 3 ? 0xff161616 : dark ? 0xff211931 : Color.WHITE;
     pastels =
         new int[] {
           0xffd7e7ff, 0xffffdbe6, 0xfff8e7b6, 0xffd0efdc, 0xffeadfff, 0xfffddfc9, 0xffe4e5ed
@@ -847,6 +851,7 @@ public class Main extends Activity {
     pageMotion.before();
     frame.removeAllViews();
     listView = navx.second = null;
+    navx.secondaryBody = null;
     header = selectionBar = sortRow = rangeRow = null;
     searchChoices = null;
     selecting = !selected.isEmpty();
@@ -1587,7 +1592,7 @@ public class Main extends Activity {
         reveal.setSelected(hidden);
         reveal.setColorFilter(hidden ? accent : fg);
       }
-      button(views, ic_refresh, "Refresh", this::refresh);
+      button(views, ic_refresh, "Refresh", this::refreshFiles);
     }
     if (page == 3 && prefs.getBoolean(BinCleanup.ENABLED, true)) {
       TextView policy =
@@ -1659,7 +1664,22 @@ public class Main extends Activity {
 
   Set<File> omissions = new HashSet<>();
 
+  void refreshFiles() {
+    if (page != 1 || listView == null || !valid(dir) || !dir.isDirectory()) {
+      refresh();
+      return;
+    }
+    if (loading != null) loading.cancel(true);
+    load(true);
+    if (navx.dual()) navx.loadOther();
+    if (tree.list != null) tree.refreshBranches();
+  }
+
   void load() {
+    load(false);
+  }
+
+  private void load(boolean keepList) {
     omissions = new HashSet<>();
     if (page == 3 && deletion != null && !deletion.permanent) {
       message(
@@ -1678,8 +1698,10 @@ public class Main extends Activity {
     int days = tools.days, preset = tools.preset;
     int kindFilter = tools.kind;
     long minFilter = tools.minBytes;
-    body.removeAllViews();
-    listView = null;
+    if (!keepList) {
+      body.removeAllViews();
+      listView = null;
+    }
     if (p == 5
         && preset == 0
         && days == 0
@@ -1820,7 +1842,12 @@ public class Main extends Activity {
                           folders.removeIf(f -> Deletion.contains(omissions, f));
                         tree.loaded(folders);
                       }
+                      if (keepList && listView != null && !data.isEmpty()) {
+                        FileRows.replace(listView, data);
+                        return;
+                      }
                       body.removeAllViews();
+                      listView = null;
                       if (data.isEmpty()) {
                         emptyList(p, truncated);
                         return;
@@ -1859,7 +1886,10 @@ public class Main extends Activity {
               } catch (Exception e) {
                 ui.post(
                     () -> {
-                      if (id == epoch) message(ic_lock_fill, "Can’t open location", error(e));
+                      if (id == epoch) {
+                        listView = null;
+                        message(ic_lock_fill, "Can’t open location", error(e));
+                      }
                     });
               }
             });
@@ -2126,7 +2156,8 @@ public class Main extends Activity {
           else attrs.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
           attrs.setBlurBehindRadius(enabled ? Math.min(48, dp(14)) : 0);
           w.setAttributes(attrs);
-          shade.setBackgroundColor(enabled ? 0x450e0917 : 0x800e0917);
+          shade.setBackgroundColor(
+              amoled() ? (enabled ? 0x45000000 : 0x80000000) : (enabled ? 0x450e0917 : 0x800e0917));
         };
     scrim.addOnAttachStateChangeListener(
         new View.OnAttachStateChangeListener() {
@@ -2450,7 +2481,7 @@ public class Main extends Activity {
     }
     LinearLayout l = sheet("Options");
     if (side.shortWindow()) {
-      option(l, ic_refresh, "Refresh", this::refresh);
+      option(l, ic_refresh, "Refresh", this::refreshFiles);
       if (page == 1)
         option(
             l,
@@ -3348,7 +3379,7 @@ public class Main extends Activity {
       return;
     }
     try {
-      Uri u = Reader.grant(this, f);
+      Uri u = share ? Reader.grant(this, f) : Reader.view(this, f);
       String type = Reader.mime(f);
       Intent i = new Intent(share ? Intent.ACTION_SEND : Intent.ACTION_VIEW);
       if (share) i.setType(type).putExtra(Intent.EXTRA_STREAM, u);

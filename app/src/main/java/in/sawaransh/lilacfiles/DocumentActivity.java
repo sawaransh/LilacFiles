@@ -29,7 +29,7 @@ public final class DocumentActivity extends Activity {
   File file;
   Uri uri;
   String name, type, saved = "";
-  boolean fresh, saving, bom, dirty, closeAfterSave;
+  boolean fresh, saving, bom, dirty, closeAfterSave, fullscreen;
   byte[] original;
   AttachmentView preview;
 
@@ -176,7 +176,7 @@ public final class DocumentActivity extends Activity {
 
   void openWith() {
     try {
-      Uri source = uri == null ? Reader.grant(this, file) : uri;
+      Uri source = uri == null ? Reader.view(this, file) : uri;
       if (!Documents.launch(this, source, type, null))
         note("No compatible app found for this file");
     } catch (Exception e) {
@@ -218,6 +218,7 @@ public final class DocumentActivity extends Activity {
         InputType.TYPE_CLASS_TEXT
             | InputType.TYPE_TEXT_FLAG_MULTI_LINE
             | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    edit.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     edit.setVerticalScrollBarEnabled(true);
     edit.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
     edit.setEnabled(false);
@@ -339,6 +340,19 @@ public final class DocumentActivity extends Activity {
     edit.bringPointIntoView(pos);
   }
 
+  void fullscreen(boolean enabled) {
+    fullscreen = enabled;
+    if (enabled && find.getVisibility() == View.VISIBLE) toggleFind();
+    header.setVisibility(enabled ? View.GONE : View.VISIBLE);
+    tools.setVisibility(enabled ? View.GONE : View.VISIBLE);
+    WindowInsetsController bars = getWindow().getInsetsController();
+    if (enabled) {
+      bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+      bars.hide(WindowInsets.Type.systemBars());
+      note("Press Back to show editing controls");
+    } else bars.show(WindowInsets.Type.systemBars());
+  }
+
   void menu() {
     PopupMenu menu =
         new PopupMenu(
@@ -351,6 +365,13 @@ public final class DocumentActivity extends Activity {
         .setOnMenuItemClickListener(
             i -> {
               export();
+              return true;
+            });
+    menu.getMenu()
+        .add("Full screen")
+        .setOnMenuItemClickListener(
+            i -> {
+              fullscreen(true);
               return true;
             });
     menu.getMenu()
@@ -499,6 +520,10 @@ public final class DocumentActivity extends Activity {
   }
 
   void back() {
+    if (fullscreen) {
+      fullscreen(false);
+      return;
+    }
     if (saving) {
       note("Saving…");
       return;

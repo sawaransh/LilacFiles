@@ -25,7 +25,7 @@ final class Navigator {
   File other;
   boolean split, secondActive;
   GridView second;
-  LinearLayout activeActions, otherActions;
+  LinearLayout activeActions, otherActions, secondaryBody;
 
   Navigator(Main m) {
     this.m = m;
@@ -165,7 +165,7 @@ final class Navigator {
         m.frame.post(
             () -> {
               if (pref("pullHidden", false)) hidden();
-              else m.refresh();
+              else m.refreshFiles();
             });
       releaseGesture();
     }
@@ -483,10 +483,15 @@ final class Navigator {
     header(a, m.dir, true);
     header(b, other, false);
     m.body = m.put(a, m.col(), MATCH, 0, 1);
-    LinearLayout right = m.put(b, m.col(), MATCH, 0, 1);
+    secondaryBody = m.put(b, m.col(), MATCH, 0, 1);
     drop(m.body, m.dir);
-    drop(right, other);
+    drop(secondaryBody, other);
     m.load();
+    loadOther();
+  }
+
+  void loadOther() {
+    LinearLayout right = secondaryBody;
     File dest = other;
     int ticket = m.epoch;
     boolean hidden = m.hidden;
@@ -520,6 +525,12 @@ final class Navigator {
               () -> {
                 if (ticket != m.epoch || m.isDestroyed()) return;
                 if (!m.omissions.isEmpty()) data.removeIf(f -> Deletion.contains(m.omissions, f));
+                if (second != null && !data.isEmpty()) {
+                  FileRows.replace(second, data);
+                  return;
+                }
+                second = null;
+                right.removeAllViews();
                 if (data.isEmpty()) {
                   m.hint(right, msg == null ? "Empty folder · Drop files here" : msg);
                   return;

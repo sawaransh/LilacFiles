@@ -30,7 +30,8 @@ final class CloudFolder extends BaseAdapter {
   static final class Doc {
     String id, name, mime;
     long size = -1, time;
-    int flags, scroll;
+    int flags, scroll, offset;
+    String anchor;
 
     Doc(String id, String name) {
       this.id = id;
@@ -72,7 +73,31 @@ final class CloudFolder extends BaseAdapter {
   CancellationSignal signal;
   int generation, sort, retries;
   boolean tiles, writable;
+  Doc displayed;
   final Runnable retry = () -> load();
+
+  void rememberPosition() {
+    if (displayed != here() || grid.getChildCount() == 0) return;
+    int i = grid.getFirstVisiblePosition();
+    if (i < 0 || i >= visible.size()) return;
+    displayed.anchor = visible.get(i).id;
+    displayed.scroll = i;
+    displayed.offset = grid.getChildAt(0).getTop();
+  }
+
+  void restorePosition(Doc folder) {
+    displayed = folder;
+    if (visible.isEmpty()) return;
+    int target = Math.min(folder.scroll, visible.size() - 1);
+    if (folder.anchor != null)
+      for (int i = 0; i < visible.size(); i++) {
+        if (folder.anchor.equals(visible.get(i).id)) {
+          target = i;
+          break;
+        }
+      }
+    grid.setSelectionFromTop(target, folder.offset);
+  }
 
   CloudFolder(Main m, Uri tree) {
     this.m = m;
@@ -91,7 +116,7 @@ final class CloudFolder extends BaseAdapter {
 
   void save(Bundle state) {
     state.putParcelable("cloud", tree);
-    here().scroll = grid.getFirstVisiblePosition();
+    rememberPosition();
     String[] ids = new String[path.size()], names = new String[path.size()];
     int[] positions = new int[path.size()];
     for (int i = 0; i < path.size(); i++) {
@@ -139,6 +164,7 @@ final class CloudFolder extends BaseAdapter {
   }
 
   void jump(int n) {
+    displayed = null;
     path.subList(n + 1, path.size()).clear();
     retries = 0;
     entries.clear();
@@ -350,10 +376,11 @@ final class CloudFolder extends BaseAdapter {
                             .setText(folder.name);
                         if (path.size() == 1) m.providers.remember(tree, folder.name);
                       }
+                      rememberPosition();
                       entries.clear();
                       entries.addAll(next);
                       sortAndFilter();
-                      grid.setSelection(folder.scroll);
+                      restorePosition(folder);
                       if (loading && retries++ < 12) {
                         status.setText("Syncing folder…");
                         m.ui.postDelayed(retry, Math.min(3000, 400 * retries));
@@ -448,7 +475,7 @@ final class CloudFolder extends BaseAdapter {
 
   void enter(Doc d) {
     if (d.folder()) {
-      here().scroll = grid.getFirstVisiblePosition();
+      rememberPosition();
       path.add(d);
       jump(path.size() - 1);
       Motion.enter(grid, m.dp(20), 0);

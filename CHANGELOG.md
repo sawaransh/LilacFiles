@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.3.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.1) · 2026-12-23
+
+### External players and the text editor
+
+- Choose a player in **Settings → Default apps → Videos**. Lilac now sends the same read-only address when you reopen a local file at the same path, so compatible players can match it to saved bookmarks. **Share** still uses a separate temporary link. [#11](https://github.com/sawaransh/LilacFiles/issues/11)
+- Rapid video skips now combine into one seek. Playback speed after a jump still depends on the file and device decoder.
+- Choose **More → Full screen** in the text editor to hide the toolbars. Press Back to return to editing without losing changes.
+
+### AMOLED and Settings
+
+- Neutral photo, video and music controls replace tinted media buttons in both AMOLED themes. The tinted strip behind the viewer controls is gone. [#19](https://github.com/sawaransh/LilacFiles/issues/19)
+- Settings fills the portrait screen and keeps the sidebar available in landscape. Both AMOLED modes use a black Settings background. [#20](https://github.com/sawaransh/LilacFiles/issues/20)
+
+### Folder refresh
+
+- Refresh keeps your visible file and scroll offset in lists and grids. Split panes remember their positions independently. Connected folders use the provider’s document ID to keep your place. [#21](https://github.com/sawaransh/LilacFiles/issues/21)
+
 ## [2.3.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.0) · 2026-12-23
 
 ### Browse with a folder tree

@@ -8,7 +8,8 @@ import java.util.*;
 /** Both panels keep their existing GridView and thumbnail cache across deletions. */
 final class FileRows extends BaseAdapter {
   final Main m;
-  final List<File> data;
+  List<File> data;
+  int revision;
   final boolean secondary;
 
   FileRows(Main m, List<File> data, boolean secondary) {
@@ -35,7 +36,23 @@ final class FileRows extends BaseAdapter {
         old instanceof FileCell && ((FileCell) old).tile == tile
             ? (FileCell) old
             : new FileCell(m, tile, secondary);
+    if (cell.listRevision != revision) {
+      cell.file = null;
+      cell.listRevision = revision;
+    }
     return cell.bind(getItem(pos));
+  }
+
+  // Capture at commit time: the user may have kept scrolling during the directory scan.
+  static void replace(GridView grid, List<File> files) {
+    FileRows old = (FileRows) grid.getAdapter();
+    int first = grid.getFirstVisiblePosition();
+    int top = grid.getChildCount() == 0 ? 0 : grid.getChildAt(0).getTop();
+    int pos = first < old.getCount() ? files.indexOf(old.getItem(first)) : -1;
+    old.data = files;
+    old.revision++;
+    old.notifyDataSetChanged();
+    grid.setSelectionFromTop(pos >= 0 ? pos : Math.min(first, files.size() - 1), top);
   }
 
   static void prune(GridView grid, Set<File> removed) {

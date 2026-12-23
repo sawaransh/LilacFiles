@@ -40,18 +40,19 @@ final class Preferences {
 
   SidePanel panel;
 
-  private LinearLayout landscape() {
+  private LinearLayout settingsScreen(boolean landscape) {
     m.close();
     ScrollView content = new ScrollView(m);
     FrameLayout host = new FrameLayout(m);
     host.addView(content, new FrameLayout.LayoutParams(MATCH, MATCH));
-    panel = new SidePanel(m);
-    panel.settings = true;
-    panel.attach(host, content, null);
-    panel.bind();
+    if (landscape) {
+      panel = new SidePanel(m);
+      panel.settings = true;
+      panel.attach(host, content, null);
+      panel.bind();
+    }
     LinearLayout body = m.col();
     content.addView(body);
-    m.gap(body, 0); // Same first child slot as the portrait sheet handle.
     content.setAccessibilityPaneTitle("Settings");
     content.setOnApplyWindowInsetsListener(
         (v, insets) -> {
@@ -63,9 +64,9 @@ final class Preferences {
           boolean rtl = v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
           int pad = m.dp(m.side.contentWidth() > 760 ? 32 : 18);
           v.setPadding(
-              pad + (m.side.wide() && !rtl ? 0 : safe.left),
+              pad + (landscape && m.side.wide() && !rtl ? 0 : safe.left),
               safe.top + m.dp(6),
-              pad + (m.side.wide() && rtl ? 0 : safe.right),
+              pad + (landscape && m.side.wide() && rtl ? 0 : safe.right),
               safe.bottom + m.dp(16));
           return insets;
         });
@@ -79,10 +80,13 @@ final class Preferences {
             }
             content
                 .animate()
+                .translationY(landscape ? 0 : content.getHeight())
                 .translationX(
-                    content.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
-                        ? -content.getWidth()
-                        : content.getWidth())
+                    !landscape
+                        ? 0
+                        : content.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                            ? -content.getWidth()
+                            : content.getWidth())
                 .setDuration(190)
                 .setInterpolator(Motion.EASE)
                 .withEndAction(
@@ -96,6 +100,7 @@ final class Preferences {
     dialog.setContentView(host);
     Window window = dialog.getWindow();
     window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+    window.setLayout(MATCH, MATCH);
     window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
     window.setDecorFitsSystemWindows(false);
     window.setWindowAnimations(0);
@@ -106,7 +111,11 @@ final class Preferences {
               View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
             v.removeOnLayoutChangeListener(this);
             Motion.enter(
-                v, v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -(r - l) : r - l, 0);
+                v,
+                !landscape
+                    ? 0
+                    : v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -(r - l) : r - l,
+                landscape ? 0 : b - t);
           }
         });
     dialog.show();
@@ -117,14 +126,9 @@ final class Preferences {
   void open() {
     panel = null;
     android.content.res.Configuration config = m.getResources().getConfiguration();
-    box = config.screenWidthDp > config.screenHeightDp ? landscape() : m.sheet("Settings");
+    box = settingsScreen(config.screenWidthDp > config.screenHeightDp);
     owner = m.dialog;
     sc = (ScrollView) box.getParent();
-    FrameLayout.LayoutParams bounds = (FrameLayout.LayoutParams) sc.getLayoutParams();
-    bounds.topMargin = 0;
-    bounds.height = MATCH;
-    box.getChildAt(0).setVisibility(View.GONE);
-    sc.setElevation(0);
     sc.setFillViewport(true);
     sc.setVerticalScrollBarEnabled(false);
     screen = -1;
@@ -186,7 +190,10 @@ final class Preferences {
     GradientDrawable bg = m.shape(m.blend(m.bg, m.fg, m.dark ? .105f : .067f), 0);
     bg.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
     row.setBackground(
-        new RippleDrawable(android.content.res.ColorStateList.valueOf(0x307e79bd), bg, null));
+        new RippleDrawable(
+            android.content.res.ColorStateList.valueOf(m.amoled() ? 0x24ffffff : 0x307e79bd),
+            bg,
+            null));
     Motion.press(row, .975f);
     row.setOnClickListener(v -> run.run());
     m.gap(box, 4);
@@ -305,7 +312,7 @@ final class Preferences {
     int previous = screen;
     if (previous >= 0) scrollPositions[previous] = sc.getScrollY();
     screen = page;
-    box.removeViews(1, box.getChildCount() - 1);
+    box.removeAllViews();
     sc.setBackgroundColor(m.bg);
     if (page == 0) {
       LinearLayout brand = m.add(box, m.col());
@@ -552,9 +559,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Explore folders in landscape with a tree beside your files. Expand a branch with its"
-                  + " arrow or tap a folder to open it. Settings now slides in beside the"
-                  + " sidebar.");
+              "Keep your place when refreshing folders. External players can recognize reopened"
+                  + " files. Settings fills the screen, AMOLED media controls use neutral colours"
+                  + " and the editor has a full-screen option.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

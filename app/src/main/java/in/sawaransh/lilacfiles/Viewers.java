@@ -185,7 +185,7 @@ final class Viewers {
     else if (choice.equals("external") || choice.equals("internal")) external(m, f, builtin, id);
     else {
       try {
-        Uri u = Reader.grant(m, f);
+        Uri u = Reader.view(m, f);
         Intent intent =
             new Intent(Intent.ACTION_VIEW).setDataAndType(u, Reader.mime(f)).setPackage(choice);
         intent.setClipData(ClipData.newRawUri("File", u));

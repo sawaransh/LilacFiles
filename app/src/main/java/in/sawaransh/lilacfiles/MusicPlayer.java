@@ -175,7 +175,8 @@ final class MusicPlayer {
   }
 
   int tint(Bitmap b) {
-    if (b == null || m.prefs.getInt("mode", 0) == 4) return m.accent;
+    if (m.amoled()) return 0xffd8d8d8;
+    if (b == null) return m.accent;
     float[] hsv = new float[3];
     float x = 0, y = 0;
     for (int i = 0; i < 10; i++)
@@ -504,7 +505,7 @@ final class MusicPlayer {
         last = track;
         lastArt = track.cover;
         accent = tint(track.cover);
-        int surface = m.blend(m.bg, accent, m.dark ? .24f : .19f);
+        int surface = m.amoled() ? m.bg : m.blend(m.bg, accent, m.dark ? .24f : .19f);
         if (previous != 0 && previous != accent && Motion.enabled()) {
           if (fade != null) fade.cancel();
           fade = android.animation.ValueAnimator.ofArgb(gradient.getColors()[0], surface);

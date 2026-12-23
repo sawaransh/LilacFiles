@@ -28,7 +28,7 @@ final class FileCell extends LinearLayout {
   private boolean picking, checked, folder;
   File file;
   String details;
-  int metadataRevision;
+  int metadataRevision, listRevision;
 
   FileCell(Main m, boolean tile, boolean secondary) {
     super(m);

@@ -26,16 +26,23 @@ final class MediaStage extends Dialog {
   ScrollView videoOptions;
   boolean visible = true, closing;
   final Runnable hideNotice;
-  static final int WHITE = 0xffffffff, SOFT = 0xffdedbe9;
+  static final int WHITE = 0xffffffff;
+  final boolean oled;
+
+  int tone(int normal, int neutral) {
+    return oled ? neutral : normal;
+  }
 
   MediaStage(Main m, File f, ImageView from) {
     super(m, android.R.style.Theme_Material_NoActionBar);
     this.m = m;
+    oled = m.amoled();
     file = original = f;
     source = from;
     Window w = getWindow();
     w.setWindowAnimations(0);
     w.setDecorFitsSystemWindows(false);
+    w.setNavigationBarContrastEnforced(false);
     w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
     w.setLayout(MATCH, MATCH);
     w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
@@ -50,7 +57,7 @@ final class MediaStage extends Dialog {
     title = m.put(heading, m.one(f.getName(), 14, WHITE, true), WRAP, 40, 0);
     title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
     m.pad(title, 11, 0);
-    m.touch(title, 0xee1e2026, 22, this::information);
+    m.touch(title, tone(0xee1e2026, 0xf51b1b1b), 22, this::information);
     m.gap(top, 8);
     if (Disk.fileKind(f) == 1) {
       topButton(ic_settings, "Video settings", () -> VideoSettings.show(this));
@@ -62,7 +69,7 @@ final class MediaStage extends Dialog {
     more.setOnClickListener(this::fileActions);
     notice = m.one("Loading…", 15, WHITE, true);
     m.pad(notice, 19, 12);
-    notice.setBackground(m.shape(0xdb24232e, 25));
+    notice.setBackground(m.shape(tone(0xdb24232e, 0xe6212121), 25));
     hideNotice = () -> notice.setVisibility(View.GONE);
     info.setBackground(m.shape(m.panel, 28));
     m.pad(info, 20, 12);
@@ -103,9 +110,11 @@ final class MediaStage extends Dialog {
                   WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
           top.setPadding(a.left + m.dp(6), a.top + m.dp(4), a.right + m.dp(6), m.dp(32));
           bottom.setPadding(a.left, 0, a.right, a.bottom);
-          bottom.setBackground(
-              new GradientDrawable(
-                  GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xee121218, 0x60121218, 0}));
+          if (!oled)
+            bottom.setBackground(
+                new GradientDrawable(
+                    GradientDrawable.Orientation.BOTTOM_TOP,
+                    new int[] {0xee121218, 0x60121218, 0}));
           FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) info.getLayoutParams();
           lp.setMargins(a.left + m.dp(10), a.top, a.right + m.dp(10), a.bottom + m.dp(10));
           info.setLayoutParams(lp);
@@ -139,7 +148,7 @@ final class MediaStage extends Dialog {
     button.getLayoutParams().width = m.dp(40);
     button.getLayoutParams().height = m.dp(40);
     m.pad(button, 9, 9);
-    button.setBackground(m.shape(0xee1e2026, 22));
+    button.setBackground(m.shape(tone(0xee1e2026, 0xf51b1b1b), 22));
     return button;
   }
 
@@ -157,12 +166,12 @@ final class MediaStage extends Dialog {
 
   void actions() {
     LinearLayout base = m.add(bottom, m.row());
-    base.setBackgroundColor(0xcc121218);
+    if (!oled) base.setBackgroundColor(0xcc121218);
     base.setGravity(Gravity.CENTER);
     m.pad(base, 0, 7);
     LinearLayout bar = m.put(base, m.row(), WRAP, 60, 0);
     m.pad(bar, 6, 0);
-    bar.setBackground(m.shape(0xff084987, 31));
+    bar.setBackground(m.shape(tone(0xff084987, 0xff262626), 31));
     bar.setElevation(m.dp(5));
     icon(bar, ic_share, "Share", () -> m.external(file, true));
     icon(bar, ic_lock_fill, "Copy to Secure", () -> m.secure.copy(file));
@@ -195,8 +204,8 @@ final class MediaStage extends Dialog {
                 m.toast("No compatible editor available");
               }
             });
-    edit.setBackground(m.shape(0xff533e5b, 19));
-    edit.setColorFilter(0xffffdafa);
+    edit.setBackground(m.shape(tone(0xff533e5b, 0xff383838), 19));
+    edit.setColorFilter(tone(0xffffdafa, 0xffeeeeee));
     edit.getLayoutParams().height = m.dp(54);
     edit.getLayoutParams().width = m.dp(54);
   }

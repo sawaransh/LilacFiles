@@ -10,6 +10,8 @@ Secure stores separate app-private copies. Your original stays where it was. Unl
 
 In **Settings → Privacy & Security → Secure Folder**, turn on biometric unlock and confirm your current screen lock. If prompted to enroll a biometric, return here after enrollment and enable the option. Your device PIN, pattern or password remains available as a fallback. **Set or change screen lock** changes the lock for the whole phone.
 
+In Browse, tap **Refresh** to reload a folder while keeping the first visible file in view. Each side of a split view remembers its own position. Connected folders use document IDs to find the same item after syncing.
+
 ## Landscape browsing
 
 In single-pane **Browse**, landscape windows with at least 416 dp available beside the sidebar show a folder tree. The tree follows your current storage drive. Tap an arrow to expand or collapse a branch without changing the file list. Tap a folder name to open it on the right. The two sides scroll independently. In list view, drag a file’s icon onto a folder name and confirm the destination to transfer it.
@@ -30,7 +32,7 @@ Open **Settings → Home layout**. Drag a handle to move a section and tap the e
 
 ## Default apps
 
-In **Settings → Default apps**, select Images, Videos, Audio, PDFs, Text files or Office documents. Keep the Lilac viewer, ask every time, use the external chooser or choose a compatible installed app. If an app disappears or cannot handle the format, choose another viewer. Lilac shares a temporary read-only link. Use **Open with** to override a preference once. These choices apply when opening local files in Lilac. Android controls attachments opened by other apps.
+In **Settings → Default apps**, select Images, Videos, Audio, PDFs, Text files or Office documents. Keep the Lilac viewer, ask every time, use the external chooser or choose a compatible installed app. If an app disappears or cannot handle the format, choose another viewer. When you open a local file in another viewer, Lilac grants temporary read access. The viewer receives a stable Android content URI containing the file path. Players that save bookmarks by URI can recognize the same file on later opens. Moving or renaming a file changes its address. The separate **Share** action uses a fresh link that hides the folder path. Use **Open with** to override a preference once. These choices apply when opening local files in Lilac. Android controls attachments opened by other apps.
 
 **Office documents** defaults to **Automatic**. Lilac looks for a compatible installed app. If no app can open a DOCX, XLSX or PPTX document, choose **Text preview** to read its text. To open local files this way every time, select **Text preview** in the Office preferences. In a ZIP, **Extract and open** saves a separate copy beside the archive and opens it with the same preferences.
 
@@ -48,7 +50,7 @@ Drag the handle at the edge of a long list to jump through files. The bubble sho
 
 ## Text editor
 
-Open a UTF-8 text file up to 2 MiB or choose **New → New text file** in Browse. Find moves between exact matches. Use the lower toolbar to undo or redo, or open the menu for word wrap and **Save a copy**. A dot beside the name means you have unsaved edits. Save writes the file and keeps it open. Back asks before discarding edits. If another app changes the original, save a separate copy.
+Open a UTF-8 text file up to 2 MiB or choose **New → New text file** in Browse. Find moves between exact matches. Use the lower toolbar to undo or redo, or open the menu for word wrap and **Save a copy**. Choose **More → Full screen** to hide the toolbars and system bars. Press Back to show the controls again. A dot beside the name means you have unsaved edits. Save writes the file and keeps it open. Back asks before discarding edits. If another app changes the original, save a separate copy.
 
 ## Opening attachments
 
@@ -221,7 +223,7 @@ Search by name or folder. A match brings up the entire group so you can compare 
 3. Tap a file name to open it. Tap the icon or hold the row to select it. Hold and drag across rows or tiles to select a range. Drag back to shrink it, or start on a selected item to deselect a range. Hold near the top or bottom to scroll. You can also hold another row to extend the selection. Select multiple items and use **More** for batch rename, tags, ZIP, share and invert. **Copy path** copies selected paths in order as one line of single-quoted shell arguments, for example `'/Music/Track 01.mp3' '/Music/Track 02.mp3'`.
 4. Tap the split icon to browse two folders. Tap the inactive header to switch the active panel. Hold a file icon and drag onto a folder or panel header, then choose **Copy here** or **Move here**. Alternatively select items and use the transfer button in the destination header.
 5. Open **More** to undo the last move or rename. Copies get a numbered suffix on name collisions. A stopped batch keeps already completed changes. Enable **Continue file transfers** in Background activity to switch apps during a local transfer.
-6. In **Settings → Behaviour**, choose pull-down behaviour, per-folder sorting, thumbnails and other controls. **Remember sort order per folder** keeps sorting independent while Browse uses the same list or grid layout across folders. Under **Look & Feel**, turn **Phone colours** on to replace the default lilac palette with your system colours. Choose **AMOLED** for a pure black background or **AMOLED · Monochrome** for a grayscale interface. Monochrome pauses phone colours until you change themes. **Other storage & cloud** connects Android document providers. Import a copy for local editing, then use **Save a copy to…** to export.
+6. In **Settings → Behaviour**, choose pull-down behaviour, per-folder sorting, thumbnails and other controls. **Remember sort order per folder** keeps sorting independent while Browse uses the same list or grid layout across folders. Under **Look & Feel**, turn **Phone colours** on to replace the default lilac palette with your system colours. Choose **AMOLED** for a pure black background or **AMOLED · Monochrome** for a grayscale interface. Both AMOLED options keep the media controls neutral and the Settings background black. Monochrome pauses phone colours until you change themes. **Other storage & cloud** connects Android document providers. Import a copy for local editing, then use **Save a copy to…** to export.
 
 **Before uninstalling or clearing data**, use **Settings → Data & Backup → Recover previous files** if you used Workspace in earlier versions. This copies your private files, including hidden items, into a new shared folder. **Recover previous Bin** copies deleted items separately. These options appear only when previous data exists. Restore any current Bin items you need. Lilac stores these in `.LilacBin` with original paths recorded in app preferences. Clearing data loses that mapping.
 
