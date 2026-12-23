@@ -509,7 +509,7 @@ final class CloudFolder extends BaseAdapter {
   void options(View anchor, Doc d) {
     PopupMenu menu = new PopupMenu(m, anchor);
     menu.getMenu()
-        .add(d.folder() ? "Open folder" : "Open")
+        .add(0, 1, 0, d.folder() ? "Open folder" : "Open")
         .setOnMenuItemClickListener(
             x -> {
               enter(d);
@@ -517,7 +517,7 @@ final class CloudFolder extends BaseAdapter {
             });
     if (d.mime != null && d.mime.startsWith("image/"))
       menu.getMenu()
-          .add("Open with…")
+          .add(0, 2, 0, "Open with…")
           .setOnMenuItemClickListener(
               x -> {
                 external(d);
@@ -525,7 +525,7 @@ final class CloudFolder extends BaseAdapter {
               });
     if (!d.folder())
       menu.getMenu()
-          .add("Save a copy to…")
+          .add(0, 3, 0, "Save a copy to…")
           .setOnMenuItemClickListener(
               x -> {
                 Folders.choose(
@@ -546,13 +546,13 @@ final class CloudFolder extends BaseAdapter {
               });
     if (writable && (d.flags & FLAG_SUPPORTS_RENAME) != 0)
       menu.getMenu()
-          .add("Rename")
+          .add(0, 4, 0, "Rename")
           .setOnMenuItemClickListener(
               x -> {
                 name(d);
                 return true;
               });
-    menu.show();
+    SideSheet.overflow(m, anchor, menu, d.name, m.panel, m.fg, m.chip);
   }
 
   void name(Doc d) {

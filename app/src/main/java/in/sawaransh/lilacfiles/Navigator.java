@@ -234,6 +234,7 @@ final class Navigator {
           if (Arrays.asList(
                   "fastScroll",
                   "autoDual",
+                  "splitTree",
                   "tabs",
                   "closeTab",
                   "crumbs",
@@ -251,6 +252,9 @@ final class Navigator {
     m.settingsUi.group("Folders");
     toggle(b, "lastFolder", "Back visits previous folder", false);
     toggle(b, "folderView", "Remember sort order per folder", false);
+    m.settingsUi.group("Landscape");
+    toggle(b, "splitTree", "Split folder tree", true);
+    m.hint(b, "Show a folder tree beside your files when browsing one folder in landscape.");
     toggle(b, "autoDual", "Dual panel in wide landscape windows", true);
     m.settingsUi.group("File names & thumbnails");
     toggle(b, "extension", "Show file extensions", true);

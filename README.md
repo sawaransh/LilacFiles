@@ -54,7 +54,7 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 
 1. Open the [latest GitHub release](https://github.com/sawaransh/LilacFiles/releases/latest), download the APK and tap it to open the Android installer.
 2. In Lilac Files, tap **Connect storage** and grant **All files access** to browse shared storage.
-3. Open **Browse**. In landscape, use the [folder tree](docs/guide.md#landscape-browsing) to explore a drive or tap the split icon to switch between the tree and two independent folders.
+3. Open **Browse**. In landscape, use the [folder tree](docs/guide.md#landscape-browsing) to explore a drive or tap the split icon to open two independent folders. To keep a single file list, turn off both options under **Settings → Behaviour → Landscape**.
 
 **Updates** live in **Settings → About & GitHub updates**. Prompts are on by default. Automatic downloads are optional. Android asks before installing. [How updates work →](docs/guide.md#updates)
 

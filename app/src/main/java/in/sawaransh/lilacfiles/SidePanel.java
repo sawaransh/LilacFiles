@@ -220,11 +220,7 @@ final class SidePanel {
     section("Tools");
     item(ic_storage, "Storage cleaner", false, m.tools::insights);
     item(ic_tag_outline, "File tags", false, m.organize::library);
-    LinearLayout items = links;
-    links = m.add(rail, m.col());
-    m.pad(links, 10, 4);
     item(ic_settings, "Settings", settings, settings ? m.settingsUi::back : m::settings);
-    links = items;
     ScrollView currentScroll = scroll;
     currentScroll.post(() -> currentScroll.scrollTo(0, y));
   }

@@ -12,13 +12,22 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
-/** Single-folder landscape navigation. Only open branches need a directory listing. */
+/** Landscape navigation. Probe visible rows and fully list only expanded branches. */
 final class FolderTree extends BaseAdapter {
   final Main m;
   final LinkedHashSet<File> expanded = new LinkedHashSet<>();
   final Map<File, List<File>> children = new HashMap<>();
   final Map<File, Future<?>> pending = new HashMap<>();
+  // Keep slow directory checks off the queue that opens the selected folder.
+  final ThreadPoolExecutor checks =
+      new ThreadPoolExecutor(2, 2, 15, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+  final Map<File, FutureTask<Boolean>> probes = new HashMap<>();
+  final Map<File, Boolean> branches = new HashMap<>();
   final ArrayList<File> rows = new ArrayList<>();
   File root, current, anchor;
   int offset;
@@ -28,11 +37,13 @@ final class FolderTree extends BaseAdapter {
 
   FolderTree(Main m) {
     this.m = m;
+    checks.allowCoreThreadTimeOut(true);
   }
 
   boolean enabled() {
     Configuration c = m.getResources().getConfiguration();
     return m.page == 1
+        && m.navx.pref("splitTree", true)
         && !m.navx.dual()
         && c.screenWidthDp > c.screenHeightDp
         && m.side.contentWidth() >= 416;
@@ -71,7 +82,69 @@ final class FolderTree extends BaseAdapter {
     if (paths != null) for (String path : paths) expanded.add(new File(path));
   }
 
+  static boolean visibleFolder(Path path, boolean showHidden) {
+    File f = path.toFile();
+    return !f.getName().equalsIgnoreCase(Disk.BIN)
+        && (showHidden || !f.isHidden())
+        && Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
+  }
+
+  static boolean hasChild(File folder, boolean showHidden) {
+    try (DirectoryStream<Path> stream = Files.newDirectoryStream(folder.toPath())) {
+      for (Path path : stream) {
+        if (Thread.currentThread().isInterrupted()) break;
+        if (visibleFolder(path, showHidden)) return true;
+      }
+    } catch (IOException | RuntimeException unavailable) {
+      // An unreadable branch has no usable expand action.
+    }
+    return false;
+  }
+
+  void resetChecks() {
+    for (Future<?> task : probes.values()) task.cancel(true);
+    checks.getQueue().clear();
+    probes.clear();
+    branches.clear();
+  }
+
+  void probe(File folder) {
+    if (list == null
+        || folder.equals(current)
+        || pending.containsKey(folder)
+        || probes.containsKey(folder)
+        || checks.isShutdown()) return;
+    boolean showHidden = hidden;
+    FutureTask<Boolean> task =
+        new FutureTask<>(() -> hasChild(folder, showHidden)) {
+          @Override
+          protected void done() {
+            if (isCancelled()) return;
+            m.ui.post(
+                () -> {
+                  if (!probes.remove(folder, this) || list == null) return;
+                  try {
+                    branches.put(folder, get());
+                  } catch (java.util.concurrent.ExecutionException failure) {
+                    branches.put(folder, false);
+                  } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                  }
+                  // Updating the arrow in place avoids relayout and preserves ongoing scrolling.
+                  for (int i = 0; i < list.getChildCount(); i++) {
+                    Row row = (Row) list.getChildAt(i);
+                    if (folder.equals(row.folder)) row.updateArrow();
+                  }
+                });
+          }
+        };
+    probes.put(folder, task);
+    checks.execute(task);
+  }
+
   void detach() {
+    resetChecks();
     if (list != null) {
       remember();
       list.setAdapter(null);
@@ -116,6 +189,14 @@ final class FolderTree extends BaseAdapter {
     m.pad(pair, 10, 3);
     list = m.put(pair, new ListView(m), 0, MATCH, .44f);
     list.setAccessibilityPaneTitle("Folder tree");
+    list.setRecyclerListener(
+        view -> {
+          FutureTask<Boolean> task = probes.remove(((Row) view).folder);
+          if (task != null) {
+            task.cancel(true);
+            checks.remove(task);
+          }
+        });
     list.setSelector(new ColorDrawable(0));
     list.setDivider(null);
     list.setItemsCanFocus(true);
@@ -140,6 +221,7 @@ final class FolderTree extends BaseAdapter {
 
   void prune(Set<File> removed) {
     if (list == null || removed.isEmpty()) return;
+    resetChecks();
     expanded.removeIf(f -> Deletion.contains(removed, f));
     children.keySet().removeIf(f -> Deletion.contains(removed, f));
     for (List<File> folders : children.values())
@@ -148,6 +230,7 @@ final class FolderTree extends BaseAdapter {
   }
 
   void refreshBranches() {
+    resetChecks();
     for (Future<?> task : pending.values()) task.cancel(true);
     pending.clear();
     requested = reveal = null;
@@ -169,10 +252,7 @@ final class FolderTree extends BaseAdapter {
               try (DirectoryStream<Path> stream = Files.newDirectoryStream(folder.toPath())) {
                 for (Path p : stream) {
                   if (Thread.currentThread().isInterrupted()) return;
-                  File child = p.toFile();
-                  if (!child.getName().equalsIgnoreCase(Disk.BIN)
-                      && (showHidden || !child.isHidden())
-                      && Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) found.add(child);
+                  if (visibleFolder(p, showHidden)) found.add(p.toFile());
                 }
                 found.sort(Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
               } catch (IOException | RuntimeException ex) {
@@ -186,6 +266,8 @@ final class FolderTree extends BaseAdapter {
                     if (!expanded.contains(folder)) return;
                     if (unavailable) {
                       expanded.remove(folder);
+                      children.remove(folder);
+                      branches.put(folder, false);
                       m.toast("Cannot list " + m.title(folder));
                     } else {
                       children.put(folder, found);
@@ -239,7 +321,10 @@ final class FolderTree extends BaseAdapter {
       else if (!children.get(folder).isEmpty()) reveal = children.get(folder).get(0);
     } else {
       expanded.remove(folder);
-      if (!folder.equals(current)) children.remove(folder);
+      if (!folder.equals(current)) {
+        List<File> previous = children.remove(folder);
+        if (previous != null) branches.put(folder, !previous.isEmpty());
+      }
     }
     rebuild();
   }
@@ -285,12 +370,25 @@ final class FolderTree extends BaseAdapter {
           });
     }
 
+    void updateArrow() {
+      List<File> known = children.get(folder);
+      Boolean available = known != null ? Boolean.valueOf(!known.isEmpty()) : branches.get(folder);
+      boolean expandable = Boolean.TRUE.equals(available);
+      arrow.setVisibility(expandable ? VISIBLE : INVISIBLE);
+      String hint =
+          expandable
+              ? (expanded.contains(folder) ? "Collapse " : "Expand ") + m.title(folder)
+              : null;
+      arrow.setContentDescription(hint);
+      arrow.setTooltipText(hint);
+      if (available == null) probe(folder);
+    }
+
     void bind(File f) {
       boolean same = f.equals(folder);
       folder = f;
       String text = m.title(f);
       boolean active = f.equals(current);
-      boolean leaf = children.containsKey(f) && children.get(f).isEmpty();
       boolean open = expanded.contains(f);
       int depth = f.toPath().getNameCount() - root.toPath().getNameCount();
       setPaddingRelative(
@@ -306,12 +404,10 @@ final class FolderTree extends BaseAdapter {
       name.setTextColor(active ? m.onChip : m.fg);
       icon.setImageResource(f.equals(root) ? ic_storage : active ? ic_folder_open : ic_folder_fill);
       icon.setColorFilter(active ? m.accent : m.sub);
-      arrow.setVisibility(leaf ? INVISIBLE : VISIBLE);
+      updateArrow();
       arrow.setColorFilter(active ? m.onChip : m.sub);
       arrow.setAlpha(pending.containsKey(f) ? .45f : 1f);
-      String hint = (open ? "Collapse " : "Expand ") + text;
-      arrow.setContentDescription(hint);
-      arrow.setTooltipText(hint);
+
       float angle = open ? 90 : getLayoutDirection() == LAYOUT_DIRECTION_RTL ? 180 : 0;
       arrow.animate().cancel();
       if (same && Motion.enabled())

@@ -14,11 +14,14 @@ In Browse, tap **Refresh** to reload a folder while keeping the first visible fi
 
 ## Landscape browsing
 
-In single-pane **Browse**, landscape windows with at least 416 dp available beside the sidebar show a folder tree. The tree follows your current storage drive. Tap an arrow to expand or collapse a branch without changing the file list. Tap a folder name to open it on the right. The two sides scroll independently. In list view, drag a file’s icon onto a folder name and confirm the destination to transfer it.
+In single-pane **Browse**, landscape windows with at least 416 dp available beside the sidebar show a folder tree by default. The tree follows your current storage drive. An arrow appears only when Lilac finds at least one visible subfolder. Tap an arrow to expand or collapse a branch without changing the file list. Tap a folder name to open it on the right. The two sides scroll independently. In list view, drag a file’s icon onto a folder name and confirm the destination to transfer it.
 
-If two file lists appear, tap the split icon to switch to the tree. To keep that layout on wide screens, turn off **Settings → Behaviour → Dual panel in wide landscape windows**. You can still open two folders with the split icon.
+Choose the layout in **Settings → Behaviour → Landscape**. The two switches work independently.
 
-In landscape, **Settings** slides in beside the Home panel. Collapse the panel for extra space, choose a location to leave Settings or tap **Close** to return to the previous screen. [See both layouts](screenshots/README.md#landscape).
+- Turn off **Split folder tree** to give a single file list the full browsing area on internal storage and SD cards.
+- Turn off **Dual panel in wide landscape windows** to stop a second file list from opening automatically. You can still use the split icon to open or close a second folder.
+
+In landscape, three-dot menus slide in from the side. You can open **Settings** from Home or scroll down to **Tools** in the sidebar. Collapse the panel for extra space, choose a location to leave Settings or tap **Close** to return to the previous screen. [See both layouts](screenshots/README.md#landscape).
 
 ## Customize Home
 

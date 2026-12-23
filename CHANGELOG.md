@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.3](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.3) · 2026-12-23
+
+### Landscape browsing
+
+- **Settings → Behaviour → Landscape** now has separate switches for **Split folder tree** and **Dual panel in wide landscape windows**. The tree is on by default for single-folder browsing. Turn both off for one file list across the available space on internal storage and SD cards. [#25](https://github.com/sawaransh/LilacFiles/issues/25)
+- Only folders with visible subfolders show an expand arrow. Lilac checks visible rows in the background and skips hidden folders unless you have enabled them.
+- **Settings** scrolls with the other sidebar tools. File, selection, player, connected folder and text editor menus slide in from the side in landscape.
+
 ## [2.3.2](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.2) · 2026-12-23
 
 ### Selection details, media editing and navigation

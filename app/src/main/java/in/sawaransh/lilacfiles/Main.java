@@ -527,6 +527,7 @@ public class Main extends Activity {
     if (music.player != null) music.player.owner.dismiss();
     homeIndex.invalidate();
     homeIndex.worker.shutdownNow();
+    tree.checks.shutdownNow();
     scan.shutdownNow();
     thumbs.shutdownNow();
     images.shutdownNow();
@@ -2119,6 +2120,7 @@ public class Main extends Activity {
 
   LinearLayout sheet(String title, boolean drawer) {
     close();
+    boolean fromEnd = !drawer && SideSheet.landscape(this);
     ScrollView sc = new ScrollView(this);
     View shade = new View(this);
     dialog =
@@ -2131,6 +2133,14 @@ public class Main extends Activity {
             }
             int side = frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1;
             shade.animate().alpha(0).setDuration(180).setInterpolator(Motion.EASE).start();
+            if (fromEnd) {
+              SideSheet.exit(
+                  sc,
+                  () -> {
+                    if (dialog == this) close();
+                  });
+              return;
+            }
             sc.animate()
                 .translationX(drawer ? side * sc.getWidth() : 0)
                 .translationY(drawer ? 0 : sc.getHeight())
@@ -2177,41 +2187,45 @@ public class Main extends Activity {
         });
     backdrop.accept(manager.isCrossWindowBlurEnabled());
     scrim.setOnClickListener(v -> owner.cancel());
-    GradientDrawable surface = shape(panel, 0);
-    float r = dp(30);
-    surface.setCornerRadii(
-        drawer ? new float[] {0, 0, r, r, r, r, 0, 0} : new float[] {r, r, r, r, 0, 0, 0, 0});
-    sc.setBackground(surface);
-    sc.setElevation(dp(10));
-    sc.setClipToOutline(true);
-    sc.setClickable(true);
     LinearLayout b = col();
-    b.setPadding(dp(17), dp(drawer ? 15 : 4), dp(17), dp(15));
+    b.setPadding(dp(17), dp(drawer || fromEnd ? 15 : 4), dp(17), dp(15));
     sc.addView(b);
-    FrameLayout.LayoutParams lp =
-        new FrameLayout.LayoutParams(
-            Math.min(dp(550), getResources().getDisplayMetrics().widthPixels),
-            WRAP,
-            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-    lp.bottomMargin = 0;
-    lp.topMargin = dp(36);
-    scrim.addView(sc, lp);
-    scrim.setOnApplyWindowInsetsListener(
-        (v, i) -> {
-          Insets a =
-              i.getInsets(
-                  WindowInsets.Type.systemBars()
-                      | WindowInsets.Type.ime()
-                      | WindowInsets.Type.displayCutout());
-          v.setPadding(0, drawer ? 0 : a.top, 0, 0);
-          sc.setPadding(a.left, drawer ? a.top : 0, a.right, a.bottom);
-          return i;
-        });
-    if (!drawer) {
-      LinearLayout grip = put(b, row(), MATCH, 24, 0);
-      grip.setGravity(Gravity.CENTER);
-      put(grip, new View(this), 36, 4, 0).setBackground(shape(blend(panel, sub, .42f), 2));
-      dragSheet(grip, sc, shade);
+    if (fromEnd) {
+      SideSheet.attach(this, scrim, sc, panel);
+    } else {
+      GradientDrawable surface = shape(panel, 0);
+      float r = dp(30);
+      surface.setCornerRadii(
+          drawer ? new float[] {0, 0, r, r, r, r, 0, 0} : new float[] {r, r, r, r, 0, 0, 0, 0});
+      sc.setBackground(surface);
+      sc.setElevation(dp(10));
+      sc.setClipToOutline(true);
+      sc.setClickable(true);
+      FrameLayout.LayoutParams lp =
+          new FrameLayout.LayoutParams(
+              Math.min(dp(550), getResources().getDisplayMetrics().widthPixels),
+              WRAP,
+              Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+      lp.bottomMargin = 0;
+      lp.topMargin = dp(36);
+      scrim.addView(sc, lp);
+      scrim.setOnApplyWindowInsetsListener(
+          (v, i) -> {
+            Insets a =
+                i.getInsets(
+                    WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.ime()
+                        | WindowInsets.Type.displayCutout());
+            v.setPadding(0, drawer ? 0 : a.top, 0, 0);
+            sc.setPadding(a.left, drawer ? a.top : 0, a.right, a.bottom);
+            return i;
+          });
+      if (!drawer) {
+        LinearLayout grip = put(b, row(), MATCH, 24, 0);
+        grip.setGravity(Gravity.CENTER);
+        put(grip, new View(this), 36, 4, 0).setBackground(shape(blend(panel, sub, .42f), 2));
+        dragSheet(grip, sc, shade);
+      }
     }
     LinearLayout h = add(b, row());
     gap(h, 7);
@@ -2231,6 +2245,7 @@ public class Main extends Activity {
     if (Motion.enabled())
       shade.animate().alpha(1).setDuration(190).setInterpolator(Motion.EASE).start();
     systemBars(w);
+    if (fromEnd) return b;
     int side = frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1;
     sc.addOnLayoutChangeListener(
         new View.OnLayoutChangeListener() {

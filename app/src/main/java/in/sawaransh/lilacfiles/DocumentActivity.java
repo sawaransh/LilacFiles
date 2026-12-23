@@ -354,28 +354,27 @@ public final class DocumentActivity extends Activity {
   }
 
   void menu() {
-    PopupMenu menu =
-        new PopupMenu(
-            this,
-            uri == null
-                ? header.getChildAt(header.getChildCount() - 1)
-                : tools.getChildAt(tools.getChildCount() - 1));
+    View anchor =
+        uri == null
+            ? header.getChildAt(header.getChildCount() - 1)
+            : tools.getChildAt(tools.getChildCount() - 1);
+    PopupMenu menu = new PopupMenu(this, anchor);
     menu.getMenu()
-        .add("Save a copy")
+        .add(0, 1, 0, "Save a copy")
         .setOnMenuItemClickListener(
             i -> {
               export();
               return true;
             });
     menu.getMenu()
-        .add("Full screen")
+        .add(0, 2, 0, "Full screen")
         .setOnMenuItemClickListener(
             i -> {
               fullscreen(true);
               return true;
             });
     menu.getMenu()
-        .add("Word wrap")
+        .add(0, 3, 0, "Word wrap")
         .setCheckable(true)
         .setChecked(!edit.isHorizontallyScrollable())
         .setOnMenuItemClickListener(
@@ -384,14 +383,14 @@ public final class DocumentActivity extends Activity {
               return true;
             });
     menu.getMenu()
-        .add("Select all")
+        .add(0, 4, 0, "Select all")
         .setOnMenuItemClickListener(
             i -> {
               edit.requestFocus();
               edit.selectAll();
               return true;
             });
-    menu.show();
+    SideSheet.overflow(this, anchor, menu, "Editor options", panel, fg, chip);
   }
 
   static void writeLocal(File target, byte[] before, byte[] after, boolean create)

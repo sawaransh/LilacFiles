@@ -559,10 +559,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "See the total size of selected files and folders in More → Details. Choose a"
-                  + " compatible photo or video editor and see seek times above the playback"
-                  + " buttons. The fixed bar now blends into the sidebar, with softer highlights on"
-                  + " AMOLED.");
+              "Turn off Split folder tree in Behaviour for a full-width file list. Only folders"
+                  + " with visible subfolders show arrows. Landscape menus open from the side,"
+                  + " and Settings scrolls with the sidebar tools.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

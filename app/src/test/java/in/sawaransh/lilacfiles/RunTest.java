@@ -3423,6 +3423,84 @@ public class RunTest {
 
   @Test
   @Config(qualifiers = "w892dp-h412dp-land-420dpi", sdk = 37)
+  public void landscapeMenusUseTheEndEdge() throws Exception {
+    Main m = start();
+    android.widget.LinearLayout sheet = m.sheet("File options");
+    idle();
+    assertEndPanel((View) sheet.getParent());
+    m.close();
+    File clip = new File(m.root, "Sample.mp4");
+    Assert.assertTrue(clip.createNewFile());
+    m.open(clip);
+    MediaStage stage = (MediaStage) m.dialog;
+    idle();
+    click(m, "File actions");
+    idle();
+    assertEndPanel(stage.sidePanel);
+    click(m, "All file actions");
+    idle();
+    Assert.assertNotNull(action(stage.menu, "Tags"));
+    stage.back();
+    idle();
+    Assert.assertNull(stage.menu);
+    Assert.assertSame(stage, m.dialog);
+  }
+
+  void assertEndPanel(View panel) {
+    Assert.assertNotNull(panel);
+    View parent = (View) panel.getParent();
+    Assert.assertTrue(panel.getLeft() > 0);
+    Assert.assertEquals(parent.getWidth(), panel.getRight());
+    Assert.assertEquals(parent.getHeight(), panel.getHeight());
+  }
+
+  @Test
+  public void portraitMenusStillOpenFromBottom() {
+    Main m = start();
+    View sheet = (View) m.sheet("Options").getParent();
+    idle();
+    Assert.assertTrue(sheet.getTop() > 0);
+    Assert.assertEquals(((View) sheet.getParent()).getHeight(), sheet.getBottom());
+  }
+
+  @Test
+  @Config(qualifiers = "w892dp-h412dp-land-420dpi", sdk = 37)
+  public void landscapeDocumentMenuDispatchesActions() throws Exception {
+    Main m = start();
+    File file = new File(m.root, "example.txt");
+    java.nio.file.Files.writeString(file.toPath(), "A sample document");
+    m.open(file);
+    var screen =
+        Robolectric.buildActivity(
+                DocumentActivity.class, Shadows.shadowOf(m).getNextStartedActivity())
+            .setup();
+    try {
+      DocumentActivity editor = screen.get();
+      awaitEditor(editor);
+      editor.menu();
+      idle();
+      android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+      java.util.ArrayList<View> matches = new java.util.ArrayList<>();
+      dialog
+          .getWindow()
+          .getDecorView()
+          .findViewsWithText(matches, "Select all", View.FIND_VIEWS_WITH_TEXT);
+      Assert.assertEquals(1, matches.size());
+      View select = matches.get(0);
+      Assert.assertTrue(select.isClickable());
+      assertEndPanel((View) select.getParent().getParent());
+      select.performClick();
+      idle();
+      Assert.assertFalse(dialog.isShowing());
+      Assert.assertEquals(editor.edit.length(), editor.edit.getSelectionEnd());
+      Assert.assertEquals(0, editor.edit.getSelectionStart());
+    } finally {
+      screen.pause().stop().destroy();
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "w892dp-h412dp-land-420dpi", sdk = 37)
   public void landscapeSeekNoticeClearsPlaybackControls() throws Exception {
     checkSeekFeedback();
   }
@@ -3579,9 +3657,139 @@ public class RunTest {
     for (int i = 0; i < 8; i++) {
       m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
       idle();
-      if (m.tree.pending.isEmpty()) return;
+      for (Future<?> task : new java.util.ArrayList<>(m.tree.probes.values()))
+        task.get(5, TimeUnit.SECONDS);
+      idle();
+      if (m.tree.pending.isEmpty() && m.tree.probes.isEmpty()) return;
     }
     Assert.fail("Tree did not settle");
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
+  public void treePreferenceIndependentOfDualPane() throws Exception {
+    Main m = start();
+    m.openDir(m.root);
+    treeReady(m);
+    Assert.assertTrue(m.tree.enabled());
+    m.settings();
+    click(m, "Behaviour");
+    click(m, "Split folder tree");
+    m.close();
+    idle();
+    Assert.assertFalse(m.tree.enabled());
+    Assert.assertNull(m.tree.list);
+    Assert.assertEquals(m.side.contentWidth(), m.tree.fileWidth());
+    Assert.assertTrue(m.navx.pref("autoDual", true));
+    m.navx.dualToggle();
+    Assert.assertTrue(m.navx.dual());
+    m.navx.dualToggle();
+    Assert.assertNull(m.tree.list);
+    controller.recreate();
+    m = controller.get();
+    m.openDir(m.root);
+    Assert.assertNull(m.tree.list);
+    m.settings();
+    click(m, "Behaviour");
+    click(m, "Split folder tree");
+    m.close();
+    idle();
+    treeReady(m);
+    Assert.assertNotNull(m.tree.list);
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
+  public void landscapeTreeFollowsExternalStoragePreference() throws Exception {
+    Main m = start();
+    File card = java.nio.file.Files.createTempDirectory("volume").toFile().getCanonicalFile();
+    try {
+      Assert.assertTrue(new File(card, "Camera/2026").mkdirs());
+      Assert.assertTrue(new File(card, "Empty").mkdir());
+      m.volumes.replace(
+          java.util.Map.of(card, new Volumes.Drive(card, "SD-test", "Test SD", false)));
+      m.openDir(card);
+      treeReady(m);
+      Assert.assertEquals(card, m.tree.root);
+      Assert.assertNotNull(action(m.tree.list, "Expand Camera"));
+      Assert.assertNull(action(m.tree.list, "Expand Empty"));
+      m.settings();
+      click(m, "Behaviour");
+      click(m, "Split folder tree");
+      m.close();
+      idle();
+      Assert.assertNull(m.tree.list);
+      Assert.assertEquals(card, m.dir);
+      m.openDir(m.root);
+      Assert.assertNull(m.tree.list);
+      m.openDir(card);
+      Assert.assertNull(m.tree.list);
+    } finally {
+      m.volumes.replace(java.util.Map.of());
+      Disk.erase(card);
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
+  public void landscapeProviderActionsKeepTheCloudFolderOpen() throws Exception {
+    Main m = start();
+    Robolectric.setupContentProvider(TestCloud.class, "test.documents");
+    m.providers.browse(
+        android.provider.DocumentsContract.buildTreeDocumentUri("test.documents", "root"));
+    CloudFolder f = m.providers.current;
+    f.job.get(5, TimeUnit.SECONDS);
+    idle();
+    View anchor = action(f.dialog.getWindow().getDecorView(), "Options for Receipts");
+    Assert.assertNotNull(anchor);
+    anchor.performClick();
+    idle();
+    android.app.Dialog dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    java.util.ArrayList<View> matches = new java.util.ArrayList<>();
+    dialog
+        .getWindow()
+        .getDecorView()
+        .findViewsWithText(matches, "Open folder", View.FIND_VIEWS_WITH_TEXT);
+    Assert.assertEquals(1, matches.size());
+    assertEndPanel((View) matches.get(0).getParent().getParent());
+    matches.get(0).performClick();
+    idle();
+    Assert.assertSame(f.dialog, m.dialog);
+    Assert.assertEquals("Receipts", f.here().name);
+    m.close();
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
+  public void treeOnlyOffersExpandableBranches() throws Exception {
+    Main m = start();
+    File leaf = new File(m.root, "A-leaf");
+    Assert.assertTrue(leaf.mkdir());
+    Assert.assertTrue(new File(leaf, "note.txt").createNewFile());
+    Assert.assertTrue(new File(leaf, Disk.BIN).mkdir());
+    Assert.assertTrue(new File(leaf, ".secret").mkdir());
+    m.openDir(m.root);
+    treeReady(m);
+    Assert.assertNotNull(action(m.tree.list, "Open A-leaf"));
+    Assert.assertNull(action(m.tree.list, "Expand A-leaf"));
+    Assert.assertEquals(Boolean.FALSE, m.tree.branches.get(leaf));
+    m.navx.hidden();
+    treeReady(m);
+    Assert.assertNotNull(action(m.tree.list, "Expand A-leaf"));
+    m.navx.hidden();
+    treeReady(m);
+    Assert.assertNull(action(m.tree.list, "Expand A-leaf"));
+    File added = new File(leaf, "Child");
+    Assert.assertTrue(added.mkdir());
+    m.refreshFiles();
+    treeReady(m);
+    Assert.assertTrue(action(m.tree.list, "Expand A-leaf").performClick());
+    treeReady(m);
+    Assert.assertTrue(m.tree.rows.contains(added));
+    Assert.assertTrue(added.delete());
+    m.tree.prune(java.util.Collections.singleton(added));
+    treeReady(m);
+    Assert.assertNull(action(m.tree.list, "Collapse A-leaf"));
   }
 
   @Test
@@ -3608,6 +3816,7 @@ public class RunTest {
     Assert.assertTrue(m.tree.rows.contains(child));
     Assert.assertFalse(m.tree.rows.contains(hidden));
     Assert.assertFalse(m.tree.rows.contains(new File(parent, Disk.BIN)));
+    Assert.assertNull(action(m.tree.list, "Expand Drafts"));
     Assert.assertTrue(action(m.tree.list, "Open Drafts").performClick());
     treeReady(m);
     Assert.assertEquals(child, m.dir);
@@ -3716,6 +3925,7 @@ public class RunTest {
     Assert.assertTrue(action(m.side.rail, "Images").performClick());
     Assert.assertEquals(4, m.page);
     Assert.assertTrue(m.selected.isEmpty());
+    Assert.assertNotNull(action(m.side.scroll, "Settings"));
     Assert.assertTrue(action(m.side.rail, "Settings").performClick());
     click(m, "Default apps");
     controller.recreate();

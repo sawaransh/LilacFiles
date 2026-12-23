@@ -23,6 +23,7 @@ final class MediaStage extends Dialog {
   PhotoSurface photo;
   Movie movie;
   FrameLayout menu;
+  View sidePanel;
   ScrollView videoOptions;
   boolean visible = true, closing;
   final Runnable hideNotice;
@@ -218,6 +219,27 @@ final class MediaStage extends Dialog {
     ScrollView scroll = m.add(panel, new ScrollView(m));
     LinearLayout body = m.col();
     scroll.addView(body);
+    if (SideSheet.landscape(m)) {
+      sidePanel = panel;
+      SideSheet.attach(m, overlay, panel, m.panel);
+      // The viewer keeps white system icons over its dark canvas, even in the light theme.
+      if (!m.dark) {
+        GradientDrawable statusShade =
+            new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xa8000000, 0x8c000000, 0});
+        overlay.setOnApplyWindowInsetsListener(
+            (v, insets) -> {
+              int top = insets.getInsets(WindowInsets.Type.statusBars()).top;
+              statusShade.setSize(MATCH, top == 0 ? 0 : top + m.dp(8));
+              v.setForeground(statusShade);
+              v.setForegroundGravity(Gravity.TOP | Gravity.FILL_HORIZONTAL);
+              return insets;
+            });
+      }
+      root.addView(overlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+      overlay.requestApplyInsets();
+      return body;
+    }
     FrameLayout.LayoutParams params =
         new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
     overlay.addView(panel, params);
@@ -241,6 +263,11 @@ final class MediaStage extends Dialog {
 
   void fileActions(View anchor) {
     if (menu != null) return;
+    if (SideSheet.landscape(m)) {
+      LinearLayout items = actionPanel("File actions", "Close actions");
+      fileItems(items, (ScrollView) items.getParent(), true);
+      return;
+    }
     if (movie != null) root.removeCallbacks(movie.hide);
     menu = new FrameLayout(m);
     menu.setOnClickListener(v -> hideMenu());
@@ -262,6 +289,31 @@ final class MediaStage extends Dialog {
     params.setMarginEnd(rtl ? pos[0] : root.getWidth() - pos[0] - anchor.getWidth());
     menu.addView(panel, params);
     root.addView(menu, new FrameLayout.LayoutParams(MATCH, MATCH));
+    fileItems(items, panel, false);
+    panel.addOnLayoutChangeListener(
+        new View.OnLayoutChangeListener() {
+          public void onLayoutChange(
+              View v, int l, int t, int r, int b, int a, int c, int d, int e) {
+            v.removeOnLayoutChangeListener(this);
+            if (!Motion.enabled()) return;
+            int w = v.getWidth(), h = v.getHeight(), start = m.dp(42);
+            Rect small = new Rect(rtl ? 0 : w - start, 0, rtl ? start : w, start);
+            v.setClipBounds(small);
+            android.animation.ObjectAnimator reveal =
+                android.animation.ObjectAnimator.ofObject(
+                    v,
+                    "clipBounds",
+                    new android.animation.RectEvaluator(),
+                    small,
+                    new Rect(0, 0, w, h));
+            reveal.setInterpolator(Motion.EASE);
+            reveal.setDuration(210);
+            reveal.start();
+          }
+        });
+  }
+
+  void fileItems(LinearLayout items, ScrollView panel, boolean hasHeader) {
     File target = file;
     if (movie != null) {
       m.option(items, ic_rotate_right, "Rotate playback", () -> {});
@@ -315,31 +367,10 @@ final class MediaStage extends Dialog {
         "All file actions",
         () -> {
           items.removeAllViews();
-          m.optionRow(items, ic_close, "Close actions", this::hideMenu);
+          if (!hasHeader) m.optionRow(items, ic_close, "Close actions", this::hideMenu);
           m.populateMenu(items, target);
           panel.scrollTo(0, 0);
           Motion.fade(items);
-        });
-    panel.addOnLayoutChangeListener(
-        new View.OnLayoutChangeListener() {
-          public void onLayoutChange(
-              View v, int l, int t, int r, int b, int a, int c, int d, int e) {
-            v.removeOnLayoutChangeListener(this);
-            if (!Motion.enabled()) return;
-            int w = v.getWidth(), h = v.getHeight(), start = m.dp(42);
-            Rect small = new Rect(rtl ? 0 : w - start, 0, rtl ? start : w, start);
-            v.setClipBounds(small);
-            android.animation.ObjectAnimator reveal =
-                android.animation.ObjectAnimator.ofObject(
-                    v,
-                    "clipBounds",
-                    new android.animation.RectEvaluator(),
-                    small,
-                    new Rect(0, 0, w, h));
-            reveal.setInterpolator(Motion.EASE);
-            reveal.setDuration(210);
-            reveal.start();
-          }
         });
   }
 
@@ -405,8 +436,15 @@ final class MediaStage extends Dialog {
 
   void hideMenu() {
     videoOptions = null;
-    root.removeView(menu);
+    FrameLayout closingMenu = menu;
     menu = null;
+    if (sidePanel != null) {
+      View panel = sidePanel;
+      sidePanel = null;
+      closingMenu.setOnClickListener(null);
+      closingMenu.animate().alpha(0).setDuration(180).start();
+      SideSheet.exit(panel, () -> root.removeView(closingMenu));
+    } else root.removeView(closingMenu);
     if (movie != null) movie.scheduleHide();
   }
 
