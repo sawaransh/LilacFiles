@@ -14,6 +14,14 @@
    <action android:name="android.intent.action.VIEW"/>
    <data android:scheme="content" android:mimeType="*/*"/>
   </intent>
+  <intent>
+   <action android:name="android.intent.action.EDIT"/>
+   <data android:scheme="content" android:mimeType="image/*"/>
+  </intent>
+  <intent>
+   <action android:name="android.intent.action.EDIT"/>
+   <data android:scheme="content" android:mimeType="video/*"/>
+  </intent>
  </queries>
  <application android:label="Lilac Files" android:theme="@style/App" android:allowBackup="false" android:icon="@mipmap/lilac" android:roundIcon="@mipmap/lilac" android:supportsRtl="true" android:enableOnBackInvokedCallback="true">
   <activity android:name=".Main" android:launchMode="singleTop" android:exported="true" android:windowSoftInputMode="adjustResize">

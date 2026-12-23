@@ -2127,6 +2127,54 @@ public class RunTest {
   }
 
   @Test
+  public void selectionDetailsIncludesNestedItemsOnce() throws Exception {
+    Main m = start();
+    File parent = new File(m.root, "Team"), nested = new File(parent, "Notes");
+    Assert.assertTrue(nested.mkdirs());
+    File file = new File(nested, "draft.txt"), hidden = new File(parent, ".settings");
+    java.nio.file.Files.write(file.toPath(), new byte[21]);
+    java.nio.file.Files.write(hidden.toPath(), new byte[10]);
+    File bin = new File(parent, Disk.BIN);
+    Assert.assertTrue(bin.mkdir());
+    java.nio.file.Files.write(new File(bin, "old").toPath(), new byte[500]);
+    java.util.List<File> selected = java.util.Arrays.asList(file, parent, nested, file);
+    SelectionDetails.Total t = new SelectionDetails(selected, null).measure();
+    Assert.assertEquals(31, t.bytes);
+    Assert.assertEquals(2, t.files);
+    Assert.assertEquals(2, t.folders);
+    Assert.assertEquals(0, t.skipped);
+    m.selected.addAll(selected);
+    m.selectionOptions();
+    click(m, "Details");
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    java.util.ArrayList<View> matches = new java.util.ArrayList<>();
+    m.dialog
+        .getWindow()
+        .getDecorView()
+        .findViewsWithText(matches, "31 bytes", View.FIND_VIEWS_WITH_TEXT);
+    Assert.assertEquals(1, matches.size());
+    m.close();
+    Assert.assertEquals(3, m.selected.size());
+  }
+
+  @Test
+  public void selectionDetailsSkipsLinksAndMissingFiles() throws Exception {
+    Main m = start();
+    File folder = new File(m.root, "Album");
+    Assert.assertTrue(folder.mkdir());
+    java.nio.file.Files.write(new File(folder, "readme").toPath(), new byte[42]);
+    java.nio.file.Files.createSymbolicLink(new File(folder, "cycle").toPath(), folder.toPath());
+    SelectionDetails.Total t =
+        new SelectionDetails(java.util.List.of(folder, new File(m.root, "missing")), null)
+            .measure();
+    Assert.assertEquals(42, t.bytes);
+    Assert.assertEquals(2, t.skipped);
+    Assert.assertEquals(1, t.folders);
+    Assert.assertEquals(1, t.files);
+  }
+
+  @Test
   public void multiPath() throws Exception {
     Main m = start();
     m.selected.add(new File("/b/one two"));
@@ -2817,6 +2865,25 @@ public class RunTest {
   }
 
   @Test
+  @Config(qualifiers = "w1280dp-h800dp-land-320dpi", sdk = 37)
+  public void fixedDockMatchesRailAndUsesSoftAmoledHighlights() throws Exception {
+    Main m = start();
+    for (int mode : new int[] {1, 2, 3, 4}) {
+      m.prefs.edit().putInt("mode", mode).putBoolean("floatingDock", false).apply();
+      m.colors();
+      m.go(2);
+      idle();
+      Assert.assertTrue(m.side.wide());
+      Assert.assertEquals(m.panel, m.dockMotion.surface());
+      Assert.assertEquals(mode >= 3 ? m.chip : m.accent, m.dockMotion.highlight);
+      Assert.assertEquals(mode >= 3 ? m.accent : m.onAccent, m.dockMotion.onHighlight);
+      snap(m, "fixedRail" + mode);
+      m.dockMotion.fixed = 0;
+      Assert.assertEquals(m.raised, m.dockMotion.surface());
+    }
+  }
+
+  @Test
   public void fixedDockRespectsInsetsAndPersists() throws Exception {
     Main m = start();
     snap(m, "beforeFixed");
@@ -3298,6 +3365,66 @@ public class RunTest {
     waitJob(m);
     Assert.assertTrue(new File(destination, source.getName()).exists());
     Assert.assertFalse(m.busy);
+  }
+
+  @Test
+  public void editorRequiresSpecificMediaSupport() throws Exception {
+    android.content.IntentFilter generic =
+        new android.content.IntentFilter(android.content.Intent.ACTION_EDIT, "*/*");
+    android.content.IntentFilter image =
+        new android.content.IntentFilter(android.content.Intent.ACTION_EDIT, "image/*");
+    android.content.IntentFilter video =
+        new android.content.IntentFilter(android.content.Intent.ACTION_EDIT, "video/mp4");
+    Assert.assertFalse(MediaEditors.accepts(generic, "image/png"));
+    Assert.assertFalse(MediaEditors.accepts(generic, "video/mp4"));
+    Assert.assertTrue(MediaEditors.accepts(image, "image/png"));
+    Assert.assertFalse(MediaEditors.accepts(image, "video/mp4"));
+    Assert.assertTrue(MediaEditors.accepts(video, "video/mp4"));
+    Assert.assertFalse(MediaEditors.accepts(video, "video/webm"));
+    Assert.assertFalse(MediaEditors.accepts(null, "video/mp4"));
+    Main m = start();
+    File local = new File(m.root, "unindexed.mp4");
+    Assert.assertTrue(local.createNewFile());
+    android.net.Uri uri = MediaEditors.source(m, local, "video/mp4");
+    Assert.assertEquals(m.getPackageName() + ".read", uri.getAuthority());
+    android.content.Intent request = MediaEditors.edit(uri, "video/mp4");
+    Assert.assertEquals(android.content.Intent.ACTION_EDIT, request.getAction());
+    Assert.assertEquals(uri, request.getData());
+    Assert.assertEquals("video/mp4", request.getType());
+    Assert.assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, request.getFlags());
+  }
+
+  void checkSeekFeedback() throws Exception {
+    Main m = start();
+    File clip = new File(m.root, "Clip.mp4");
+    Assert.assertTrue(clip.createNewFile());
+    m.open(clip);
+    MediaStage stage = (MediaStage) m.dialog;
+    idle();
+    stage.notifyUser("01:23");
+    idle();
+    Assert.assertEquals(View.VISIBLE, stage.notice.getVisibility());
+    Assert.assertTrue(stage.notice.getHeight() > 0);
+    Assert.assertTrue(
+        stage.notice.getY() + stage.notice.getHeight() < stage.movie.transport.getY());
+    Assert.assertTrue(stage.notice.getY() > 0);
+    click(m, "Edit a copy");
+    idle();
+    Assert.assertNotNull(stage.menu);
+    stage.back();
+    Assert.assertNull(stage.menu);
+    Assert.assertSame(stage, m.dialog);
+  }
+
+  @Test
+  public void seekNoticeClearsPlaybackControls() throws Exception {
+    checkSeekFeedback();
+  }
+
+  @Test
+  @Config(qualifiers = "w892dp-h412dp-land-420dpi", sdk = 37)
+  public void landscapeSeekNoticeClearsPlaybackControls() throws Exception {
+    checkSeekFeedback();
   }
 
   @Test

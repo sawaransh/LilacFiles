@@ -98,6 +98,11 @@ final class MediaStage extends Dialog {
     info.setVisibility(View.GONE);
     info.setClickable(true);
     root.addView(notice, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER));
+    if (Disk.fileKind(f) == 1) {
+      // Keep transient feedback above the transport, even when the controls auto-hide.
+      notice.addOnLayoutChangeListener(
+          (v, l, t, r, b, oldL, oldT, oldR, oldB) -> v.setTranslationY(-m.dp(36) - (b - t) / 2f));
+    }
     root.addView(top, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP));
     root.addView(bottom, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM));
     root.addView(
@@ -187,27 +192,51 @@ final class MediaStage extends Dialog {
     updateHeart();
     icon(bar, ic_delete, "Move to bin", this::confirmDelete);
     m.gap(base, 9);
-    ImageView edit =
-        icon(
-            base,
-            ic_brush,
-            "Edit a copy",
-            () -> {
-              try {
-                android.net.Uri uri = Reader.grant(m, file);
-                android.content.Intent intent =
-                    new android.content.Intent(android.content.Intent.ACTION_EDIT)
-                        .setDataAndType(uri, Reader.mime(file))
-                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                m.startActivity(android.content.Intent.createChooser(intent, "Edit a copy"));
-              } catch (Exception e) {
-                m.toast("No compatible editor available");
-              }
-            });
+    ImageView edit = icon(base, ic_brush, "Edit a copy", () -> MediaEditors.show(this));
     edit.setBackground(m.shape(tone(0xff533e5b, 0xff383838), 19));
     edit.setColorFilter(tone(0xffffdafa, 0xffeeeeee));
     edit.getLayoutParams().height = m.dp(54);
     edit.getLayoutParams().width = m.dp(54);
+  }
+
+  LinearLayout actionPanel(String heading, String closeLabel) {
+    if (movie != null) root.removeCallbacks(movie.hide);
+    hideNotice.run();
+    FrameLayout overlay = new FrameLayout(m);
+    menu = overlay;
+    overlay.setBackgroundColor(0x78000000);
+    overlay.setOnClickListener(v -> hideMenu());
+    LinearLayout panel = m.col();
+    panel.setClickable(true);
+    panel.setBackground(m.shape(m.bg, 28));
+    panel.setClipToOutline(true);
+    m.pad(panel, 14, 10);
+    LinearLayout title = m.add(panel, m.row());
+    m.pad(title, 8, 0);
+    m.put(title, m.label(heading, 20, m.fg, true), 0, WRAP, 1);
+    m.button(title, ic_close, closeLabel, this::hideMenu);
+    ScrollView scroll = m.add(panel, new ScrollView(m));
+    LinearLayout body = m.col();
+    scroll.addView(body);
+    FrameLayout.LayoutParams params =
+        new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    overlay.addView(panel, params);
+    overlay.setOnApplyWindowInsetsListener(
+        (v, i) -> {
+          Insets bars =
+              i.getInsetsIgnoringVisibility(
+                  WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+          int gap = m.dp(12);
+          int width = m.getWindowManager().getCurrentWindowMetrics().getBounds().width();
+          int extra = Math.max(0, (width - bars.left - bars.right - m.dp(480)) / 2);
+          v.setPadding(
+              bars.left + gap + extra, bars.top + gap, bars.right + gap + extra, bars.bottom + gap);
+          return i;
+        });
+    root.addView(overlay, new FrameLayout.LayoutParams(MATCH, MATCH));
+    overlay.requestApplyInsets();
+    Motion.enter(panel, 0, m.dp(22));
+    return body;
   }
 
   void fileActions(View anchor) {

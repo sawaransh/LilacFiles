@@ -3,7 +3,6 @@ package in.sawaransh.lilacfiles;
 import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
-import android.graphics.Insets;
 import android.view.*;
 import android.widget.*;
 
@@ -23,44 +22,9 @@ final class VideoSettings {
 
   static void show(MediaStage s) {
     if (s.menu != null || s.movie == null || s.movie.dead) return;
-    Main m = s.m;
-    s.root.removeCallbacks(s.movie.hide);
-    FrameLayout overlay = new FrameLayout(m);
-    s.menu = overlay;
-    overlay.setBackgroundColor(0x78000000);
-    overlay.setOnClickListener(v -> s.hideMenu());
-    LinearLayout panel = m.col();
-    panel.setClickable(true);
-    panel.setBackground(m.shape(m.bg, 28));
-    panel.setClipToOutline(true);
-    m.pad(panel, 14, 10);
-    LinearLayout title = m.add(panel, m.row());
-    m.pad(title, 8, 0);
-    m.put(title, m.label("Video settings", 20, m.fg, true), 0, WRAP, 1);
-    m.button(title, ic_close, "Close video settings", s::hideMenu);
-    ScrollView scroll = m.add(panel, new ScrollView(m));
-    s.videoOptions = scroll;
-    LinearLayout body = m.col();
-    scroll.addView(body);
-    draw(m, body, overlay);
-    FrameLayout.LayoutParams params =
-        new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-    overlay.addView(panel, params);
-    overlay.setOnApplyWindowInsetsListener(
-        (v, i) -> {
-          Insets bars =
-              i.getInsetsIgnoringVisibility(
-                  WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-          int gap = m.dp(12);
-          int width = m.getWindowManager().getCurrentWindowMetrics().getBounds().width();
-          int extra = Math.max(0, (width - bars.left - bars.right - m.dp(480)) / 2);
-          v.setPadding(
-              bars.left + gap + extra, bars.top + gap, bars.right + gap + extra, bars.bottom + gap);
-          return i;
-        });
-    s.root.addView(overlay, new FrameLayout.LayoutParams(MATCH, MATCH));
-    overlay.requestApplyInsets();
-    Motion.enter(panel, 0, m.dp(22));
+    LinearLayout body = s.actionPanel("Video settings", "Close video settings");
+    s.videoOptions = (ScrollView) body.getParent();
+    draw(s.m, body, s.menu);
   }
 
   static void draw(Main m, LinearLayout box, ViewGroup container) {

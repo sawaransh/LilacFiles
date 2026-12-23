@@ -1,6 +1,9 @@
 package in.sawaransh.lilacfiles;
 
 import android.animation.ValueAnimator;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.view.View;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.*;
@@ -20,6 +23,31 @@ final class DockMotion {
   }
 
   float fixed;
+  int highlight, onHighlight;
+  private final Path corner = new Path();
+  private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+  int surface() {
+    return fixed > 0 && m.side.wide() ? m.blend(m.raised, m.panel, fixed) : m.raised;
+  }
+
+  // Round only the inside join with the rail. Mirroring keeps the radius on the start edge.
+  void drawJoin(Canvas canvas, int edge, int width, boolean rtl) {
+    if (fixed <= 0 || !m.side.wide()) return;
+    float r = m.dp(20) * fixed;
+    int save = canvas.save();
+    canvas.translate(rtl ? width : 0, edge);
+    if (rtl) canvas.scale(-1, 1);
+    corner.rewind();
+    corner.moveTo(0, -r);
+    corner.cubicTo(0, -.448f * r, .448f * r, 0, r, 0);
+    corner.lineTo(0, 0);
+    corner.close();
+    fill.setColor(surface());
+    canvas.drawPath(corner, fill);
+    canvas.restoreToCount(save);
+  }
+
   private ValueAnimator transition;
   private final Set<View> scrollables = Collections.newSetFromMap(new WeakHashMap<>());
 
@@ -60,7 +88,7 @@ final class DockMotion {
       m.dock.invalidate();
       // Crossfade the scrolling scrim into the full-width fixed surface.
       m.footer.getBackground().setAlpha(Math.round(255 * floating));
-      holder.setBackgroundColor((m.raised & 0xffffff) | (Math.round(255 * fixed) << 24));
+      holder.setBackgroundColor((surface() & 0xffffff) | (Math.round(255 * fixed) << 24));
     }
     LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) m.footer.getLayoutParams();
     lp.topMargin =

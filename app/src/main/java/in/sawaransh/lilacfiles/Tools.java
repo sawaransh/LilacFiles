@@ -207,6 +207,7 @@ final class Tools {
 
   void batch(List<File> files) {
     LinearLayout l = m.sheet("Selection");
+    m.option(l, ic_info, "Details", () -> SelectionDetails.show(m, files));
     if (m.page == 1) {
       m.option(l, ic_content_copy, "Copy", () -> m.chooseDestination(files, false));
       m.option(l, ic_delete, "Move to bin", () -> m.remove(files, false));

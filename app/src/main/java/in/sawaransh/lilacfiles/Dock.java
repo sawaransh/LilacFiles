@@ -291,7 +291,7 @@ final class Dock extends LinearLayout {
         pose.size[id] = size;
         pose.label[id] = Math.max(0, 2 * k - 1);
       }
-      pose.icon(id, cx, m.blend(m.sub, m.onAccent, k), 1);
+      pose.icon(id, cx, m.blend(m.sub, m.dockMotion.onHighlight, k), 1);
     }
   }
 
@@ -313,7 +313,7 @@ final class Dock extends LinearLayout {
       pose.icon(
           slots[i],
           x,
-          accent ? m.onAccent : m.fg,
+          accent ? m.dockMotion.onHighlight : m.fg,
           tools && !selection && !getChildAt(i).isEnabled() ? .38f : 1);
     }
   }
@@ -343,7 +343,7 @@ final class Dock extends LinearLayout {
       outlineInset = inset;
       invalidateOutline();
     }
-    paint.setColor(m.raised);
+    paint.setColor(m.dockMotion.surface());
     float corner = mid * (1 - m.dockMotion.fixed);
     c.drawRoundRect(
         center - current.width / 2,
@@ -354,7 +354,7 @@ final class Dock extends LinearLayout {
         corner,
         paint);
     float x = center + sign * current.focus;
-    paint.setColor(m.accent);
+    paint.setColor(m.dockMotion.highlight);
     paint.setAlpha(Math.round(255 * current.opacity));
     c.drawRoundRect(
         x - current.radius, pad, x + current.radius, getHeight() - pad, mid, mid, paint);
@@ -365,7 +365,7 @@ final class Dock extends LinearLayout {
       float cx = center + sign * current.x[id];
       if (id < pages.length && current.label[id] > 0) {
         text.setTextSize(current.size[id]);
-        text.setColor(m.onAccent);
+        text.setColor(m.dockMotion.onHighlight);
         text.setAlpha(Math.round(255 * current.label[id]));
         c.drawText(
             labels[id],

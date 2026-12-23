@@ -125,7 +125,10 @@ final class Movie {
           }
 
           public void onProgressChanged(SeekBar b, int value, boolean user) {
-            if (user) clock(value);
+            if (user) {
+              clock(value);
+              if (scrubbing) s.notifyUser(stamp(value));
+            }
           }
 
           public void onStopTrackingTouch(SeekBar b) {

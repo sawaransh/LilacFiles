@@ -307,14 +307,18 @@ public class Main extends Activity {
           @Override
           protected void dispatchDraw(Canvas canvas) {
             // Carry the dock surface under the system bars, keeping the buttons inside safe bounds.
+            int edge = -1;
             if (dock != null && dockMotion.fixed > 0 && dock.getParent() != null) {
+              edge = footer.getTop() + ((View) dock.getParent()).getTop();
               int save = canvas.save();
-              canvas.clipRect(
-                  0, footer.getTop() + ((View) dock.getParent()).getTop(), getWidth(), getHeight());
-              canvas.drawColor(blend(bg, raised, dockMotion.fixed));
+              canvas.clipRect(0, edge, getWidth(), getHeight());
+              canvas.drawColor(blend(bg, dockMotion.surface(), dockMotion.fixed));
               canvas.restoreToCount(save);
             }
             super.dispatchDraw(canvas);
+            if (edge > 0)
+              dockMotion.drawJoin(
+                  canvas, edge, getWidth(), getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
           }
         };
     frame.setOrientation(LinearLayout.VERTICAL);
@@ -602,6 +606,8 @@ public class Main extends Activity {
     chip = mode >= 3 ? 0xff343434 : blend(bg, accent, dark ? .25f : .19f);
     onChip = mode >= 3 ? fg : blend(fg, accent, .38f);
     onAccent = mode >= 3 ? 0xff161616 : dark ? 0xff211931 : Color.WHITE;
+    dockMotion.highlight = mode >= 3 ? chip : accent;
+    dockMotion.onHighlight = mode >= 3 ? accent : onAccent;
     pastels =
         new int[] {
           0xffd7e7ff, 0xffffdbe6, 0xfff8e7b6, 0xffd0efdc, 0xffeadfff, 0xfffddfc9, 0xffe4e5ed
@@ -2672,10 +2678,16 @@ public class Main extends Activity {
         ic_info,
         "Details",
         () -> {
+          if (f.isDirectory()) {
+            SelectionDetails.show(this, one);
+            return;
+          }
           LinearLayout info = sheet(f.getName());
           hint(
               info,
-              (f.isDirectory() ? "Folder" : Reader.mime(f) + "   ·   " + size(f.length()))
+              Reader.mime(f)
+                  + "   ·   "
+                  + size(f.length())
                   + "\n\n"
                   + f.getPath()
                   + "\n\nModified "

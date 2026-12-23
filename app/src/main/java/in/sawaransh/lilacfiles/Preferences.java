@@ -559,9 +559,10 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Keep your place when refreshing folders. External players can recognize reopened"
-                  + " files. Settings fills the screen, AMOLED media controls use neutral colours"
-                  + " and the editor has a full-screen option.");
+              "See the total size of selected files and folders in More → Details. Choose a"
+                  + " compatible photo or video editor and see seek times above the playback"
+                  + " buttons. The fixed bar now blends into the sidebar, with softer highlights on"
+                  + " AMOLED.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

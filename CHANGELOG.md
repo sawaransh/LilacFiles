@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.2](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.2) · 2026-12-23
+
+### Selection details, media editing and navigation
+
+- Select files or folders and open **More → Details** for the combined size, exact byte count and item counts. Lilac counts nested selections once and flags incomplete totals. [#22](https://github.com/sawaransh/LilacFiles/issues/22)
+- The seek time now appears above the playback controls. **Edit a copy** lists apps that advertise support for the photo or video type. Use **Share to another app** for editors that accept imports. [#23](https://github.com/sawaransh/LilacFiles/issues/23)
+- The fixed bottom bar now matches the sidebar and rounds the inside corner where they meet. Both AMOLED themes use a softer highlight for the active item. [#24](https://github.com/sawaransh/LilacFiles/issues/24)
+
 ## [2.3.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.1) · 2026-12-23
 
 ### External players and the text editor

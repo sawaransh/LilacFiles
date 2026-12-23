@@ -60,6 +60,8 @@ Lilac reads the shared file using the sender’s temporary permission. Save a co
 
 ## Customize the bars
 
+Turn off **Floating navigation bar** in **Settings → Navigation bars** to dock the bar at the bottom. On wide screens the fixed bar matches the sidebar. Both AMOLED themes use a softer selection highlight.
+
 In **Settings → Navigation bars**, open **Main navigation** or **Browse tools**. Drag the dotted handle to change the order. Switch a row off to move it to Available. Enable a replacement there. Home and Browse stay available. Browse supports one to seven tools. Reset to default restores just the bar you are editing.
 
 ## Google Drive backup and import
@@ -114,6 +116,8 @@ Tap a local APK to open Android’s installation prompt. Android may ask whether
 
 Images and Videos open newest first by modification time. Use the folder button to browse the corresponding folders. Tap a media tile to open it or hold to select. In the viewer, tap to hide controls, use the info button for dimensions and file details, or open the overflow menu for file operations.
 
+Tap the brush (**Edit a copy**) to choose an installed editor that supports the photo or video type. Lilac supplies read access to the file. Save a copy in the editor to keep your changes. If your editor only imports media through sharing, try **Share to another app**.
+
 Swipe between photos, double-tap or pinch to zoom, swipe up at normal zoom for details and down to return. Large images are sampled to fit a bounded memory budget. Animated formats show a still preview.
 
 By default, double-tap either side to jump ten seconds. Drag horizontally to scrub, vertically on the left for brightness, or vertically on the right for player volume. Tap the gear to swap sides, set the skip interval (5–30 seconds), adjust the seek distance for a full-width swipe (30 seconds to 5 minutes), or keep controls visible. The on-screen rewind and forward buttons always jump ten seconds. Turn **Fast seeking** off for finer control over long jumps. The speed button cycles through rates. Captions depend on tracks exposed by the Android player.
@@ -141,6 +145,8 @@ Open **Player options → Edit track** for an MP3 with standard ID3v2.3 or v2.4 
 ## Selection and gestures
 
 Long-press a file under **Recent files** on Home to start selection. A banner at the top shows the selection count. Tap additional rows to select them. The bottom bar offers Copy, Move, Select all, Bin and More. Select all applies only to the displayed recent files. Press Back to clear the selection.
+
+For the combined size of selected files and folders, open **More → Details**. The total includes hidden files inside folders. Selecting a folder and one of its contents counts that file once. If any entries are unavailable or linked, the sheet shows a partial total. Dismiss the sheet to stop calculating and keep your selection.
 
 Pinch inward in a grid to fit more files per row. Spread two fingers to enlarge the tiles. Gallery and file grids remember separate column counts. To turn this off, go to **Settings → Behaviour → Pinch to resize grids**. Pinching is inactive in split view, lists and selection mode.
 
