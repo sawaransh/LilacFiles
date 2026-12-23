@@ -34,7 +34,8 @@ final class Shortcut {
   }
 
   static Shortcut connected(Main m, Uri tree) {
-    return new Shortcut(m, "tree:" + tree, m.providers.title(tree), ic_folder_shared);
+    int icon = "com.termux.documents".equals(tree.getAuthority()) ? ic_terminal : ic_folder_shared;
+    return new Shortcut(m, "tree:" + tree, m.providers.title(tree), icon);
   }
 
   static Shortcut bookmark(Main m, File f) {

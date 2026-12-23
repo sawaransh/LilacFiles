@@ -636,11 +636,17 @@ final class CloudFolder extends BaseAdapter {
     row.setGravity(Gravity.CENTER);
     m.pad(row, 14, 12);
     row.setBackground(m.shape(m.panel, 20));
-    int icon = doc.folder() ? ic_folder_fill : m.symbols[Disk.fileKind(new File(doc.name))];
-    ImageView image = m.put(row, m.icon(icon, m.accent), tiles ? 60 : 40, tiles ? 60 : 40, 0);
-    image.setBackground(m.shape(m.chip, 14));
-    m.pad(image, 8, 8);
-    if ((doc.flags & FLAG_SUPPORTS_THUMBNAIL) != 0 && m.navx.pref("thumb", true)) {
+    boolean folder = doc.folder();
+    int icon = folder ? ic_folder_fill : m.symbols[Disk.fileKind(new File(doc.name))];
+    int size = folder ? (tiles ? 70 : 48) : (tiles ? 60 : 40);
+    ImageView image = m.put(row, m.icon(icon, m.accent), size, size, 0);
+    if (folder) {
+      m.organize.styleImage(image, 0, tiles);
+    } else {
+      image.setBackground(m.shape(m.chip, 14));
+      m.pad(image, 8, 8);
+    }
+    if (!folder && (doc.flags & FLAG_SUPPORTS_THUMBNAIL) != 0 && m.navx.pref("thumb", true)) {
       Uri target = uri(doc);
       m.thumbs.submit(
           () -> {

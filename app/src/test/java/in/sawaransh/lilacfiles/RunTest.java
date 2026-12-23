@@ -4286,6 +4286,41 @@ public class RunTest {
   }
 
   @Test
+  public void termuxUsesTerminalShortcutAndPlainStorageFolders() throws Exception {
+    Main m = start();
+    Robolectric.setupContentProvider(TestCloud.class, "com.termux.documents");
+    android.net.Uri tree =
+        android.provider.DocumentsContract.buildTreeDocumentUri("com.termux.documents", "root");
+    m.providers.remember(tree, "home");
+    Shortcut shortcut = Shortcut.connected(m, tree);
+    Assert.assertEquals(R.drawable.ic_terminal, shortcut.icon());
+    shortcut.edit(false);
+    editShortcut(m, "Shell", "Folder icon");
+    Assert.assertEquals(R.drawable.ic_folder_open, Shortcut.connected(m, tree).icon());
+    android.net.Uri other =
+        android.provider.DocumentsContract.buildTreeDocumentUri("test.cloud", "root");
+    m.providers.remember(other, "Termux");
+    Assert.assertEquals(R.drawable.ic_folder_shared, Shortcut.connected(m, other).icon());
+    m.providers.browse(tree);
+    CloudFolder f = m.providers.current;
+    f.job.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(2, f.getCount());
+    for (boolean tiles : new boolean[] {false, true}) {
+      f.tiles = tiles;
+      for (int i = 0; i < f.getCount(); i++) {
+        ViewGroup row = (ViewGroup) f.getView(i, null, f.grid);
+        View image = row.getChildAt(0);
+        if (f.getItem(i).folder()) {
+          Assert.assertNull(image.getBackground());
+          Assert.assertEquals(m.dp(3), image.getPaddingLeft());
+          Assert.assertEquals(m.dp(tiles ? 70 : 48), image.getLayoutParams().width);
+        } else Assert.assertNotNull(image.getBackground());
+      }
+    }
+  }
+
+  @Test
   public void termuxUsesFolderGrantInsteadOfPrivatePath() throws Exception {
     Main m = start();
     m.volumes.path("/data/data/com.termux/files/home");

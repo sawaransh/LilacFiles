@@ -118,7 +118,7 @@ final class Providers {
         b,
         "Select a folder on an SD card, USB drive or cloud provider. Choose Use this folder to pin"
             + " it to Home.");
-    m.option(b, ic_folder_shared, "Connect Termux folder", this::termux);
+    m.option(b, ic_terminal, "Connect Termux folder", this::termux);
     if (m.all) m.option(b, ic_download, "Import individual files", () -> m.pick(m.dir));
   }
 
@@ -132,7 +132,7 @@ final class Providers {
         b,
         "If Termux is missing, open it once and check that your installation provides Android"
             + " folder access. Its private paths cannot be opened directly.");
-    m.option(b, ic_folder_shared, "Choose folder", this::connect);
+    m.option(b, ic_terminal, "Choose folder", this::connect);
   }
 
   void connect() {

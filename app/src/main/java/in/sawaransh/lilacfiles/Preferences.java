@@ -574,8 +574,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Move files and folders between internal storage, SD cards and USB drives."
-                  + " You can undo a move while both drives are connected.");
+              "Termux shortcuts now use a terminal icon by default. Folders inside Termux match"
+                  + " internal storage in list and grid views. Custom shortcut icons stay as you set them.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

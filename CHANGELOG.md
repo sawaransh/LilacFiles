@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.3.6](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.6) · 2026-12-24
+
+Termux shortcuts now use a `>_` terminal icon by default. Folders inside Termux and other connected locations use the same folder icon as internal storage in both list and grid views. Custom shortcut icons are preserved. [#32](https://github.com/sawaransh/LilacFiles/issues/32)
+
 ## [2.3.5](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.5) · 2026-12-23
 
 Move files and folders directly between internal storage, SD cards and USB drives. Lilac checks the copy before removing originals. Undo works while both drives are connected. Read-only drives still offer Copy. [#33](https://github.com/sawaransh/LilacFiles/issues/33)
