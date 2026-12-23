@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.1.2](https://github.com/sawaransh/LilacFiles/releases/tag/v2.1.2) · 2026-12-23
+
+- Fixed the white strip behind the status and navigation bars in Storage cleaner. Exact duplicates, Duplicate photos and Similar photos now use the active theme all the way to the screen edges, including during folder selection and review. [#16](https://github.com/sawaransh/LilacFiles/issues/16)
+
 ## [2.1.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.1.1) · 2026-12-23
 
 ### Lilac Video

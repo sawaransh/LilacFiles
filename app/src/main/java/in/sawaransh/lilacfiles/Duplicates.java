@@ -6,6 +6,7 @@ import static in.sawaransh.lilacfiles.R.drawable.*;
 
 import android.app.Dialog;
 import android.graphics.Insets;
+import android.graphics.drawable.ColorDrawable;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
@@ -240,9 +241,11 @@ final class Duplicates extends BaseAdapter {
     footer.setBackgroundColor(m.panel);
     m.pad(footer, 14, 10);
     overlay.addView(layout, new FrameLayout.LayoutParams(MATCH, MATCH));
-    dialog.setContentView(overlay);
     Window w = dialog.getWindow();
+    // The inset padding and predictive back gesture expose the window behind both panels.
+    w.setBackgroundDrawable(new ColorDrawable(m.bg));
     w.setDecorFitsSystemWindows(false);
+    dialog.setContentView(overlay);
     w.setLayout(MATCH, MATCH);
     w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     dialog.setOnDismissListener(

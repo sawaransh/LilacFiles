@@ -2177,6 +2177,37 @@ public class RunTest {
   }
 
   @Test
+  public void cleanerInsetsUseCurrentTheme() throws Exception {
+    Main m = start();
+    for (int mode : new int[] {2, 1, 3}) {
+      m.prefs.edit().putInt("mode", mode).apply();
+      m.colors();
+      for (String entry : new String[] {"Exact duplicates", "Duplicate photos", "Similar photos"}) {
+        m.tools.insights();
+        click(m, entry);
+        idle();
+        Duplicates ui = m.comparing;
+        View decor = ui.dialog.getWindow().getDecorView();
+        Insets bars = Insets.of(0, m.dp(32), 0, m.dp(24));
+        ui.overlay.dispatchApplyWindowInsets(
+            new WindowInsets.Builder().setInsets(WindowInsets.Type.systemBars(), bars).build());
+        int w = decor.getWidth(), h = decor.getHeight();
+        decor.measure(
+            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+        decor.layout(0, 0, w, h);
+        Bitmap image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        decor.draw(new Canvas(image));
+        Assert.assertEquals(entry, m.bg, image.getPixel(w / 2, bars.top / 2));
+        Assert.assertEquals(entry, m.bg, image.getPixel(w / 2, h - bars.bottom / 2));
+        image.recycle();
+        m.close();
+        idle();
+      }
+    }
+  }
+
+  @Test
   public void scopedPhotoScan() throws Exception {
     Main m = start();
     for (String name : new String[] {"Camera", "Camera/Backup", "Camera2", "Trips", "Hidden", ""}) {
