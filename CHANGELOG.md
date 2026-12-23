@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.3.7](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.7) · 2026-12-24
+
+Tapping Internal storage on Home now highlights only that section. Each SD card and USB drive has its own ripple. [#27](https://github.com/sawaransh/LilacFiles/issues/27)
+
 ## [2.3.6](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.6) · 2026-12-24
 
 Termux shortcuts now use a `>_` terminal icon by default. Folders inside Termux and other connected locations use the same folder icon as internal storage in both list and grid views. Custom shortcut icons are preserved. [#32](https://github.com/sawaransh/LilacFiles/issues/32)

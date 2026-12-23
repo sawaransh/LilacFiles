@@ -574,8 +574,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Termux shortcuts now use a terminal icon by default. Folders inside Termux match"
-                  + " internal storage in list and grid views. Custom shortcut icons stay as you set them.");
+              "On Home, tapping Internal storage now highlights only that section."
+                  + " SD cards and USB drives have their own tap highlights.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

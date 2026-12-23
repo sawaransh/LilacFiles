@@ -944,7 +944,7 @@ public class Main extends Activity {
   int recentLimit;
   boolean previewHome;
   TextView[] homeCounts, homeSizes;
-  LinearLayout storageCard;
+  LinearLayout storageCard, internalStorageRow;
   final List<DriveMeter> driveMeters = new ArrayList<>();
   TextView homeUsed, homeFree, homeTotal;
   ProgressBar gauge;
@@ -982,7 +982,8 @@ public class Main extends Activity {
   }
 
   void styleStorage() {
-    touch(storageCard, panel, 22, () -> openDir(root));
+    storageCard.setBackground(shape(panel, 22));
+    touch(internalStorageRow, 0, 22, () -> openDir(root));
     styleMeter(gauge);
     for (DriveMeter drive : driveMeters) styleMeter(drive.gauge);
   }
@@ -1103,29 +1104,30 @@ public class Main extends Activity {
     for (int i = 0; i < parts.length; i++) parts[i] = col();
     recentLimit = layout.limit;
     storageCard = add(parts[HomeLayout.STORAGE], col());
-    pad(storageCard, 18, 15);
+    internalStorageRow = add(storageCard, col());
+    pad(internalStorageRow, 18, 15);
     Configuration config = getResources().getConfiguration();
     if (side.contentWidth() >= 380 && config.fontScale <= 1.1f) {
-      LinearLayout heading = add(storageCard, row());
+      LinearLayout heading = add(internalStorageRow, row());
       put(heading, label("Internal storage", 18, fg, true), 0, WRAP, 1);
       gap(heading, 8);
       homeTotal = put(heading, label("", 14, sub, false), WRAP, WRAP, 0);
     } else {
-      add(storageCard, label("Internal storage", 18, fg, true));
-      gap(storageCard, 4);
-      homeTotal = add(storageCard, label("", 14, sub, false));
+      add(internalStorageRow, label("Internal storage", 18, fg, true));
+      gap(internalStorageRow, 4);
+      homeTotal = add(internalStorageRow, label("", 14, sub, false));
     }
-    gap(storageCard, 10);
+    gap(internalStorageRow, 10);
     gauge =
         put(
-            storageCard,
+            internalStorageRow,
             new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal),
             MATCH,
             12,
             0);
     gauge.setMax(1000);
-    gap(storageCard, 10);
-    LinearLayout values = add(storageCard, row());
+    gap(internalStorageRow, 10);
+    LinearLayout values = add(internalStorageRow, row());
     homeUsed = metric(values, "Used");
     gap(values, 8);
     put(values, new View(this), 1, 34, 0).setBackground(shape(line, 1));
@@ -1133,8 +1135,10 @@ public class Main extends Activity {
     homeFree = metric(values, "Free");
     driveMeters.clear();
     if (layout.shows(HomeLayout.STORAGE) && !volumes.mounted.isEmpty()) {
-      gap(storageCard, 14);
-      put(storageCard, new View(this), MATCH, 1, 0).setBackground(shape(line, 0));
+      storageCard.setPadding(0, 0, 0, dp(15));
+      View divider = put(storageCard, new View(this), MATCH, 1, 0);
+      divider.setBackground(shape(line, 0));
+      ((LinearLayout.LayoutParams) divider.getLayoutParams()).setMargins(dp(18), 0, dp(18), 0);
       for (Volumes.Drive d : volumes.shortcuts())
         if (d.root != null) driveMeters.add(new DriveMeter(this, d));
     }

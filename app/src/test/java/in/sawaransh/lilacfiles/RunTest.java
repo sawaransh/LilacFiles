@@ -3057,6 +3057,15 @@ public class RunTest {
       DriveMeter meter = m.driveMeters.get(0);
       Assert.assertEquals(second, meter.drive);
       Assert.assertSame(m.storageCard, meter.row.getParent());
+      m.styleStorage();
+      Assert.assertFalse(m.storageCard.isClickable());
+      Assert.assertFalse(m.storageCard.getBackground() instanceof android.graphics.drawable.RippleDrawable);
+      Assert.assertSame(m.storageCard, m.internalStorageRow.getParent());
+      Assert.assertTrue(m.internalStorageRow.getBackground() instanceof android.graphics.drawable.RippleDrawable);
+      for (DriveMeter drive : m.driveMeters) {
+        Assert.assertTrue(drive.row.getBackground() instanceof android.graphics.drawable.RippleDrawable);
+        Assert.assertNotSame(m.internalStorageRow.getBackground(), drive.row.getBackground());
+      }
       meter.update(1000, 250);
       Assert.assertEquals(750, meter.gauge.getProgress());
       Assert.assertEquals(m.size(750) + " / " + m.size(1000), meter.amount.getText().toString());
@@ -3091,7 +3100,7 @@ public class RunTest {
     Assert.assertEquals(m.size(250), m.homeFree.getText());
     m.updateStorage(0, 0);
     Assert.assertEquals(0, m.gauge.getProgress());
-    m.storageCard.performClick();
+    m.internalStorageRow.performClick();
     Assert.assertEquals(1, m.page);
     Assert.assertEquals(m.root, m.dir);
   }
@@ -3291,7 +3300,7 @@ public class RunTest {
     android.graphics.drawable.GradientDrawable fade =
         (android.graphics.drawable.GradientDrawable) m.footer.getBackground();
     Assert.assertEquals(0, Color.alpha(fade.getColors()[0]));
-    m.storageCard.performClick();
+    m.internalStorageRow.performClick();
     Assert.assertEquals(1, m.page);
     m.back();
     for (int i = 0; i < 6; i++) {
