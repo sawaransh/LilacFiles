@@ -183,8 +183,8 @@ final class FileCell extends LinearLayout {
     }
     m.pad(image, inset, inset);
     updateMetadata();
-    if (m.navx.pref("thumb", true) && (k == 0 || k == 1) && m.page != 3)
-      thumbnail = m.thumb(image, f, k == 1, modified, length);
+    if (m.navx.pref("thumb", true) && k >= 0 && k <= 2 && m.page != 3)
+      thumbnail = m.thumb(image, f, k, modified, length);
     if (selectable && m.page == 1) {
       if (!tile || m.navx.dual()) m.navx.drag(image, f);
       setOnDragListener(null);

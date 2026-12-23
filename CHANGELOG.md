@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.3.9](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.9) · 2026-12-24
+
+See embedded album covers while browsing audio files, viewing recent files or reviewing duplicates. Covers load locally and follow **Show thumbnails**. Tracks without artwork keep the music icon. [#31](https://github.com/sawaransh/LilacFiles/issues/31)
+
 ## [2.3.8](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.8) · 2026-12-24
 
 Music remembers repeat off, folder or track. Video remembers its own loop setting. In the music player, open **Player options** to align lyrics left, center or right and preview font sizes from 14 to 36 sp. [#29](https://github.com/sawaransh/LilacFiles/issues/29)

@@ -574,8 +574,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Music and video remember repeat separately. Open Player options to adjust"
-                  + " lyric alignment and font size with a live preview.");
+              "Audio files now show embedded cover art in lists and grids when Show thumbnails"
+                  + " is on. Tracks without artwork keep the music icon.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

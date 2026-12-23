@@ -7,14 +7,26 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.*;
 
 final class AudioTags {
+  static Bitmap thumbnail(File file) throws IOException {
+    try (android.media.MediaMetadataRetriever reader = new android.media.MediaMetadataRetriever()) {
+      reader.setDataSource(file.getPath());
+      byte[] art = reader.getEmbeddedPicture();
+      return art == null ? null : decode(art, 256);
+    }
+  }
+
   static Bitmap decode(byte[] art) {
+    return decode(art, 1024);
+  }
+
+  private static Bitmap decode(byte[] art, int limit) {
     BitmapFactory.Options opts = new BitmapFactory.Options();
     opts.inJustDecodeBounds = true;
     BitmapFactory.decodeByteArray(art, 0, art.length, opts);
     int size = Math.max(opts.outWidth, opts.outHeight);
     if (size <= 0 || size > 32768) return null;
     opts.inSampleSize = 1;
-    while (size / opts.inSampleSize > 1024) opts.inSampleSize *= 2;
+    while (size / opts.inSampleSize > limit) opts.inSampleSize *= 2;
     opts.inJustDecodeBounds = false;
     return BitmapFactory.decodeByteArray(art, 0, art.length, opts);
   }

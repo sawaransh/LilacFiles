@@ -1971,7 +1971,7 @@ public class Main extends Activity {
     GridMotion.reflow(listView, before);
   }
 
-  Future<?> thumb(ImageView v, File f, boolean video, long modified, long length) {
+  Future<?> thumb(ImageView v, File f, int kind, long modified, long length) {
     String key = f.getPath() + ":" + modified + ":" + length;
     v.setTag(key);
     Runnable bind =
@@ -1998,9 +1998,11 @@ public class Main extends Activity {
           try {
             android.util.Size box = new android.util.Size(192, 192);
             Bitmap b =
-                video
-                    ? android.media.ThumbnailUtils.createVideoThumbnail(f, box, null)
-                    : android.media.ThumbnailUtils.createImageThumbnail(f, box, null);
+                kind == 2
+                    ? AudioTags.thumbnail(f)
+                    : kind == 1
+                        ? android.media.ThumbnailUtils.createVideoThumbnail(f, box, null)
+                        : android.media.ThumbnailUtils.createImageThumbnail(f, box, null);
             if (b != null) {
               cache.put(key, b);
               ui.post(

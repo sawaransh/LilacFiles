@@ -2591,6 +2591,48 @@ public class RunTest {
     Assert.assertNull(MusicLookup.match(hits, track, 30));
   }
 
+  @Implements(android.media.MediaMetadataRetriever.class)
+  public static class CoverReader extends org.robolectric.shadows.ShadowMediaMetadataRetriever {
+    static byte[] picture;
+
+    @Implementation
+    protected byte[] getEmbeddedPicture() {
+      return picture;
+    }
+  }
+
+  @Test
+  @Config(shadows = CoverReader.class)
+  public void embeddedAudioThumbnail() throws Exception {
+    Main m = start();
+    File song = new File(m.root, "song.flac");
+    Assert.assertTrue(song.createNewFile());
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    Bitmap.createBitmap(2048, 2048, Bitmap.Config.ARGB_8888)
+        .compress(Bitmap.CompressFormat.PNG, 100, bytes);
+    CoverReader.picture = bytes.toByteArray();
+    FileCell cell = new FileCell(m, false, false).bind(song);
+    m.thumbs.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    android.graphics.drawable.BitmapDrawable cover =
+        (android.graphics.drawable.BitmapDrawable) cell.image.getDrawable();
+    Assert.assertEquals(256, cover.getBitmap().getWidth());
+    CoverReader.picture = null;
+    FileCell tile = new FileCell(m, true, false).bind(song);
+    Assert.assertSame(cover.getBitmap(),
+        ((android.graphics.drawable.BitmapDrawable) tile.image.getDrawable()).getBitmap());
+    File plain = new File(m.root, "plain.mp3");
+    Assert.assertTrue(plain.createNewFile());
+    cell.bind(plain);
+    m.thumbs.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertNotNull(cell.image.getColorFilter());
+    m.prefs.edit().putBoolean("thumb", false).apply();
+    cell.bind(song);
+    Assert.assertNull(cell.image.getTag());
+    Assert.assertNotNull(cell.image.getColorFilter());
+  }
+
   @Test
   public void playerSurface() throws Exception {
     Main m = start();

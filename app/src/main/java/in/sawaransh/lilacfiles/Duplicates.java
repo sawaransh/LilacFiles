@@ -983,7 +983,7 @@ final class Duplicates extends BaseAdapter {
     image.setBackground(m.shape(m.raised, 14));
     m.pad(image, exactPhotos ? 5 : 10, exactPhotos ? 5 : 10);
     int kind = Disk.fileKind(c.file);
-    if (kind < 2 && m.navx.pref("thumb", true)) m.thumb(image, c.file, kind == 1, c.time, c.size);
+    if (kind <= 2 && m.navx.pref("thumb", true)) m.thumb(image, c.file, kind, c.time, c.size);
     if (similar) {
       image.setContentDescription("Preview " + c.file.getName());
       image.setOnClickListener(v -> preview(c));
