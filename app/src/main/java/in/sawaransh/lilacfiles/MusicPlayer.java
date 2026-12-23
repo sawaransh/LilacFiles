@@ -365,6 +365,7 @@ final class MusicPlayer {
               "Repeat",
               () -> {
                 s.repeat = (s.repeat + 1) % 3;
+                m.prefs.edit().putInt("musicRepeat", s.repeat).apply();
                 update();
                 m.toast(new String[] {"Repeat off", "Repeat folder", "Repeat track"}[s.repeat]);
               });
@@ -441,6 +442,7 @@ final class MusicPlayer {
 
     void options() {
       LinearLayout b = panel("Now playing");
+      lines.controls(b);
       if (s.song.uri != null) {
         m.hint(b, "This attachment is read-only. Save it to your phone first to edit its tags.");
         choice(b, ic_close, "Stop playback", s::end);

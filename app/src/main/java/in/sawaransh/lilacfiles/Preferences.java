@@ -574,8 +574,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "On Home, tapping Internal storage now highlights only that section."
-                  + " SD cards and USB drives have their own tap highlights.");
+              "Music and video remember repeat separately. Open Player options to adjust"
+                  + " lyric alignment and font size with a live preview.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

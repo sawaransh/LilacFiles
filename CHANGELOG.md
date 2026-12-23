@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.3.8](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.8) · 2026-12-24
+
+Music remembers repeat off, folder or track. Video remembers its own loop setting. In the music player, open **Player options** to align lyrics left, center or right and preview font sizes from 14 to 36 sp. [#29](https://github.com/sawaransh/LilacFiles/issues/29)
+
 ## [2.3.7](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.7) · 2026-12-24
 
 Tapping Internal storage on Home now highlights only that section. Each SD card and USB drive has its own ripple. [#27](https://github.com/sawaransh/LilacFiles/issues/27)

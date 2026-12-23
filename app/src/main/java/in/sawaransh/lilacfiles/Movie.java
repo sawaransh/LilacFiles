@@ -47,17 +47,10 @@ final class Movie {
             "Repeat",
             () -> {
               if (player == null) return;
-              player.setLooping(!player.isLooping());
-              repeat.setSelected(player.isLooping());
-              repeat.setBackground(
-                  m.shape(
-                      s.oled && player.isLooping() ? 0xff595959 : s.tone(0xff3d475c, 0xff303030),
-                      26));
-              repeat.setColorFilter(
-                  player.isLooping()
-                      ? s.tone(0xffa8c7ff, 0xffffffff)
-                      : s.tone(0xffdce5fa, 0xffe5e5e5));
-              s.notifyUser(player.isLooping() ? "Repeat on" : "Repeat off");
+              boolean enabled = !player.isLooping();
+              setRepeat(enabled);
+              m.prefs.edit().putBoolean("videoRepeat", enabled).apply();
+              s.notifyUser(enabled ? "Repeat on" : "Repeat off");
               scheduleHide();
             });
     mute =
@@ -162,6 +155,7 @@ final class Movie {
         p -> {
           if (dead) return;
           player = p;
+          setRepeat(m.prefs.getBoolean("videoRepeat", false));
           p.setOnSeekCompleteListener(
               mp -> {
                 if (!dead && player == mp) {
@@ -199,6 +193,16 @@ final class Movie {
           if (!dead && what == MediaPlayer.MEDIA_INFO_BUFFERING_START) s.notifyUser("Buffering…");
           return false;
         });
+  }
+
+  void setRepeat(boolean enabled) {
+    player.setLooping(enabled);
+    repeat.setSelected(enabled);
+    repeat.setStateDescription(enabled ? "On" : "Off");
+    repeat.setBackground(
+        m.shape(s.oled && enabled ? 0xff595959 : s.tone(0xff3d475c, 0xff303030), 26));
+    repeat.setColorFilter(
+        enabled ? s.tone(0xffa8c7ff, 0xffffffff) : s.tone(0xffdce5fa, 0xffe5e5e5));
   }
 
   void soundIcon() {

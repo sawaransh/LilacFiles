@@ -2639,7 +2639,11 @@ public class RunTest {
       Assert.assertTrue(m.music.showLyrics);
       Assert.assertEquals(4, m.music.player.lines.active);
       click(m, "Artwork");
+      click(m, "Repeat");
+      Assert.assertEquals(1, m.prefs.getInt("musicRepeat", -1));
       click(m, "Player options");
+      click(m, "Lyrics alignment, Right");
+      Assert.assertEquals(android.view.Gravity.RIGHT, m.prefs.getInt("lyricGravity", -1));
       click(m, "Edit track");
       captureWindow(m.music.editor.owner.getWindow().getDecorView(), "editor17");
       m.music.editor.close();
@@ -2687,6 +2691,29 @@ public class RunTest {
         IOException.class,
         () -> new TagWriter("Not saved", "", "", null, null).save(new Song(corrupt)));
     Assert.assertEquals("ID3???", java.nio.file.Files.readString(corrupt.toPath()));
+  }
+
+  @Test
+  public void playerPreferencesSurviveRecreation() throws Exception {
+    Main m = start();
+    m.prefs.edit().putInt("musicRepeat", 2).putBoolean("videoRepeat", false)
+        .putInt("lyricGravity", android.view.Gravity.LEFT).putInt("lyricSize", 30).apply();
+    org.robolectric.android.controller.ServiceController<MusicService> c =
+        Robolectric.buildService(MusicService.class).create();
+    try {
+      Assert.assertEquals(2, c.get().repeat);
+      LyricList list = new LyricList(m, c.get());
+      for (String text : new String[] {"Hello", "[00:01]Hello"}) {
+        list.display(new Lyrics(text), m.accent);
+        android.widget.TextView line =
+            (android.widget.TextView) list.getAdapter().getView(0, null, list);
+        Assert.assertEquals(android.view.Gravity.LEFT,
+            line.getGravity() & android.view.Gravity.HORIZONTAL_GRAVITY_MASK);
+        Assert.assertEquals(30, list.fontSize());
+      }
+    } finally {
+      c.destroy();
+    }
   }
 
   @Test

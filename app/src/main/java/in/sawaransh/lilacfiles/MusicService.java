@@ -45,6 +45,8 @@ public class MusicService extends Service {
 
   public void onCreate() {
     super.onCreate();
+    repeat = getSharedPreferences("lilac", 0).getInt("musicRepeat", 0);
+    if (repeat < 0 || repeat > 2) repeat = 0;
     current = this;
     getSystemService(NotificationManager.class)
         .createNotificationChannel(
