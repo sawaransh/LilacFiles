@@ -210,7 +210,7 @@ final class Volumes {
   void open(Drive d) {
     m.close();
     if (d.root == null || !mounted.containsKey(d.root)) {
-      m.toast("Reconnect " + d.name + " to browse its files");
+      m.toast("Reconnect " + Shortcut.drive(m, d).name() + " to browse its files");
     } else if (!m.all || !d.root.canRead()) m.providers.connect();
     else m.openDir(d.root);
   }
@@ -218,20 +218,23 @@ final class Volumes {
   void rows(LinearLayout box, boolean manage) {
     for (Drive d : shortcuts()) {
       boolean pinned = pins().contains(d.id);
+      Shortcut shortcut = Shortcut.drive(m, d);
+      String name = shortcut.name();
       LinearLayout row = m.add(box, m.row());
       m.pad(row, 14, 8);
       m.touch(row, m.panel, 20, () -> open(d));
-      m.put(row, m.icon(ic_hard_drive, m.accent), 24, 24, 0);
+      m.put(row, m.icon(shortcut.icon(), m.accent), 24, 24, 0);
       m.gap(row, 12);
       LinearLayout text = m.put(row, m.col(), 0, WRAP, 1);
-      m.add(text, m.one(d.name, 16, m.fg, true));
+      m.add(text, m.one(name, 16, m.fg, true));
       m.add(text, m.one(d.detail(), 13, m.sub, false));
       row.setMinimumHeight(m.dp(64));
+      shortcut.bind(row, manage);
       if (manage)
         m.button(
             row,
             pinned ? ic_star_fill : ic_star,
-            (pinned ? "Unpin " : "Pin ") + d.name,
+            (pinned ? "Unpin " : "Pin ") + name,
             () -> toggle(d));
       else if (pinned) m.put(row, m.icon(ic_star_fill, m.accent), 20, 20, 0);
       m.gap(box, 6);

@@ -164,20 +164,28 @@ final class SidePanel {
     section("Storage");
     File current = local && m.page == 1 ? m.volumes.rootFor(m.dir) : null;
     item(ic_storage, "Internal storage", m.root.equals(current), () -> m.openDir(m.root));
-    for (Volumes.Drive d : m.volumes.shortcuts())
-      item(
-          ic_hard_drive,
-          d.name + (d.root == null ? " · Offline" : ""),
-          d.root != null && d.root.equals(current),
-          () -> m.volumes.open(d));
+    for (Volumes.Drive d : m.volumes.shortcuts()) {
+      Shortcut shortcut = Shortcut.drive(m, d);
+      shortcut.bind(
+          item(
+              shortcut.icon(),
+              shortcut.name() + (d.root == null ? " · Offline" : ""),
+              d.root != null && d.root.equals(current),
+              () -> m.volumes.open(d)),
+          false);
+    }
     for (UriPermission grant : m.getContentResolver().getPersistedUriPermissions()) {
       Uri tree = grant.getUri();
-      if (grant.isReadPermission() && DocumentsContract.isTreeUri(tree))
-        item(
-            ic_folder_shared,
-            m.providers.title(tree),
-            tree.equals(connected),
-            () -> m.providers.browse(tree));
+      if (grant.isReadPermission() && DocumentsContract.isTreeUri(tree)) {
+        Shortcut shortcut = Shortcut.connected(m, tree);
+        shortcut.bind(
+            item(
+                shortcut.icon(),
+                shortcut.name(),
+                tree.equals(connected),
+                () -> m.providers.browse(tree)),
+            false);
+      }
     }
     item(ic_add, "Manage storage", false, m.providers::locations);
     HomeLayout layout = new HomeLayout(m);
@@ -236,7 +244,7 @@ final class SidePanel {
     }
   }
 
-  void item(int icon, String name, boolean active, Runnable run) {
+  LinearLayout item(int icon, String name, boolean active, Runnable run) {
     LinearLayout row = m.put(links, m.row(), MATCH, 48, 0);
     row.setContentDescription(name);
     row.setTooltipText(name);
@@ -258,5 +266,6 @@ final class SidePanel {
           run.run();
         });
     Motion.press(row, .97f);
+    return row;
   }
 }

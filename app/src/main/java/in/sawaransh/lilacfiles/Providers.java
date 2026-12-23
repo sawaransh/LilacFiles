@@ -58,13 +58,15 @@ final class Providers {
     for (UriPermission grant : m.getContentResolver().getPersistedUriPermissions()) {
       Uri tree = grant.getUri();
       if (!grant.isReadPermission() || !DocumentsContract.isTreeUri(tree)) continue;
-      String name = title(tree);
+      Shortcut shortcut = Shortcut.connected(m, tree);
+      String name = shortcut.name();
       LinearLayout r = m.add(b, m.row());
       m.pad(r, 16, 6);
-      m.put(r, m.icon(ic_folder_shared, m.accent), 26, 26, 0);
+      m.put(r, m.icon(shortcut.icon(), m.accent), 26, 26, 0);
       m.gap(r, 14);
       m.put(r, m.one(name, 16, m.fg, true), 0, 48, 1);
       m.touch(r, m.panel, 22, () -> browse(tree));
+      shortcut.bind(r, manage);
       if (manage)
         m.button(
             r,
@@ -84,7 +86,9 @@ final class Providers {
                                     | (grant.isWritePermission()
                                         ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                                         : 0));
-                        m.prefs.edit().remove("tree:" + tree).apply();
+                        SharedPreferences.Editor edit = m.prefs.edit().remove("tree:" + tree);
+                        shortcut.clear(edit);
+                        edit.apply();
                         revision++;
                         if (m.page == 0) m.render();
                         else m.side.bind();

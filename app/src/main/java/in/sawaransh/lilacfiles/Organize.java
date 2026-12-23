@@ -39,8 +39,11 @@ final class Organize {
     SharedPreferences.Editor edit = prefs.edit();
     for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
       String key = entry.getKey();
-      if (!key.startsWith("tags:") && !key.startsWith("tag:") && !key.startsWith("style:"))
-        continue;
+      if (!key.startsWith("shortcutName:/")
+          && !key.startsWith("shortcutIcon:/")
+          && !key.startsWith("tags:")
+          && !key.startsWith("tag:")
+          && !key.startsWith("style:")) continue;
       int split = key.indexOf(':') + 1;
       String old = key.substring(split);
       for (File f = new File(old); f != null; f = f.getParentFile()) {

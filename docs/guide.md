@@ -198,6 +198,12 @@ The stop button in the upper right ends the scan and keeps the results found so 
 
 When you move a photo to the Bin from its viewer, the top banner confirms the move. The next photo opens automatically, or the previous one if you reached the end.
 
+## Shortcut names and icons
+
+In **Home → Storage**, tap the pencil beside a drive or connected folder. You can also hold its shortcut in Locations or the sidebar. Enter a label and pick an icon, such as Terminal for a Termux folder or USB for a flash drive. Tap **Save**. Use **Reset → Save** to go back to the original name and icon. These choices affect only Lilac shortcuts.
+
+For a bookmarked local folder, open its file menu and choose **Edit shortcut**.
+
 ## SD cards and USB drives
 
 Open **Home → Storage** after Android mounts your card or USB drive. Tap its name to browse or the star to keep a shortcut even while it is disconnected. If you disconnect the current drive, Browse returns to internal storage. Read-only drives can be browsed and copied from.

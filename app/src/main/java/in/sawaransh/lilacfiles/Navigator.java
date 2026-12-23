@@ -302,8 +302,11 @@ final class Navigator {
     Collections.sort(marks);
     for (String path : marks) {
       File f = new File(path);
-      if (m.valid(f) && f.isDirectory())
-        m.option(b, ic_folder_special_fill, f.getName(), () -> m.openDir(f));
+      if (m.valid(f) && f.isDirectory()) {
+        Shortcut shortcut = Shortcut.bookmark(m, f);
+        m.option(b, shortcut.icon(), shortcut.name(), () -> m.openDir(f));
+        shortcut.bind(b.getChildAt(b.getChildCount() - 1), false);
+      }
     }
     m.hint(b, "Tools");
     m.option(b, ic_storage, "Storage cleaner", m.tools::insights);

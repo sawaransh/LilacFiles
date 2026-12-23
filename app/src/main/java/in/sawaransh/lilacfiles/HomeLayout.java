@@ -111,9 +111,16 @@ final class HomeLayout {
       File f = new File(paths.get(i));
       LinearLayout line = m.add(box, m.row());
       m.pad(line, 14, 0);
-      m.put(line, m.icon(ic_star_fill, m.accent), 21, 21, 0);
+      Shortcut bookmark = Shortcut.bookmark(m, f);
+      m.put(
+          line,
+          m.icon(bookmark.choice() == 0 ? ic_star_fill : bookmark.icon(), m.accent),
+          21,
+          21,
+          0);
       m.gap(line, 12);
-      m.put(line, m.one(f.getName(), 15, m.fg, true), 0, 52, 1);
+      m.put(line, m.one(bookmark.name(), 15, m.fg, true), 0, 52, 1);
+      if (m.valid(f) && f.isDirectory()) bookmark.bind(line, false);
       m.touch(
           line,
           m.panel,

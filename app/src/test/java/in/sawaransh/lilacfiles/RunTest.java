@@ -1578,6 +1578,72 @@ public class RunTest {
   }
 
   @Test
+  public void shortcutNamesAndIconsDoNotChangeStorage() throws Exception {
+    Main m = start();
+    File card = java.nio.file.Files.createTempDirectory("volume").toFile().getCanonicalFile();
+    try {
+      Volumes.Drive d = new Volumes.Drive(card, "disk-test", "External", false);
+      m.volumes.replace(java.util.Map.of(card, d));
+      m.providers.locations();
+      click(m, "Pin External");
+      click(m, "Edit shortcut for External");
+      editShortcut(m, "SanDisk", "USB icon");
+      Shortcut drive = Shortcut.drive(m, d);
+      Assert.assertEquals("SanDisk", drive.name());
+      Assert.assertEquals(R.drawable.ic_usb, drive.icon());
+      Assert.assertEquals("External", m.title(card));
+      Assert.assertTrue(card.isDirectory());
+      m.volumes.replace(java.util.Map.of());
+      Assert.assertEquals("SanDisk", Shortcut.drive(m, m.volumes.shortcuts().get(0)).name());
+      m.volumes.replace(java.util.Map.of(card, d));
+      click(m, "Edit shortcut for SanDisk");
+      click(m, "Reset");
+      click(m, "Save");
+      Assert.assertEquals("External", drive.name());
+      Assert.assertEquals(R.drawable.ic_hard_drive, drive.icon());
+    } finally {
+      m.close();
+      m.volumes.replace(java.util.Map.of());
+      Disk.erase(card);
+    }
+    android.net.Uri tree =
+        android.provider.DocumentsContract.buildTreeDocumentUri("test.cloud", "root");
+    m.providers.remember(tree, "home");
+    Shortcut.connected(m, tree).edit(false);
+    editShortcut(m, "Termux", "Terminal icon");
+    m.providers.remember(tree, "renamed by provider");
+    Shortcut connected = Shortcut.connected(m, tree);
+    Assert.assertEquals("Termux", connected.name());
+    Assert.assertEquals(R.drawable.ic_terminal, connected.icon());
+    Assert.assertEquals("renamed by provider", m.providers.title(tree));
+    File work = new File(m.root, "work");
+    Assert.assertTrue(work.mkdir());
+    m.star(java.util.List.of(work));
+    m.menu(work);
+    click(m, "Edit shortcut");
+    editShortcut(m, "Projects", "Folder icon");
+    Assert.assertTrue(work.isDirectory());
+    Assert.assertEquals("Projects", Shortcut.bookmark(m, work).name());
+    File moved = new File(m.root, "archive");
+    m.relink(work, moved);
+    Assert.assertEquals("Projects", Shortcut.bookmark(m, moved).name());
+    Assert.assertEquals("work", Shortcut.bookmark(m, work).name());
+  }
+
+  void editShortcut(Main m, String name, String symbol) throws Exception {
+    waitFor(m, symbol);
+    java.util.ArrayList<View> found = new java.util.ArrayList<>();
+    m.dialog
+        .getWindow()
+        .getDecorView()
+        .findViewsWithText(found, "Shortcut name", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+    ((android.widget.EditText) found.get(0)).setText(name);
+    click(m, symbol);
+    click(m, "Save");
+    idle();
+  }
+
+  @Test
   public void connectedFolderNavigation() throws Exception {
     Main m = start();
     Robolectric.setupContentProvider(TestCloud.class, "test.cloud");

@@ -2643,6 +2643,8 @@ public class Main extends Activity {
           });
     } else option(l, ic_tag_outline, "Tags", () -> organize.edit(one));
     if (f.isDirectory()) option(l, ic_palette, "Customize folder", () -> organize.folder(f));
+    if (f.isDirectory() && stars().contains(f.getPath()))
+      option(l, ic_edit, "Edit shortcut", () -> Shortcut.bookmark(this, f).edit(false));
     if (f.isDirectory())
       option(
           l,
