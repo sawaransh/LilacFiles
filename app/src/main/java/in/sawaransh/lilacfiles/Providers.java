@@ -50,6 +50,13 @@ final class Providers {
       return;
     m.prefs.edit().putString("tree:" + tree, name).apply();
     revision++;
+    if (current != null && current.dialog == m.dialog && current.panel != null) {
+      Shortcut updated = Shortcut.connected(m, tree);
+      current.panel.updateShortcut(updated);
+      m.side.updateShortcut(updated);
+      m.refreshConnectedRows();
+      return;
+    }
     if (m.page == 0) m.render();
     else m.side.bind();
   }

@@ -75,7 +75,11 @@ final class Shortcut {
   }
 
   void edit(boolean manage) {
-    LinearLayout box = m.sheet("Edit shortcut");
+    edit(manage, null);
+  }
+
+  void edit(boolean manage, CloudFolder folder) {
+    LinearLayout box = m.sheet("Edit shortcut", false, folder);
     m.hint(box, "Only the shortcut changes. The original name stays “" + original + "”.");
     EditText input = m.add(box, new EditText(m));
     input.setSingleLine();
@@ -153,9 +157,16 @@ final class Shortcut {
           if (!value.equals(original)) edit.putString("shortcutName:" + key, value);
           if (selected[0] != 0) edit.putString("shortcutIcon:" + key, SYMBOLS[selected[0]]);
           edit.apply();
+          m.providers.revision++;
+          if (folder != null) {
+            folder.panel.updateShortcut(this);
+            m.side.updateShortcut(this);
+            m.refreshConnectedRows();
+            if (folder.editor != null) folder.editor.cancel();
+            return;
+          }
           m.hideKeyboard();
           m.close();
-          m.providers.revision++;
           if (m.page == 0) m.render();
           else m.side.bind();
           if (manage) m.providers.locations();

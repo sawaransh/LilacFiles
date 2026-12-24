@@ -574,8 +574,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Hold a connected folder and release to edit its name or icon. Drag to reorder"
-                  + " instead. Only the folder you’re holding stays highlighted.");
+              "Edit shortcuts without leaving your current folder or losing your search."
+                  + " Switching connected folders keeps the sidebar in place, and reordering"
+                  + " shortcuts updates just the connected folders on Home.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

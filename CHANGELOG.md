@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.4.4](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.4) · 2026-12-24
+
+### Smoother connected folder navigation
+
+- Edit a sidebar shortcut over the open folder. Saving or closing the editor keeps your search and scroll position.
+- Switch connected folders without returning to Home. The current list stays visible until the next folder loads.
+- Reorder shortcuts without redrawing the entire Home screen.
+- Fixed an empty list that could appear when switching back before the first folder finished loading.
+
 ## [2.4.3](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.3) · 2026-12-24
 
 ### Sidebar shortcuts

@@ -206,6 +206,7 @@ final class SidePanel {
               shortcut.name(),
               tree.equals(editing != null ? editing : connected),
               () -> m.providers.browse(tree));
+      row.setTag(tree);
       order.add(row, tree, () -> editFolder(tree, shortcut));
     }
     item(ic_add, "Manage storage", false, m.providers::locations);
@@ -254,9 +255,49 @@ final class SidePanel {
     currentScroll.post(() -> currentScroll.scrollTo(0, y));
   }
 
+  void updateShortcut(Shortcut shortcut) {
+    if (links == null) return;
+    for (int i = 0; i < links.getChildCount(); i++) {
+      View child = links.getChildAt(i);
+      if (!(child.getTag() instanceof Uri) || !shortcut.key.equals("tree:" + child.getTag()))
+        continue;
+      LinearLayout row = (LinearLayout) child;
+      row.setContentDescription(shortcut.name());
+      row.setTooltipText(shortcut.name());
+      ((ImageView) row.getChildAt(1)).setImageResource(shortcut.icon());
+      if (row.getChildCount() > 3) ((TextView) row.getChildAt(3)).setText(shortcut.name());
+    }
+  }
+
+  void highlight(Uri tree) {
+    for (int i = 0; i < links.getChildCount(); i++) {
+      View child = links.getChildAt(i);
+      if (!(child.getTag() instanceof Uri)) continue;
+      LinearLayout row = (LinearLayout) child;
+      boolean on = tree.equals(row.getTag());
+      row.setSelected(on);
+      if (!(row.getBackground() instanceof android.graphics.drawable.RippleDrawable)) continue;
+      android.graphics.drawable.RippleDrawable ripple =
+          (android.graphics.drawable.RippleDrawable) row.getBackground();
+      ((android.graphics.drawable.GradientDrawable) ripple.getDrawable(0))
+          .setColor(on ? m.chip : 0);
+      ((ImageView) row.getChildAt(1)).setColorFilter(on ? m.accent : m.sub);
+      if (row.getChildCount() > 3) {
+        TextView label = (TextView) row.getChildAt(3);
+        label.setTextColor(on ? m.onChip : m.fg);
+        label.setTypeface(Typeface.create(Typeface.SANS_SERIF, on ? 550 : 400, false));
+      }
+    }
+  }
+
   void editFolder(Uri tree, Shortcut shortcut) {
+    CloudFolder folder = m.providers.current;
+    if (folder != null && folder.panel == this) {
+      highlight(tree);
+      Shortcut.connected(m, tree).edit(false, folder);
+      return;
+    }
     shortcut.edit(false);
-    // The editor replaces any connected-folder dialog, leaving the main rail behind it.
     SidePanel rail = m.side;
     rail.editing = tree;
     rail.bind();
@@ -303,6 +344,10 @@ final class SidePanel {
         active ? m.chip : 0,
         24,
         () -> {
+          if (connected != null && row.getTag() instanceof Uri && m.providers.current != null) {
+            m.providers.current.switchTo((Uri) row.getTag());
+            return;
+          }
           if (connected != null || (settings && !active)) m.close();
           run.run();
         });

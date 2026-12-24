@@ -548,6 +548,7 @@ public class Main extends Activity {
   void resetStorage() {
     homeIndex.invalidate();
     homeScroll = null;
+    connectedRows = null;
     homeIndex.result = displayedHome = null;
     homeRecent = null;
     navx.reset();
@@ -942,6 +943,15 @@ public class Main extends Activity {
   final HomeIndex homeIndex = new HomeIndex();
   HomeIndex.Result displayedHome;
   ScrollView homeScroll;
+  LinearLayout connectedRows;
+
+  void refreshConnectedRows() {
+    if (connectedRows == null || !connectedRows.isAttachedToWindow()) return;
+    connectedRows.removeAllViews();
+    volumes.rows(connectedRows, false, new HomeLayout(this).shows(HomeLayout.STORAGE));
+    providers.shortcuts(connectedRows, false);
+  }
+
   LinearLayout homeRecent, recentHead, homeStars;
   int recentLimit;
   boolean previewHome;
@@ -1159,6 +1169,7 @@ public class Main extends Activity {
     styleStorage();
     updateStorage(root.getTotalSpace(), root.getUsableSpace());
     layout.storageTools(parts[HomeLayout.TOOLS]);
+    connectedRows = parts[HomeLayout.CONNECTED];
     if (layout.shows(HomeLayout.CONNECTED)) {
       volumes.rows(parts[HomeLayout.CONNECTED], false, layout.shows(HomeLayout.STORAGE));
       providers.shortcuts(parts[HomeLayout.CONNECTED], false);
@@ -2129,11 +2140,15 @@ public class Main extends Activity {
   }
 
   LinearLayout sheet(String title, boolean drawer) {
-    close();
+    return sheet(title, drawer, null);
+  }
+
+  LinearLayout sheet(String title, boolean drawer, CloudFolder folder) {
+    if (folder == null) close();
     boolean fromEnd = !drawer && SideSheet.landscape(this);
     ScrollView sc = new ScrollView(this);
     View shade = new View(this);
-    dialog =
+    Dialog owner =
         new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar) {
           @Override
           public void cancel() {
@@ -2148,6 +2163,7 @@ public class Main extends Activity {
                   sc,
                   () -> {
                     if (dialog == this) close();
+                    else if (folder != null) dismiss();
                   });
               return;
             }
@@ -2159,12 +2175,14 @@ public class Main extends Activity {
                 .withEndAction(
                     () -> {
                       if (dialog == this) close();
+                      else if (folder != null) dismiss();
                     })
                 .start();
           }
         };
-    Dialog owner = dialog;
-    Window w = dialog.getWindow();
+    if (folder == null) dialog = owner;
+    else folder.editor = owner;
+    Window w = owner.getWindow();
     w.setBackgroundDrawable(new ColorDrawable(0));
     w.setGravity(Gravity.BOTTOM);
     w.setWindowAnimations(0);
@@ -2234,7 +2252,7 @@ public class Main extends Activity {
         LinearLayout grip = put(b, row(), MATCH, 24, 0);
         grip.setGravity(Gravity.CENTER);
         put(grip, new View(this), 36, 4, 0).setBackground(shape(blend(panel, sub, .42f), 2));
-        dragSheet(grip, sc, shade);
+        dragSheet(grip, sc, shade, owner);
       }
     }
     LinearLayout h = add(b, row());
@@ -2244,14 +2262,18 @@ public class Main extends Activity {
     name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
     button(h, ic_close, "Close", owner::cancel);
     gap(b, 6);
-    dialog.setContentView(scrim);
+    owner.setContentView(scrim);
     w.setLayout(MATCH, MATCH);
     w.setDecorFitsSystemWindows(false);
-    dialog.setOnDismissListener(
+    owner.setOnDismissListener(
         closed -> {
           if (closed == dialog) dialog = null;
+          if (folder != null && closed == folder.editor) {
+            folder.editor = null;
+            folder.panel.highlight(folder.tree);
+          }
         });
-    dialog.show();
+    owner.show();
     if (Motion.enabled())
       shade.animate().alpha(1).setDuration(190).setInterpolator(Motion.EASE).start();
     systemBars(w);
@@ -2268,8 +2290,7 @@ public class Main extends Activity {
     return b;
   }
 
-  void dragSheet(View grip, ScrollView sheet, View shade) {
-    Dialog owner = dialog;
+  void dragSheet(View grip, ScrollView sheet, View shade, Dialog owner) {
     grip.setOnTouchListener(
         new View.OnTouchListener() {
           float start;
@@ -2312,6 +2333,7 @@ public class Main extends Activity {
                     .withEndAction(
                         () -> {
                           if (dismiss && dialog == owner) close();
+                          else if (dismiss) owner.dismiss();
                         })
                     .start();
                 break;

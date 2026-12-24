@@ -70,6 +70,10 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
               }
             }
           }
+          if (panel != null
+              && panel.connected != null
+              && m.providers.current != null
+              && m.providers.current.pendingTree != null) m.providers.current.back();
           held = v;
           from = to = rows.indexOf(v);
           step = rows.size() > 1 ? rows.get(1).getTop() - rows.get(0).getTop() : v.getHeight();
@@ -228,8 +232,8 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
                   if (panel.connected != null && m.providers.current != null)
                     m.providers.current.configure();
                 }
-                if (changed && m.page == 0) m.render();
-                else if (panel != m.side) m.side.bind();
+                if (changed) m.refreshConnectedRows();
+                if (panel != m.side) m.side.bind();
               },
               Motion.enabled() ? 170 : 0);
         });

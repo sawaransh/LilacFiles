@@ -64,7 +64,10 @@ final class CloudFolder extends BaseAdapter {
 
   final Main m;
   final GridMotion motion;
-  final Uri tree;
+  Uri tree, pendingTree;
+  boolean resumeLoading;
+  SidePanel panel;
+  Dialog editor;
   final ContentResolver resolver;
   final Dialog dialog;
   final List<Doc> path = new ArrayList<>(),
@@ -177,6 +180,10 @@ final class CloudFolder extends BaseAdapter {
   }
 
   void back() {
+    if (pendingTree != null) {
+      abandonSwitch();
+      return;
+    }
     if (search.length() > 0) {
       search.setText("");
       return;
@@ -296,7 +303,7 @@ final class CloudFolder extends BaseAdapter {
     actions = m.add(body, m.row());
     FrameLayout host = new FrameLayout(m);
     host.addView(body, new FrameLayout.LayoutParams(MATCH, MATCH));
-    SidePanel panel = new SidePanel(m);
+    panel = new SidePanel(m);
     panel.attach(host, body, tree);
     panel.bind();
     dialog.setContentView(host);
@@ -308,6 +315,7 @@ final class CloudFolder extends BaseAdapter {
     dialog.setOnDismissListener(
         x -> {
           cancel();
+          if (editor != null) editor.dismiss();
           if (sortDialog != null) sortDialog.dismiss();
           if (m.dialog == dialog) m.dialog = null;
           if (m.providers.current == this) {
@@ -337,12 +345,7 @@ final class CloudFolder extends BaseAdapter {
     if (job != null) job.cancel(true);
   }
 
-  void load() {
-    if (dialog != m.dialog) return;
-    cancel();
-    int id = generation;
-    Doc folder = here();
-    Uri parent = uri(folder);
+  void header(Doc folder) {
     title.setText(folder.name);
     ((View) crumbs.getParent()).setVisibility(path.size() > 1 ? View.VISIBLE : View.GONE);
     crumbs.removeAllViews();
@@ -355,9 +358,66 @@ final class CloudFolder extends BaseAdapter {
       m.touch(link, n == path.size() - 1 ? m.chip : 0, 20, () -> jump(pos));
     }
     crumbs.post(() -> ((HorizontalScrollView) crumbs.getParent()).fullScroll(View.FOCUS_RIGHT));
+  }
+
+  void switchTo(Uri target) {
+    if (target.equals(pendingTree)) return;
+    if (target.equals(tree)) {
+      if (pendingTree != null) {
+        abandonSwitch();
+      }
+      return;
+    }
+    load(target);
+  }
+
+  void abandonSwitch() {
+    cancel();
+    finishSwitch();
+    if (resumeLoading) load();
+  }
+
+  void finishSwitch() {
+    pendingTree = null;
+    panel.connected = tree;
+    panel.highlight(tree);
+    grid.setEnabled(true);
+    sortButton.setEnabled(true);
+    search.setEnabled(true);
+    for (int i = 0; i < actions.getChildCount(); i++) actions.getChildAt(i).setEnabled(true);
+    progress.setVisibility(View.INVISIBLE);
+  }
+
+  void load() {
+    load(tree);
+  }
+
+  void load(Uri source) {
+    if (dialog != m.dialog) return;
+    cancel();
+    int id = generation;
+    boolean switching = !tree.equals(source);
+    Doc folder =
+        switching
+            ? new Doc(DocumentsContract.getTreeDocumentId(source), m.providers.title(source))
+            : here();
+    Uri parent = DocumentsContract.buildDocumentUriUsingTree(source, folder.id);
+    if (switching) {
+      // Keep the old list visible but inert until the requested provider returns.
+      if (pendingTree == null) resumeLoading = progress.getVisibility() == View.VISIBLE;
+      pendingTree = source;
+      panel.highlight(source);
+      grid.setEnabled(false);
+      sortButton.setEnabled(false);
+      search.setEnabled(false);
+      for (int i = 0; i < actions.getChildCount(); i++) actions.getChildAt(i).setEnabled(false);
+    } else {
+      if (pendingTree != null) finishSwitch();
+      header(folder);
+      status.setText("Opening folder…");
+      actions.removeAllViews();
+    }
     progress.setVisibility(View.VISIBLE);
-    status.setText("Opening folder…");
-    actions.removeAllViews();
     CancellationSignal stop = signal = new CancellationSignal();
     job =
         m.images.submit(
@@ -371,7 +431,7 @@ final class CloudFolder extends BaseAdapter {
               final Doc details = metadata;
               try (Cursor c =
                   resolver.query(
-                      DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder.id),
+                      DocumentsContract.buildChildDocumentsUriUsingTree(source, folder.id),
                       COLUMNS,
                       null,
                       null,
@@ -389,6 +449,19 @@ final class CloudFolder extends BaseAdapter {
                 m.ui.post(
                     () -> {
                       if (id != generation || dialog != m.dialog) return;
+                      if (switching) {
+                        tree = source;
+                        path.clear();
+                        path.add(folder);
+                        displayed = null;
+                        retries = 0;
+                        entries.clear();
+                        if (search.length() != 0) search.setText("");
+                        actions.removeAllViews();
+                        header(folder);
+                        finishSwitch();
+                        Motion.enter(grid, 0, m.dp(6));
+                      }
                       if (details != null && details.name != null) {
                         folder.name = details.name;
                         folder.flags = details.flags;
@@ -451,6 +524,11 @@ final class CloudFolder extends BaseAdapter {
                 m.ui.post(
                     () -> {
                       if (id != generation || dialog != m.dialog) return;
+                      if (switching) {
+                        abandonSwitch();
+                        m.toast("Couldn’t open this folder. Check the connection and try again.");
+                        return;
+                      }
                       progress.setVisibility(View.INVISIBLE);
                       status.setText(
                           "Couldn’t open this folder. Reconnect the drive or grant access to the"
@@ -592,6 +670,7 @@ final class CloudFolder extends BaseAdapter {
   }
 
   void options(View anchor, Doc d) {
+    if (pendingTree != null || !visible.contains(d)) return;
     PopupMenu menu = new PopupMenu(m, anchor);
     menu.getMenu()
         .add(0, 1, 0, d.folder() ? "Open folder" : "Open")
