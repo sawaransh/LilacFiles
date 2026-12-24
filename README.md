@@ -7,7 +7,7 @@
     <a href="https://github.com/sawaransh/LilacFiles/issues"><img src="docs/showcase/feedback.svg" height="43" alt="Feedback"></a>
     <a href="SUPPORT.md"><img src="docs/showcase/support.svg" height="43" alt="Support"></a>
   </p>
-  <p><a href="docs/screenshots/README.md">Screenshots</a> · <a href="CHANGELOG.md">Release notes</a> · <a href="docs/guide.md#building-and-testing">Build</a></p>
+  <p><a href="https://sawaransh.github.io/LilacFiles/">Official website</a> · <a href="docs/screenshots/README.md">Screenshots</a> · <a href="CHANGELOG.md">Release notes</a> · <a href="docs/guide.md#building-and-testing">Build</a></p>
 </div>
 
 # Lilac Files — Open-source Android file manager
