@@ -100,6 +100,17 @@
    </intent-filter>
   </activity>
   <service android:name=".Background" android:foregroundServiceType="dataSync" android:exported="false"/>
+  <service android:name=".ShareService" android:foregroundServiceType="dataSync" android:exported="false"/>
+  <service android:name=".QuickShareTile" android:label="Wi-Fi Share" android:icon="@drawable/ic_wifi" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+   <intent-filter>
+    <action android:name="android.service.quicksettings.action.QS_TILE"/>
+   </intent-filter>
+  </service>
+  <service android:name=".QuickFtpTile" android:label="FTP Server" android:icon="@drawable/ic_folder_shared" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+   <intent-filter>
+    <action android:name="android.service.quicksettings.action.QS_TILE"/>
+   </intent-filter>
+  </service>
   <service android:name=".MusicService" android:foregroundServiceType="mediaPlayback" android:exported="false"/>
   <service android:name=".BinCleanup" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
   <provider android:name=".Reader" android:authorities="in.sawaransh.lilacfiles.read" android:exported="false" android:grantUriPermissions="true"/>

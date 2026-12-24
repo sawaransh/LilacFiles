@@ -249,6 +249,7 @@ final class SidePanel {
     item(ic_lock_fill, "Secure", local && m.page == 6, () -> m.go(6));
     item(ic_delete, "Bin", local && m.page == 3, () -> m.go(3));
     section("Tools");
+    item(ic_wifi, "Wireless sharing", false, () -> new WifiShare(m).open(m.page == 1 ? m.dir : m.root));
     item(ic_storage, "Storage cleaner", false, m.tools::insights);
     item(ic_tag_outline, "File tags", false, m.organize::library);
     item(ic_settings, "Settings", settings, settings ? m.settingsUi::back : m::settings);

@@ -1,0 +1,1 @@
+Added Settings → Advanced with optional built-in modules: Lilac Connect (HTTP browser sharing, QR transfers, FTP server, FTP and WebDAV clients, Quick Settings tiles, local device discovery) and Extended Archives (TAR, TGZ, and TAR.GZ browsing, extraction, and creation).

@@ -147,6 +147,7 @@ final class Tools {
       m.option(l, ic_delete, "Move to bin", () -> m.remove(files, false));
     }
     m.option(l, ic_folder_zip_fill, "Compress to ZIP", () -> m.compress(files));
+    m.option(l, ic_compress, "Compress to TAR.GZ", () -> m.compressTarGz(files));
     m.option(l, ic_edit, "Batch rename", () -> rename(files, "File"));
     m.option(l, ic_tag_outline, "Tags", () -> m.organize.edit(files));
     m.option(l, ic_content_copy, "Copy path", () -> copyPaths(files));

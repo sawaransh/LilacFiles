@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.4.6](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.6) · 2026-12-24
+
+### Modular Advanced features, wireless sharing and TAR archives
+
+- Added **Settings → Advanced** with optional built-in modules you can enable or remove so Lilac stays lightweight and F-Droid-clean.
+- **Lilac Connect:** HTTP browser-based file sharing (token-protected URL, Range streaming, optional uploads), pure-Java QR code transfers, passive-mode FTP server, FTP client, WebDAV client, local peer discovery (`NsdManager`), and Quick Settings tiles (**Wi-Fi Share** and **FTP Server**).
+- **Extended Archives:** Browse, extract, and create `.tar`, `.tgz`, and `.tar.gz` archives with GNU LongLink support and traversal protection.
+- Zero new external runtime dependencies added. SFTP, SMB / Windows drives, and NTFS USB remain noted as future companion add-on modules.
+
 ## [2.4.5](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.5) · 2026-12-24
 
 ### Arrange storage shortcuts together

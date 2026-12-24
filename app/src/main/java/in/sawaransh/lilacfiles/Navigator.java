@@ -308,6 +308,10 @@ final class Navigator {
       }
     }
     m.hint(b, "Tools");
+    if (Modules.installed(m, Modules.CONNECT)) {
+      m.option(b, ic_wifi, "Wireless sharing", () -> new WifiShare(m).open(m.page == 1 ? m.dir : m.root));
+      m.option(b, ic_cloud, "Remote servers", () -> new RemoteBrowser(m).open());
+    }
     m.option(b, ic_storage, "Storage cleaner", m.tools::insights);
     m.option(b, ic_settings, "Settings", m::settings);
     if (!past.isEmpty()) m.hint(b, "Visited folders");

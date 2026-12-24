@@ -2705,13 +2705,21 @@ public class Main extends Activity {
       option(l, ic_fingerprint, "Checksums", () -> tools.hash(f));
       if (Disk.ext(f).equals("zip"))
         option(l, ic_folder_zip, "Browse archive", () -> viewers.archive(f, ""));
-      if (Disk.ext(f).equals("zip")) option(l, ic_unarchive, "Extract here", () -> extract(f));
+      if (TarArchive.isTar(f))
+        option(l, ic_folder_zip, "Browse archive", () -> viewers.tarArchive(f));
+      if (Disk.ext(f).equals("zip") || TarArchive.isTar(f))
+        option(l, ic_unarchive, "Extract here", () -> extract(f));
     }
     option(l, ic_content_copy, "Copy path", () -> tools.copyPath(f));
     if (f.isFile()) option(l, ic_lock_fill, "Copy to Secure", () -> secure.copy(f));
     if (f.isFile() && f.length() <= DocumentActivity.LIMIT)
       option(l, ic_article_fill, "Open as text", () -> edit(f, false));
-    if (f.isDirectory())
+    if (f.isDirectory()) {
+      option(
+          l,
+          ic_wifi,
+          "Share over Wi-Fi",
+          () -> new WifiShare(this).open(f));
       option(
           l,
           ic_vertical_split,
@@ -2722,11 +2730,13 @@ public class Main extends Activity {
             prefs.edit().putBoolean("split", true).apply();
             go(1);
           });
+    }
     option(l, ic_star, stars().contains(f.getPath()) ? "Remove star" : "Star", () -> star(one));
     option(l, ic_edit, "Rename", () -> renameFile(f));
     option(l, ic_content_copy, "Copy to…", () -> chooseDestination(one, false));
     option(l, ic_drive_file_move, "Move to…", () -> chooseDestination(one, true));
     option(l, ic_folder_zip_fill, "Compress to ZIP", () -> compress(one));
+    option(l, ic_compress, "Compress to TAR.GZ", () -> compressTarGz(one));
     if (f.isFile()) option(l, ic_compress, "Compress to GZIP", () -> viewers.gzip(f, false));
     option(
         l,
@@ -3044,15 +3054,31 @@ public class Main extends Activity {
     openDir(folder);
   }
 
-  void extractTo(File f, File folder) {
+  void compressTarGz(List<File> items) {
+    if (items.isEmpty()) return;
+    File folder = items.get(0).getParentFile();
+    String base = items.size() == 1 ? items.get(0).getName() : "Archive";
     File[] output = new File[1];
     transfer(
-        "Extracting ZIP",
+        "Creating TAR.GZ",
         () -> {
-          File dest =
-              output[0] =
-                  Disk.unique(folder, f.getName().substring(0, f.getName().lastIndexOf('.')));
-          Disk.unpack(f, dest);
+          File dest = output[0] = Disk.unique(folder, base + ".tar.gz");
+          TarArchive.create(items, dest, true);
+          return "Created " + dest.getName();
+        },
+        () -> reveal(folder));
+  }
+
+  void extractTo(File f, File folder) {
+    boolean tar = TarArchive.isTar(f);
+    File[] output = new File[1];
+    transfer(
+        tar ? "Extracting TAR" : "Extracting ZIP",
+        () -> {
+          String name = tar ? TarArchive.baseName(f) : f.getName().substring(0, f.getName().lastIndexOf('.'));
+          File dest = output[0] = Disk.unique(folder, name);
+          if (tar) TarArchive.extractAll(f, dest);
+          else Disk.unpack(f, dest);
           return "Extracted to " + dest.getName();
         },
         () -> reveal(output[0]));

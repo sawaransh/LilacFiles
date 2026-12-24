@@ -31,6 +31,7 @@ final class Builtins {
       String x = Disk.ext(f);
       if (x.equals("pdf")) preview(f, 0);
       else if (x.matches("zip|jar|cbz|epub")) archive(f, "");
+      else if (TarArchive.isTar(f)) tarArchive(f);
       else if (x.matches("ttf|otf")) font(f);
       else if (x.matches("db|sqlite|sqlite3|db3")) new Tables(m).browse(f, null, 0);
       else if (x.matches("gz|tgz"))
@@ -164,6 +165,50 @@ final class Builtins {
     } catch (Exception e) {
       m.hint(b, m.error(e));
     }
+  }
+
+  void tarArchive(File f) {
+    LinearLayout b = m.sheet(f.getName());
+    Dialog owner = m.dialog;
+    m.option(b, ic_unarchive, "Extract all", () -> m.extract(f));
+    m.option(
+        b,
+        ic_folder_open,
+        "Extract to…",
+        () -> Folders.choose(m, "Extract to", "Extract here", dest -> m.extractTo(f, dest)));
+    external(b, f);
+    TextView status = m.add(b, m.label("Reading archive…", 14, m.sub, false));
+    m.pad(status, 10, 10);
+    m.images.submit(
+        () -> {
+          try {
+            TreeMap<String, Long> entries = TarArchive.list(f);
+            m.ui.post(
+                () -> {
+                  if (m.dialog != owner) return;
+                  b.removeView(status);
+                  if (entries.isEmpty()) {
+                    m.hint(b, "Empty archive");
+                    return;
+                  }
+                  int shown = 0;
+                  for (Map.Entry<String, Long> e : entries.entrySet()) {
+                    if (++shown > 120) {
+                      m.hint(b, "Showing first 120 of " + entries.size() + " entries.");
+                      break;
+                    }
+                    String name = e.getKey();
+                    boolean isDir = name.endsWith("/");
+                    m.hint(b, (isDir ? "[DIR] " : "") + name + (isDir ? "" : "  ·  " + m.size(e.getValue())));
+                  }
+                });
+          } catch (Exception e) {
+            m.ui.post(
+                () -> {
+                  if (m.dialog == owner) status.setText(m.error(e));
+                });
+          }
+        });
   }
 
   void archive(File f, String prefix) {

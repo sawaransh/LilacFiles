@@ -19,7 +19,7 @@ final class Preferences {
   Dialog owner;
   int screen = -1;
   boolean refreshOnClose;
-  final int[] scrollPositions = new int[24];
+  final int[] scrollPositions = new int[25];
   int viewerType;
 
   final Feedback feedback;
@@ -362,6 +362,7 @@ final class Preferences {
       link(ic_download, "Background activity", 0, 20);
       link(ic_tune, "Behaviour", 0, 10);
       link(ic_storage, "Memory & Storage", 2, 6);
+      link(ic_tune, "Advanced", 2, 24);
       group(Updates.STORE ? "About" : "About & Updates");
       link(ic_info, Updates.STORE ? "About" : "About & GitHub updates", 3, 7);
     } else {
@@ -394,7 +395,8 @@ final class Preferences {
                     "Background activity",
                     Viewers.names[viewerType],
                     "Start page",
-                    "Choose start folder"
+                    "Choose start folder",
+                    "Advanced"
                   }
                   [page],
               20,
@@ -449,6 +451,9 @@ final class Preferences {
           break;
         case 23:
           StartPage.picker(this);
+          break;
+        case 24:
+          Modules.settings(this);
           break;
         case 2:
           link(ic_home, "Start page", 3, 22);
