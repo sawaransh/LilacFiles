@@ -64,12 +64,15 @@ final class SearchIndex {
       }
   }
 
+  // Zero means unrestricted. Folders have kind -1 in the index.
+  static final int FOLDERS = 1 << 7;
+
   void search(
       File root,
       File scope,
       boolean recursive,
       String query,
-      int type,
+      int types,
       long min,
       int days,
       int preset,
@@ -90,11 +93,11 @@ final class SearchIndex {
       if (Thread.currentThread().isInterrupted()) return;
       if (!i.path.startsWith(prefix)
           || (!recursive && i.path.indexOf('/', prefix.length()) >= 0)
-          || (type >= 0 && i.kind != type)
+          || (types != 0 && (types & (i.kind < 0 ? FOLDERS : 1 << i.kind)) == 0)
           || i.size < min
           || (days > 0 && i.time < since)
           || !i.category(preset, now)
-          || (i.kind < 0 && (min > 0 || query.isEmpty()))) continue;
+          || (i.kind < 0 && (min > 0 || query.isEmpty() && (types & FOLDERS) == 0))) continue;
       String path = i.path.toLowerCase(Locale.ROOT);
       int slash = path.lastIndexOf('/');
       for (String word : words) {

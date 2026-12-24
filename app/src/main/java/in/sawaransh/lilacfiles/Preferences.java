@@ -574,9 +574,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Media previews fill the grid width. Pinch to resize Termux folders, identify APKs"
-                  + " by their app icons and distinguish text, web, code, document and config files."
-                  + " This update also fixes storage tap highlights and dimmed album artwork.");
+              "Combine file types under the search bar. Tap the sort label to order results by"
+                  + " name, modified date, size or type. Search remembers its own sort order."
+                  + " List results now include the parent folder.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

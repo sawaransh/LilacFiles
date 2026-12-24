@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.4.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.1) · 2026-12-24
+
+### Search and sorting
+
+- Tap the sort label below the search bar to sort by name, modified date, size or file extension in either direction. Search remembers your choice separately from folder browsing. [#37](https://github.com/sawaransh/LilacFiles/issues/37)
+- Tap multiple file types to combine them. Tap a selected type again to remove it, or choose **All** to clear the type selection.
+- Filter by modification date, minimum size and whether to include subfolders. Apply or clear these filters without losing your query or selected types.
+- See the parent folder in list results to tell files with the same name apart.
+
 ## [2.4.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.0) · 2026-12-24
 
 ### Full-width previews and clearer file icons

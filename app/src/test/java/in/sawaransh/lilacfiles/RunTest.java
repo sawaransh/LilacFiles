@@ -402,7 +402,7 @@ public class RunTest {
     Assert.assertEquals(docs, m.dir);
     m.openDir(m.root);
     m.search();
-    m.tools.kind = 3;
+    m.tools.types = 1 << 3;
     m.tools.minBytes = 4;
     m.render();
     snap(m, "filtered");
@@ -828,6 +828,162 @@ public class RunTest {
     Assert.assertSame(input, m.header.getChildAt(1));
     Assert.assertEquals("Find", input.getText().toString());
     Assert.assertEquals(generation, m.epoch);
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp-h640dp-420dpi", sdk = 37)
+  public void narrowSearchFiltersKeepScope() throws Exception {
+    Main m = start();
+    m.prefs.edit().putInt("mode", 2).apply();
+    m.colors();
+    File docs = new File(m.root, "Travel");
+    Assert.assertTrue(docs.mkdir());
+    Assert.assertTrue(new File(docs, "Plan.txt").createNewFile());
+    File local = new File(m.root, "Plan.txt");
+    Assert.assertTrue(local.createNewFile());
+    m.homeIndex.invalidate();
+    m.search();
+    idle();
+    captureWindow(m.frame, "narrowStart37");
+    android.widget.EditText input = (android.widget.EditText) m.header.getChildAt(1);
+    input.setText("Plan");
+    idle();
+    snap(m, "nestedSearch37");
+    Assert.assertEquals(2, m.listView.getCount());
+    Assert.assertTrue(((FileCell) m.listView.getChildAt(1)).details.contains("Travel"));
+    action(m.frame, "Search filters").performClick();
+    waitFor(m, "Include subfolders");
+    android.widget.Switch scope = (android.widget.Switch)
+        action(m.dialog.getWindow().getDecorView(), "Include subfolders");
+    Assert.assertTrue(scope.isChecked());
+    scope.performClick();
+    Assert.assertFalse(scope.isChecked());
+    captureWindow(m.dialog.getWindow().getDecorView(), "narrowFilter37");
+    View apply = action(m.dialog.getWindow().getDecorView(), "Apply");
+    Rect bounds = new Rect();
+    Assert.assertTrue(apply.getGlobalVisibleRect(bounds));
+    Assert.assertEquals(apply.getHeight(), bounds.height());
+    click(m, "Apply");
+    snap(m, "nestedFilter37");
+    Assert.assertEquals(1, m.listView.getCount());
+    Assert.assertEquals(local, m.listView.getItemAtPosition(0));
+    Assert.assertFalse(m.prefs.getBoolean("recursive", true));
+    action(m.frame, "Search filters").performClick();
+    click(m, "Reset");
+    snap(m, "nestedReset37");
+    Assert.assertEquals(2, m.listView.getCount());
+    Assert.assertEquals("Plan", m.query);
+  }
+
+  @Test
+  @Config(qualifiers = "w892dp-h412dp-land-420dpi", sdk = 37)
+  public void landscapeSearchSortDismissKeepsOrder() throws Exception {
+    Main m = start();
+    m.search();
+    idle();
+    captureWindow(m.frame, "landscapeSearch37");
+    action(m.frame, "Sort by").performClick();
+    click(m, "Size");
+    click(m, "Descending");
+    captureWindow(m.dialog.getWindow().getDecorView(), "landscapeSort37");
+    m.close();
+    Assert.assertEquals(0, SearchControls.sortMode(m));
+    Assert.assertNull(m.dialog);
+  }
+
+  @Test
+  public void searchChipsCombineAndPreserveQuery() throws Exception {
+    Main m = start();
+    File image = new File(m.root, "Trip.jpg");
+    File song = new File(m.root, "Trip.mp3");
+    File folder = new File(m.root, "Trip folder");
+    Assert.assertTrue(folder.mkdir());
+    Assert.assertTrue(image.createNewFile());
+    Assert.assertTrue(song.createNewFile());
+    Assert.assertTrue(new File(m.root, "Trip.pdf").createNewFile());
+    m.homeIndex.invalidate();
+    m.search();
+    android.widget.EditText input = (android.widget.EditText) m.header.getChildAt(1);
+    input.setText("Trip");
+    idle();
+    snap(m, "searchInitial37");
+    View images = action(m.frame, "Images");
+    View audio = action(m.frame, "Audio");
+    images.performClick();
+    audio.performClick();
+    snap(m, "searchCombined37");
+    Assert.assertTrue(images.isSelected() && audio.isSelected());
+    Assert.assertEquals(2, m.listView.getCount());
+    images.performClick();
+    snap(m, "searchAudio37");
+    Assert.assertFalse(images.isSelected());
+    Assert.assertEquals(1, m.listView.getCount());
+    Assert.assertEquals(song, m.listView.getItemAtPosition(0));
+    action(m.frame, "Search filters").performClick();
+    idle();
+    captureWindow(m.dialog.getWindow().getDecorView(), "filterSheet37");
+    Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Images"));
+    click(m, "7 days");
+    click(m, "1 MB");
+    Assert.assertEquals(0, m.tools.days);
+    click(m, "Apply");
+    snap(m, "searchNoMatch37");
+    Assert.assertNull(m.listView);
+    Assert.assertEquals(7, m.tools.days);
+    Assert.assertEquals(1000000, m.tools.minBytes);
+    action(m.frame, "Clear filters").performClick();
+    snap(m, "searchReset37");
+    Assert.assertEquals(1, m.listView.getCount());
+    Assert.assertSame(input, m.header.getChildAt(1));
+    Assert.assertEquals("Trip", m.query);
+    audio.performClick();
+    snap(m, "searchAll37");
+    Assert.assertTrue(action(m.frame, "All").isSelected());
+    Assert.assertEquals(4, m.listView.getCount());
+    input.setText("");
+    action(m.frame, "Folders").performClick();
+    snap(m, "searchFolder37");
+    Assert.assertEquals(1, m.listView.getCount());
+    Assert.assertEquals(folder, m.listView.getItemAtPosition(0));
+    action(m.frame, "All").performClick();
+    Assert.assertEquals(0, m.tools.types);
+    Assert.assertNotNull(action(m.body, "PDF documents"));
+  }
+
+  @Test
+  public void searchOrderIsIndependentAndReversible() throws Exception {
+    Main m = start();
+    File first = new File(m.root, "Report A.txt");
+    File second = new File(m.root, "Report B.pdf");
+    java.nio.file.Files.writeString(first.toPath(), "longer");
+    java.nio.file.Files.writeString(second.toPath(), "x");
+    Assert.assertTrue(first.setLastModified(System.currentTimeMillis() - SearchIndex.DAY));
+    m.homeIndex.invalidate();
+    m.search();
+    int folderOrder = m.sort;
+    android.widget.EditText input = (android.widget.EditText) m.header.getChildAt(1);
+    input.setText("Report");
+    idle();
+    snap(m, "searchReport37");
+    String[] fields = {"Name", "Modified", "Size", "Type"};
+    for (int i = 0; i < fields.length; i++) {
+      for (boolean descending : new boolean[] {false, true}) {
+        action(m.frame, "Sort by").performClick();
+        click(m, fields[i]);
+        click(m, descending ? "Descending" : "Ascending");
+        if (i == 2 && descending) captureWindow(m.dialog.getWindow().getDecorView(), "sortSheet37");
+        click(m, "Apply sort");
+        snap(m, "searchSorted37");
+        Assert.assertEquals(2, m.listView.getCount());
+        Assert.assertEquals((i < 2) != descending ? first : second, m.listView.getItemAtPosition(0));
+        Assert.assertSame(input, m.header.getChildAt(1));
+        Assert.assertEquals(folderOrder, m.sort);
+      }
+    }
+    m.back();
+    m.search();
+    Assert.assertEquals(7, SearchControls.sortMode(m));
+    Assert.assertEquals(folderOrder, m.sort);
   }
 
   @Test
@@ -1447,7 +1603,7 @@ public class RunTest {
         m.root,
         true,
         "invoice ext:pdf in:down",
-        3,
+        1 << 3,
         0,
         0,
         0,
@@ -1462,7 +1618,7 @@ public class RunTest {
         m.root,
         true,
         "invoice",
-        -1,
+        0,
         0,
         7,
         0,

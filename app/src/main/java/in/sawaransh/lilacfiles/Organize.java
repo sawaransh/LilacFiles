@@ -126,7 +126,7 @@ final class Organize {
           ic_tag_outline,
           name + "  ·  " + e.getValue(),
           () -> {
-            m.tools.kind = -1;
+            m.tools.types = 0;
             m.tools.minBytes = 0;
             m.tools.days = m.tools.preset = 0;
             m.tools.recursive = true;

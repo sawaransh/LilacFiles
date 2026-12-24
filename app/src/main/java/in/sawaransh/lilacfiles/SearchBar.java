@@ -87,23 +87,25 @@ final class SearchBar extends LinearLayout {
     LinearLayout box = m.col();
     sc.addView(box);
     m.pad(box, 3, 6);
-    m.section(box, "Quick searches");
+    m.gap(box, 10);
+    m.hint(box, "Quick searches");
+    LinearLayout group = m.add(box, m.col());
+    group.setBackground(m.shape(m.panel, 22));
+    group.setClipToOutline(true);
     choice(
         m,
-        box,
+        group,
         ic_schedule,
         "Last 7 days",
-        "Recently modified files",
         () -> {
           m.tools.days = 7;
-          m.render();
+          m.searchChoices.refresh();
         });
     choice(
         m,
-        box,
+        group,
         ic_picture_as_pdf,
         "PDF documents",
-        "Search by file extension",
         () -> {
           EditText field = (EditText) m.header.getChildAt(1);
           field.setText("ext:pdf");
@@ -111,38 +113,35 @@ final class SearchBar extends LinearLayout {
         });
     choice(
         m,
-        box,
+        group,
         ic_storage,
-        "Large files",
         "100 MB or larger",
         () -> {
           m.tools.minBytes = 100000000;
-          m.render();
+          m.searchChoices.refresh();
         });
     m.hint(
         box,
         (m.tools.recursive ? "Searching in " : "Only in ")
             + m.title(scope)
             + (m.tools.recursive ? " and its subfolders." : ".")
-            + " Try in:camera or tag:work.");
+            + "\nTry in:camera or tag:work.");
   }
 
-  static void choice(
-      Main m, LinearLayout box, int icon, String label, String detail, Runnable action) {
+  static void choice(Main m, LinearLayout box, int icon, String label, Runnable action) {
+    if (box.getChildCount() > 0) {
+      View separator = m.put(box, new View(m), MATCH, 1, 0);
+      separator.setBackground(m.shape(m.bg, 0));
+      ((LinearLayout.LayoutParams) separator.getLayoutParams()).setMarginStart(m.dp(56));
+    }
     LinearLayout card = m.add(box, m.row());
-    m.pad(card, 13, 10);
-    ImageView glyph = m.put(card, m.icon(icon, m.onChip), 40, 40, 0);
-    glyph.setBackground(m.shape(m.chip, 20));
-    m.pad(glyph, 10, 10);
-    m.gap(card, 12);
-    LinearLayout copy = m.put(card, m.col(), 0, WRAP, 1);
-    m.add(copy, m.label(label, 15, m.fg, true));
-    m.gap(copy, 2);
-    m.add(copy, m.label(detail, 13, m.sub, false));
+    m.touch(card, 0, 0, action);
+    m.pad(card, 16, 13);
+    m.put(card, m.icon(icon, m.accent), 24, 24, 0);
+    m.gap(card, 16);
+    m.put(card, m.label(label, 15, m.fg, true), 0, WRAP, 1);
     m.put(card, m.icon(ic_chevron_right, m.sub), 19, 19, 0);
     card.setContentDescription(label);
-    m.touch(card, m.panel, 21, action);
     Motion.press(card, .98f);
-    m.gap(box, 6);
   }
 }

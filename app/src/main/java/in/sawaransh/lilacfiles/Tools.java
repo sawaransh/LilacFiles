@@ -13,7 +13,7 @@ import java.util.zip.CRC32;
 final class Tools {
   final Main m;
   boolean recursive = true;
-  int kind = -1, days, preset;
+  int types, days, preset;
   long minBytes = 0;
 
   Tools(Main activity) {
@@ -54,72 +54,6 @@ final class Tools {
       }
     }
     clip(line.toString());
-  }
-
-  String filterText() {
-    return (preset > 0 ? SearchIndex.labels[preset] + "  ·  " : "")
-        + (days > 0 ? "Last " + days + " days  ·  " : "")
-        + (recursive ? "" : "This folder  ·  ")
-        + (kind < 0 ? "All types" : m.kinds[kind])
-        + (minBytes > 0 ? "  ·  At least " + m.size(minBytes) : "");
-  }
-
-  void filters() {
-    LinearLayout b = m.sheet("Search filters");
-    m.option(
-        b,
-        recursive ? ic_folder_copy : ic_folder_open,
-        recursive ? "Include subfolders" : "Only this folder",
-        () -> {
-          recursive = !recursive;
-          m.prefs.edit().putBoolean("recursive", recursive).apply();
-          m.render();
-        });
-    m.option(
-        b,
-        ic_refresh,
-        "Reset filters",
-        () -> {
-          days = preset = 0;
-          kind = -1;
-          minBytes = 0;
-          recursive = true;
-          m.prefs.edit().putBoolean("recursive", true).apply();
-          m.render();
-        });
-    m.hint(b, "Modified");
-    for (int d : new int[] {0, 1, 7, 30, 365})
-      m.option(
-          b,
-          days == d ? ic_check_circle_fill : ic_radio_button_unchecked,
-          d == 0 ? "Any date" : d == 1 ? "Last 24 hours" : "Last " + d + " days",
-          () -> {
-            days = d;
-            m.render();
-          });
-    m.hint(b, "File type");
-    for (int i = -1; i < m.kinds.length; i++) {
-      int n = i;
-      m.option(
-          b,
-          n == kind ? ic_check_circle_fill : ic_radio_button_unchecked,
-          i < 0 ? "All types" : m.kinds[i],
-          () -> {
-            kind = n;
-            m.render();
-          });
-    }
-    m.hint(b, "Minimum size");
-    for (long n : new long[] {0, 1000000, 10000000, 100000000, 1000000000}) {
-      m.option(
-          b,
-          minBytes == n ? ic_check_circle_fill : ic_radio_button_unchecked,
-          n == 0 ? "Any size" : m.size(n),
-          () -> {
-            minBytes = n;
-            m.render();
-          });
-    }
   }
 
   static String hex(byte[] data) {
@@ -317,7 +251,7 @@ final class Tools {
             m.close();
             preset = filter;
             days = 0;
-            kind = -1;
+            types = 0;
             minBytes = 0;
             recursive = true;
             m.prev = m.page;

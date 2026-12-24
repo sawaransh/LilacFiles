@@ -154,11 +154,17 @@ final class FileCell extends LinearLayout {
     long modified = metadata == null ? f.lastModified() : metadata.time,
         length = metadata != null ? metadata.size : folder ? 0 : f.length();
     details = folder ? "Folder" : m.size(length);
-    if (!tile)
-      details +=
-          "   ·   "
-              + DateUtils.formatDateTime(
-                  m, modified, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
+    if (!tile) {
+      String date =
+          DateUtils.formatDateTime(
+              m, modified, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
+      if (m.page == 5 && f.getParentFile() != null) {
+        // Distinguish same-named hits without adding another line to each result.
+        if (SearchControls.sortMode(m) % 4 == 1) details = date;
+        details += "  ·  " + m.volumes.relative(f.getParentFile());
+        detail.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+      } else details += "   ·   " + date;
+    }
     if (thumbnail != null) thumbnail.cancel(false);
     image.animate().cancel();
     image.setAlpha(1f);

@@ -62,7 +62,7 @@ public class Main extends Activity {
   int bg, panel, raised, fg, sub, accent, chip, onChip, onAccent, line;
   int[] pastels, tints;
   LinearLayout frame, body, header, selectionBar, footer, sortRow, rangeRow;
-  HorizontalScrollView searchChoices;
+  SearchControls searchChoices;
   TextView selectionCount;
   ImageView layoutToggle;
   boolean selecting;
@@ -300,7 +300,7 @@ public class Main extends Activity {
       tools.recursive = state.getBoolean("searchRecursive", prefs.getBoolean("recursive", true));
       tools.days = state.getInt("days");
       tools.preset = state.getInt("preset");
-      tools.kind = state.getInt("kind", -1);
+      tools.types = state.getInt("searchTypes", 0);
       tools.minBytes = state.getLong("minimum", 0);
       if (state.containsKey("import")) importDir = new File(state.getString("import"));
     }
@@ -337,9 +337,8 @@ public class Main extends Activity {
                   WindowInsets.Type.systemBars()
                       | WindowInsets.Type.displayCutout()
                       | WindowInsets.Type.ime());
-          if (searchChoices != null && side.shortWindow())
-            searchChoices.setVisibility(
-                i.isVisible(WindowInsets.Type.ime()) ? View.GONE : View.VISIBLE);
+          if (searchChoices != null)
+            searchChoices.visibility(side.shortWindow() && i.isVisible(WindowInsets.Type.ime()));
           boolean rtl = v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
           v.setPadding(
               side.wide() && !rtl ? 0 : b.left, b.top, side.wide() && rtl ? 0 : b.right, b.bottom);
@@ -442,7 +441,7 @@ public class Main extends Activity {
     if (providers.exportFile != null) b.putString("export", providers.exportFile.getPath());
     b.putInt("days", tools.days);
     b.putInt("preset", tools.preset);
-    b.putInt("kind", tools.kind);
+    b.putInt("searchTypes", tools.types);
     b.putLong("minimum", tools.minBytes);
     b.putBoolean("side", navx.secondActive);
     tree.save(b);
@@ -1302,7 +1301,7 @@ public class Main extends Activity {
 
   void search() {
     tools.preset = tools.days = 0;
-    tools.kind = -1;
+    tools.types = 0;
     tools.minBytes = 0;
     tools.recursive = prefs.getBoolean("recursive", true);
     prev = page;
@@ -1409,7 +1408,8 @@ public class Main extends Activity {
                 getSystemService(InputMethodManager.class).showSoftInput(input, 0);
               });
       clear.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
-      tonalButton(h, ic_tune, "Search filters", tools::filters, true);
+      ImageView filters = tonalButton(h, ic_tune, "Search filters", () -> searchChoices.filters(), true);
+      searchChoices = new SearchControls(this, filters);
       input.addTextChangedListener(
           new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -1436,7 +1436,7 @@ public class Main extends Activity {
           && !selecting
           && tools.preset == 0
           && tools.days == 0
-          && tools.kind < 0
+          && tools.types == 0
           && tools.minBytes == 0)
         input.post(
             () -> {
@@ -1543,51 +1543,9 @@ public class Main extends Activity {
       }
       sc.post(() -> sc.fullScroll(View.FOCUS_RIGHT));
     }
-    boolean hasFilters =
-        page == 5 && (tools.preset > 0 || tools.days > 0 || !tools.recursive || tools.minBytes > 0);
-    TextView searchScope =
-        hasFilters ? add(frame, label(tools.filterText(), 13, sub, false)) : null;
-    if (searchScope != null) pad(searchScope, 18, 6);
-    if (page == 5 && tools.preset == 0) {
-      HorizontalScrollView choices = put(frame, new HorizontalScrollView(this), MATCH, 48, 0);
-      searchChoices = choices;
+    if (page == 5) {
+      add(frame, searchChoices);
       frame.requestApplyInsets();
-      choices.setHorizontalScrollBarEnabled(false);
-      LinearLayout chips = row();
-      choices.addView(chips);
-      pad(chips, 14, 2);
-      int[] types = {-1, 0, 1, 3, 4, 2, 5, 6};
-      for (int k : types) {
-        boolean active = k == tools.kind;
-        TextView chipText =
-            put(chips, one(k < 0 ? "All" : kinds[k], 14, active ? onChip : fg, true), WRAP, 40, 0);
-        pad(chipText, 16, 0);
-        touch(
-            chipText,
-            active ? chip : panel,
-            22,
-            () -> {
-              if (tools.kind == k) return;
-              tools.kind = k;
-              int index = 0;
-              if (searchScope != null) searchScope.setText(tools.filterText());
-              for (int type : types) {
-                TextView choice = (TextView) chips.getChildAt(index);
-                boolean selected = type == k;
-                choice.setTextColor(selected ? onChip : fg);
-                ((GradientDrawable) ((RippleDrawable) choice.getBackground()).getDrawable(0))
-                    .setColor(selected ? chip : panel);
-                choice.setSelected(selected);
-                index += 2;
-              }
-              choices.smoothScrollTo(Math.max(0, chipText.getLeft() - dp(20)), 0);
-              load();
-            });
-        chipText.setSelected(active);
-        if (active)
-          chipText.post(() -> choices.scrollTo(Math.max(0, chipText.getLeft() - dp(18)), 0));
-        gap(chips, 6);
-      }
     }
     if (page != 5 && !side.shortWindow()) {
       LinearLayout tools = sortRow = add(frame, row());
@@ -1701,7 +1659,7 @@ public class Main extends Activity {
                 : p == 3
                     ? "Move files here to restore them later."
                     : p == 5
-                        ? "Try a shorter name."
+                        ? "Try a shorter name or clear a filter."
                         : p == 1
                             ? "Use + to create a folder or import files."
                             : "Try another category or storage location.");
@@ -1721,6 +1679,7 @@ public class Main extends Activity {
   }
 
   void load() {
+    if (page == 5 && loading != null) loading.cancel(true);
     load(false);
   }
 
@@ -1732,7 +1691,7 @@ public class Main extends Activity {
       return;
     }
 
-    int id = ++epoch, p = page, s = sort, k = category;
+    int id = ++epoch, p = page, k = category;
     int direction = slideDirection;
     slideDirection = 0;
     File base = root, current = dir, scope = prev == 1 && tools.preset == 0 ? dir : root;
@@ -1741,7 +1700,11 @@ public class Main extends Activity {
     boolean show = hidden;
     boolean recursive = tools.recursive;
     int days = tools.days, preset = tools.preset;
-    int kindFilter = tools.kind;
+    int typeMask = tools.types;
+    int mode;
+    if (p == 5) mode = SearchControls.sortMode(this);
+    else if ((p == 4 && k == -1) || p == 3) mode = 1;
+    else mode = sort;
     long minFilter = tools.minBytes;
     if (!keepList) {
       body.removeAllViews();
@@ -1751,7 +1714,7 @@ public class Main extends Activity {
         && preset == 0
         && days == 0
         && q.isEmpty()
-        && tools.kind < 0
+        && tools.types == 0
         && tools.minBytes == 0) {
       SearchBar.suggestions(this, scope);
       return;
@@ -1802,10 +1765,9 @@ public class Main extends Activity {
                 if (Thread.currentThread().isInterrupted()) return;
                 Map<File, Long> meta = new HashMap<>();
                 Set<File> dirs = new HashSet<>();
-                int mode = p == 5 && preset == 1 ? 2 : (p == 4 && k == -1) || p == 3 ? 1 : s;
                 if (p == 4 && snapshot != null) {
                   snapshot.index.search(
-                      base, base, true, "", k, 0, 0, 0, data, meta, dirs, mode % 4);
+                      base, base, true, "", k < 0 ? 0 : 1 << k, 0, 0, 0, data, meta, dirs, mode % 4);
                 } else if (p == 5) {
                   if (byTag) {
                     File origin = externalSearch ? scope : base;
@@ -1816,7 +1778,7 @@ public class Main extends Activity {
                             scope,
                             recursive,
                             q,
-                            kindFilter,
+                            typeMask,
                             minFilter,
                             days,
                             preset,
@@ -1837,7 +1799,7 @@ public class Main extends Activity {
                         scope,
                         recursive,
                         q,
-                        kindFilter,
+                        typeMask,
                         minFilter,
                         days,
                         preset,
@@ -1874,7 +1836,8 @@ public class Main extends Activity {
                 data.sort(
                     Comparator.<File>comparingInt(f -> dirs.contains(f) ? 0 : 1)
                         .thenComparing(order)
-                        .thenComparing(name));
+                        .thenComparing(name)
+                        .thenComparing(File::getPath));
                 List<File> folders = needTree ? new ArrayList<>(dirs) : null;
                 if (needTree) folders.sort(name);
                 boolean truncated = limited;
@@ -2093,6 +2056,7 @@ public class Main extends Activity {
       selecting = active;
       dockMotion.show();
       if (active && page == 5) hideKeyboard();
+      if (searchChoices != null) searchChoices.updateVisibility();
       if (page == 0) {
         if (active) banner.collapse();
         showSelectionHeader();
