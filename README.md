@@ -16,7 +16,7 @@
 
 Open two folders side by side, drag files between them and undo a move. You can also compare similar photos, read PDFs and look inside ZIP archives.
 
-[Download the latest Lilac Files APK](https://github.com/sawaransh/LilacFiles/releases/latest) · [Installation guide](#install)
+[Download the latest Lilac Files APK](https://github.com/sawaransh/LilacFiles/releases/latest) · [Installation guide](#-install)
 
 <a href="docs/screenshots/README.md"><img src="docs/showcase/tour.svg" width="100%" alt="Lilac Files tour showing Home, Browse, split view, photo cleanup and navigation settings. Open the full screenshot gallery."></a>
 
