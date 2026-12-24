@@ -353,6 +353,79 @@ public final class DocumentActivity extends Activity {
     } else bars.show(WindowInsets.Type.systemBars());
   }
 
+  void replaceDialog() {
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setPadding(dp(20), dp(10), dp(20), 0);
+    EditText from = new EditText(this);
+    from.setHint("Find text");
+    from.setSingleLine();
+    EditText to = new EditText(this);
+    to.setHint("Replace with");
+    to.setSingleLine();
+    box.addView(from);
+    box.addView(to);
+    new AlertDialog.Builder(this)
+        .setTitle("Find & replace all")
+        .setView(box)
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton(
+            "Replace all",
+            (d, w) -> {
+              String a = from.getText().toString();
+              String b = to.getText().toString();
+              if (a.isEmpty()) return;
+              String cur = edit.getText().toString();
+              int count = 0, idx = 0;
+              while ((idx = cur.indexOf(a, idx)) >= 0) {
+                count++;
+                idx += a.length();
+              }
+              if (count == 0) {
+                note("No matches found");
+                return;
+              }
+              edit.setText(cur.replace(a, b));
+              note("Replaced " + count + " occurrence(s)");
+            })
+        .show();
+  }
+
+  void formatJson() {
+    String raw = edit.getText().toString().trim();
+    try {
+      String formatted;
+      if (raw.startsWith("{")) formatted = new org.json.JSONObject(raw).toString(2);
+      else if (raw.startsWith("[")) formatted = new org.json.JSONArray(raw).toString(2);
+      else {
+        note("Content is not a JSON object or array");
+        return;
+      }
+      edit.setText(formatted);
+      note("Formatted JSON");
+    } catch (org.json.JSONException e) {
+      note("Invalid JSON: " + e.getMessage());
+    }
+  }
+
+  void previewCode() {
+    String content = edit.getText().toString();
+    String ext = name == null ? "" : Disk.ext(new File(name));
+    boolean isHtml = ext.equals("html") || ext.equals("htm") || content.trim().toLowerCase(Locale.ROOT).startsWith("<!doctype html");
+    boolean dark = (bg & 0x00FFFFFF) < 0x404040;
+    String html = isHtml ? content : ExtraViewers.markdownToHtml(content, dark);
+    android.webkit.WebView web = new android.webkit.WebView(this);
+    web.getSettings().setJavaScriptEnabled(false);
+    web.getSettings().setAllowFileAccess(false);
+    web.setBackgroundColor(bg);
+    web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+    new AlertDialog.Builder(this)
+        .setTitle(name == null ? "Preview" : name)
+        .setView(web)
+        .setPositiveButton("Close", null)
+        .show();
+  }
+
   void menu() {
     View anchor =
         uri == null
@@ -380,6 +453,27 @@ public final class DocumentActivity extends Activity {
         .setOnMenuItemClickListener(
             i -> {
               edit.setHorizontallyScrolling(i.isChecked());
+              return true;
+            });
+    menu.getMenu()
+        .add(0, 10, 0, "Find & replace")
+        .setOnMenuItemClickListener(
+            i -> {
+              replaceDialog();
+              return true;
+            });
+    menu.getMenu()
+        .add(0, 11, 0, "Format JSON")
+        .setOnMenuItemClickListener(
+            i -> {
+              formatJson();
+              return true;
+            });
+    menu.getMenu()
+        .add(0, 12, 0, "Live preview (Markdown / HTML)")
+        .setOnMenuItemClickListener(
+            i -> {
+              previewCode();
               return true;
             });
     menu.getMenu()

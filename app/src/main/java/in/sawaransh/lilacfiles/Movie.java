@@ -84,6 +84,23 @@ final class Movie {
               scheduleHide();
             });
     speed = chip(clock, "1.0×", this::speed);
+    chip(
+        clock,
+        "PiP",
+        () -> {
+          try {
+            int vw = player == null ? 16 : Math.max(1, player.getVideoWidth());
+            int vh = player == null ? 9 : Math.max(1, player.getVideoHeight());
+            float ratio = Math.max(0.45f, Math.min(2.35f, (float) vw / vh));
+            int num = Math.round(ratio * 100);
+            m.enterPictureInPictureMode(
+                new android.app.PictureInPictureParams.Builder()
+                    .setAspectRatio(new android.util.Rational(num, 100))
+                    .build());
+          } catch (RuntimeException e) {
+            s.notifyUser("Picture-in-picture unavailable");
+          }
+        });
     LinearLayout track = m.add(s.bottom, m.row());
     m.pad(track, 3, 0);
     time = chip(track, "00:00", () -> seek(0));

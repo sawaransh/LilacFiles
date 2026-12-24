@@ -2743,6 +2743,9 @@ public class Main extends Activity {
     option(l, ic_drive_file_move, "Move to…", () -> chooseDestination(one, true));
     option(l, ic_folder_zip_fill, "Compress to ZIP", () -> compress(one));
     option(l, ic_compress, "Compress to TAR.GZ", () -> compressTarGz(one));
+    option(l, ic_lock_fill, "Encrypt archive (.lzip)", () -> encryptArchive(one));
+    if (f.isFile() && EncryptedArchive.isEncrypted(f))
+      option(l, ic_unarchive, "Decrypt & extract", () -> viewers.extractEncrypted(f));
     if (f.isFile()) option(l, ic_compress, "Compress to GZIP", () -> viewers.gzip(f, false));
     option(
         l,
@@ -3058,6 +3061,46 @@ public class Main extends Activity {
 
   void reveal(File folder) {
     openDir(folder);
+  }
+
+  void encryptArchive(List<File> items) {
+    if (items.isEmpty()) return;
+    File folder = items.get(0).getParentFile();
+    String base = items.size() == 1 ? items.get(0).getName() : "Encrypted";
+    LinearLayout b = sheet("Encrypt archive (.lzip)");
+    hint(b, "Protected with AES-256-GCM. Remember this password — it cannot be recovered.");
+    EditText pw = new EditText(this);
+    pw.setHint("Password");
+    pw.setTextColor(fg);
+    pw.setHintTextColor(sub);
+    pw.setSingleLine(true);
+    pw.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    add(b, pw);
+    gap(b, 10);
+    add(
+        b,
+        pill(
+            ic_lock_fill,
+            "Create encrypted archive",
+            accent,
+            onAccent,
+            () -> {
+              char[] password = pw.getText().toString().toCharArray();
+              if (password.length == 0) {
+                pw.setError("Enter password");
+                return;
+              }
+              transfer(
+                  "Encrypting archive",
+                  () -> {
+                    File dest = Disk.unique(folder, base + ".lzip");
+                    EncryptedArchive.create(items, dest, password);
+                    Arrays.fill(password, '\0');
+                    return "Created " + dest.getName();
+                  },
+                  () -> reveal(folder));
+            }));
   }
 
   void compressTarGz(List<File> items) {

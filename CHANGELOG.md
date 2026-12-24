@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.4.8](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.8) · 2026-12-24
+
+### Password-protected PDFs, encrypted archives, new viewers, PiP and editor upgrades
+
+- **Password-protected PDFs:** Prompts for a password and unlocks encrypted PDFs natively on Android 15+ (API 35+).
+- **Encrypted archives (`.lzip`):** Create and extract AES-256-GCM + PBKDF2WithHmacSHA256 password-protected archives.
+- **New built-in viewers:** Rendered Markdown (`.md`), EPUB reader with chapter navigation, comic archive reader (`.cbz`), OpenDocument preview (`.odt`/`.ods`/`.odp`), and interactive 3D wireframe viewer (`.obj`/`.stl`).
+- **Video Picture-in-Picture:** Added **PiP** button to the built-in video player with dynamic aspect ratio.
+- **Code / text editor:** Added **Find & replace all**, **Format JSON**, and offline **Live preview (Markdown / HTML)**.
+
 ## [2.4.7](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.7) · 2026-12-24
 
 ### Smart Search, PDF Toolbox, Media Studio and App Manager

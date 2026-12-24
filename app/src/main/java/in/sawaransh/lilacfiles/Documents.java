@@ -25,7 +25,7 @@ final class Documents {
           Map.entry("rtf", "application/rtf"));
 
   static boolean preview(File f) {
-    return Disk.ext(f).matches("docx|xlsx|pptx");
+    return Disk.ext(f).matches("docx|xlsx|pptx|odt|ods|odp");
   }
 
   static String type(String name, String declared) {

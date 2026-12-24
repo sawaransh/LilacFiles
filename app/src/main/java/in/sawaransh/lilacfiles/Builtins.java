@@ -30,7 +30,12 @@ final class Builtins {
       Disk.check(m.valid(f) && f.isFile(), "File unavailable");
       String x = Disk.ext(f);
       if (x.equals("pdf")) preview(f, 0);
-      else if (x.matches("zip|jar|cbz|epub")) archive(f, "");
+      else if (EncryptedArchive.isEncrypted(f)) extractEncrypted(f);
+      else if (x.equals("epub")) ExtraViewers.showEpub(m, f);
+      else if (x.equals("cbz")) ExtraViewers.showComic(m, f);
+      else if (x.matches("md|markdown")) ExtraViewers.showMarkdown(m, f);
+      else if (x.matches("obj|stl")) ExtraViewers.show3dModel(m, f);
+      else if (x.matches("zip|jar")) archive(f, "");
       else if (TarArchive.isTar(f)) tarArchive(f);
       else if (x.matches("ttf|otf")) font(f);
       else if (x.matches("db|sqlite|sqlite3|db3")) new Tables(m).browse(f, null, 0);
@@ -209,6 +214,39 @@ final class Builtins {
                 });
           }
         });
+  }
+
+  void promptPdfPassword(File file, int initial, boolean wrong) {
+    if (android.os.Build.VERSION.SDK_INT < 35) {
+      m.toast("Password-protected PDFs require Android 15 or newer in the built-in reader.");
+      return;
+    }
+    LinearLayout b = m.sheet("Password-protected PDF");
+    m.hint(b, wrong ? "Incorrect password. Try again." : "Enter the password to open " + file.getName());
+    EditText pw = new EditText(m);
+    pw.setHint("PDF password");
+    pw.setTextColor(m.fg);
+    pw.setHintTextColor(m.sub);
+    pw.setSingleLine(true);
+    pw.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    m.add(b, pw);
+    m.gap(b, 10);
+    m.add(
+        b,
+        m.pill(
+            ic_lock_fill,
+            "Unlock PDF",
+            m.accent,
+            m.onAccent,
+            () -> {
+              String p = pw.getText().toString();
+              if (p.isEmpty()) {
+                pw.setError("Enter password");
+                return;
+              }
+              preview(file, initial, p);
+            }));
   }
 
   void archive(File f, String prefix) {
@@ -409,8 +447,52 @@ final class Builtins {
     m.button(bar, ic_open_in_new, "Open with", () -> m.external(f, false));
   }
 
+  void extractEncrypted(File f) {
+    LinearLayout b = m.sheet("Unlock encrypted archive");
+    m.hint(b, f.getName());
+    EditText pw = new EditText(m);
+    pw.setHint("Password");
+    pw.setTextColor(m.fg);
+    pw.setHintTextColor(m.sub);
+    pw.setSingleLine(true);
+    pw.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    m.add(b, pw);
+    m.gap(b, 10);
+    m.add(
+        b,
+        m.pill(
+            ic_lock_fill,
+            "Decrypt & extract",
+            m.accent,
+            m.onAccent,
+            () -> {
+              char[] password = pw.getText().toString().toCharArray();
+              if (password.length == 0) {
+                pw.setError("Enter password");
+                return;
+              }
+              File parent = f.getParentFile();
+              File[] out = new File[1];
+              m.transfer(
+                  "Decrypting archive",
+                  () -> {
+                    String base = f.getName().replaceAll("(?i)\\.lzip$", "");
+                    File dest = out[0] = Disk.unique(parent, base);
+                    EncryptedArchive.extractAll(f, dest, password);
+                    Arrays.fill(password, '\0');
+                    return "Extracted to " + dest.getName();
+                  },
+                  () -> m.reveal(out[0]));
+            }));
+  }
+
   void preview(File file, int initial) {
-    new Book(file, initial, null);
+    preview(file, initial, null);
+  }
+
+  void preview(File file, int initial, String password) {
+    new Book(file, initial, null, password);
   }
 
   final class Book {
@@ -430,11 +512,18 @@ final class Builtins {
           }
         };
     PdfRenderer renderer;
-    int index = -1, count;
+    int index = -1, count, initial;
+    String password;
     boolean closed;
 
     Book(File f, int initial, Runnable cleanup) {
+      this(f, initial, cleanup, null);
+    }
+
+    Book(File f, int initial, Runnable cleanup, String password) {
       file = f;
+      this.initial = initial;
+      this.password = password;
       key =
           "pdf."
               + UUID.nameUUIDFromBytes(
@@ -545,7 +634,23 @@ final class Builtins {
                     ParcelFileDescriptor fd =
                         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
                     try {
-                      renderer = new PdfRenderer(fd);
+                      if (password != null && android.os.Build.VERSION.SDK_INT >= 35) {
+                        android.graphics.pdf.LoadParams params =
+                            new android.graphics.pdf.LoadParams.Builder()
+                                .setPassword(password)
+                                .build();
+                        renderer = new PdfRenderer(fd, params);
+                      } else {
+                        renderer = new PdfRenderer(fd);
+                      }
+                    } catch (SecurityException locked) {
+                      fd.close();
+                      m.ui.post(
+                          () -> {
+                            if (closed || owner != m.dialog) return;
+                            promptPdfPassword(file, initial, password != null);
+                          });
+                      return;
                     } catch (Throwable failure) {
                       fd.close();
                       throw failure;

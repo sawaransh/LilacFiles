@@ -24,7 +24,7 @@
   </intent>
  </queries>
  <application android:label="Lilac Files" android:theme="@style/App" android:allowBackup="false" android:icon="@mipmap/lilac" android:roundIcon="@mipmap/lilac" android:supportsRtl="true" android:enableOnBackInvokedCallback="true">
-  <activity android:name=".Main" android:launchMode="singleTop" android:exported="true" android:windowSoftInputMode="adjustResize">
+  <activity android:name=".Main" android:launchMode="singleTop" android:exported="true" android:windowSoftInputMode="adjustResize" android:supportsPictureInPicture="true" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
   <activity android:name=".DocumentActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:autoRemoveFromRecents="true"/>

@@ -1,0 +1,1 @@
+Added password-protected PDF unlocking (Android 15+), AES-256-GCM encrypted archives (.lzip), built-in viewers for Markdown, EPUB, CBZ comics, OpenDocument (ODT/ODS/ODP) and 3D models (OBJ/STL), video Picture-in-Picture mode, and Find & Replace, Format JSON and live Markdown/HTML preview in the text editor.

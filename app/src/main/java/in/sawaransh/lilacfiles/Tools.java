@@ -148,6 +148,7 @@ final class Tools {
     }
     m.option(l, ic_folder_zip_fill, "Compress to ZIP", () -> m.compress(files));
     m.option(l, ic_compress, "Compress to TAR.GZ", () -> m.compressTarGz(files));
+    m.option(l, ic_lock_fill, "Encrypt archive (.lzip)", () -> m.encryptArchive(files));
     if (Modules.installed(m, Modules.PDF)) {
       boolean allImages = true, allPdfs = true;
       for (File f : files) {

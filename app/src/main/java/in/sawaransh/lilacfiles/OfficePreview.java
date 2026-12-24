@@ -25,7 +25,7 @@ final class OfficePreview {
         if (++entries > 3000 || parts.size() > MAX_PARTS) break;
         boolean relevant =
             name.matches(
-                "word/document[.]xml|ppt/slides/slide[0-9]{1,6}[.]xml|xl/sharedStrings[.]xml|xl/worksheets/sheet[0-9]{1,6}[.]xml");
+                "content[.]xml|word/document[.]xml|ppt/slides/slide[0-9]{1,6}[.]xml|xl/sharedStrings[.]xml|xl/worksheets/sheet[0-9]{1,6}[.]xml");
         ByteArrayOutputStream bytes = relevant ? new ByteArrayOutputStream() : null;
         int n;
         while ((n = zip.read(buf)) != -1) {
@@ -45,7 +45,7 @@ final class OfficePreview {
     names.sort(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder()));
     for (String name : names) {
       if (view.result.length() >= MAX_TEXT) break;
-      if (!name.startsWith("word/")) {
+      if (!name.startsWith("word/") && !name.equals("content.xml")) {
         String number = name.replaceAll("[^0-9]", "");
         view.result
             .append(name.startsWith("xl/") ? "Sheet " : "Slide ")
@@ -72,14 +72,18 @@ final class OfficePreview {
       String tag = parser.getName();
       if (event == XmlPullParser.START_TAG) {
         if ("c".equals(tag)) index = "s".equals(parser.getAttributeValue(null, "t"));
-        if ("t".equals(tag) || "v".equals(tag)) {
-          String value = parser.nextText();
-          if (index && "v".equals(tag)) {
-            int i = Integer.parseInt(value);
-            value = i >= 0 && i < strings.size() ? strings.get(i) : "";
-          }
+        if ("t".equals(tag) || "v".equals(tag) || "p".equals(tag) || "h".equals(tag)) {
+          String value = "p".equals(tag) || "h".equals(tag) ? "" : parser.nextText();
+          if ("p".equals(tag) || "h".equals(tag)) {
+            if (result.length() > 0 && result.charAt(result.length() - 1) != '\n') result.append('\n');
+          } else {
+            if (index && "v".equals(tag)) {
+              int i = Integer.parseInt(value);
+              value = i >= 0 && i < strings.size() ? strings.get(i) : "";
+            }
           if (shared) cell.append(value);
           else result.append(value, 0, Math.min(MAX_TEXT - result.length(), value.length()));
+          }
         }
       } else if (event == XmlPullParser.END_TAG) {
         if ("si".equals(tag) && shared) {
