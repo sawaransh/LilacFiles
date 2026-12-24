@@ -10,7 +10,13 @@
   <p><a href="docs/screenshots/README.md">Screenshots</a> · <a href="CHANGELOG.md">Release notes</a> · <a href="docs/guide.md#building-and-testing">Build</a></p>
 </div>
 
-Open two folders side by side, drag files between them and undo a move. Lilac Files also lets you compare similar photos, read PDFs and look inside ZIP archives. No account required.
+# Lilac Files — Open-source Android file manager
+
+**Lilac Files** is a free file manager for Android 12 and later. Browse internal storage, SD cards, USB drives and connected folders such as Termux. Manage local files offline without an account.
+
+Open two folders side by side, drag files between them and undo a move. You can also compare similar photos, read PDFs and look inside ZIP archives.
+
+[Download the latest Lilac Files APK](https://github.com/sawaransh/LilacFiles/releases/latest) · [Installation guide](#install)
 
 <a href="docs/screenshots/README.md"><img src="docs/showcase/tour.svg" width="100%" alt="Lilac Files tour showing Home, Browse, split view, photo cleanup and navigation settings. Open the full screenshot gallery."></a>
 
