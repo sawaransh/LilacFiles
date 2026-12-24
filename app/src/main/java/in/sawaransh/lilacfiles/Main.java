@@ -948,8 +948,11 @@ public class Main extends Activity {
   void refreshConnectedRows() {
     if (connectedRows == null || !connectedRows.isAttachedToWindow()) return;
     connectedRows.removeAllViews();
-    volumes.rows(connectedRows, false, new HomeLayout(this).shows(HomeLayout.STORAGE));
-    providers.shortcuts(connectedRows, false);
+    providers.shortcuts(
+        connectedRows,
+        new HomeLayout(this).shows(HomeLayout.STORAGE)
+            ? Providers.Surface.HOME_WITH_METERS
+            : Providers.Surface.HOME);
   }
 
   LinearLayout homeRecent, recentHead, homeStars;
@@ -1057,7 +1060,7 @@ public class Main extends Activity {
           WRAP,
           0);
       gap(body, 10);
-      providers.shortcuts(body, false);
+      providers.shortcuts(body, Providers.Surface.FOLDERS_ONLY);
       return;
     }
     boolean sameScope = root.equals(homeIndex.root) && hidden == homeIndex.hidden;
@@ -1171,8 +1174,11 @@ public class Main extends Activity {
     layout.storageTools(parts[HomeLayout.TOOLS]);
     connectedRows = parts[HomeLayout.CONNECTED];
     if (layout.shows(HomeLayout.CONNECTED)) {
-      volumes.rows(parts[HomeLayout.CONNECTED], false, layout.shows(HomeLayout.STORAGE));
-      providers.shortcuts(parts[HomeLayout.CONNECTED], false);
+      providers.shortcuts(
+          connectedRows,
+          layout.shows(HomeLayout.STORAGE)
+              ? Providers.Surface.HOME_WITH_METERS
+              : Providers.Surface.HOME);
     }
     LinearLayout categories = parts[HomeLayout.CATEGORIES];
     if (layout.categories != 0) {

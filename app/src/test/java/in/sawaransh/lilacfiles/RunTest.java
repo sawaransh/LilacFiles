@@ -1948,6 +1948,77 @@ public class RunTest {
   }
 
   @Test
+  @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
+  public void mixedStorageDragLandscape() throws Exception {
+    checkMixedStorageOrder();
+  }
+
+  @Test
+  public void mixedStorageDragPortrait() throws Exception {
+    checkMixedStorageOrder();
+  }
+
+  void checkMixedStorageOrder() throws Exception {
+    Main m = start();
+    File sd = java.nio.file.Files.createTempDirectory("card").toFile().getCanonicalFile();
+    File usb = java.nio.file.Files.createTempDirectory("usb").toFile().getCanonicalFile();
+    try {
+      Volumes.Drive card = new Volumes.Drive(sd, "sd-id", "Card", false);
+      Volumes.Drive stick = new Volumes.Drive(usb, "usb-id", "USB", false);
+      var mounted = new java.util.LinkedHashMap<File, Volumes.Drive>();
+      mounted.put(sd, card);
+      mounted.put(usb, stick);
+      android.net.Uri termux =
+          android.provider.DocumentsContract.buildTreeDocumentUri("com.termux.documents", "home");
+      m.getContentResolver()
+          .takePersistableUriPermission(
+              termux, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      m.providers.remember(termux, "Termux");
+      m.volumes.replace(mounted);
+      m.providers.locations();
+      click(m, "Pin Card");
+      click(m, "Pin USB");
+      idle();
+      View sheet = m.dialog.getWindow().getDecorView();
+      dragShortcut(action(sheet, "USB"), 1, false);
+      Assert.assertTrue(action(sheet, "Card").getTop() < action(sheet, "Termux").getTop());
+      Assert.assertTrue(action(sheet, "Termux").getTop() < action(sheet, "USB").getTop());
+      Assert.assertNotNull(action(sheet, "Unpin USB"));
+      dragShortcut(action(sheet, "Termux"), -1, true);
+      Assert.assertEquals("drive:sd-id", FolderOrder.sources(m).get(0).key);
+      m.volumes.replace(java.util.Map.of(sd, card));
+      idle();
+      sheet = m.dialog.getWindow().getDecorView();
+      Assert.assertTrue(action(sheet, "Termux").getTop() < action(sheet, "USB").getTop());
+      dragShortcut(action(sheet, "USB"), -2, false);
+      m.close();
+      m = launchAgain();
+      m.volumes.replace(mounted);
+      View shortcuts;
+      if (m.side.wide()) {
+        m.side.bind();
+        shortcuts = m.side.links;
+      } else {
+        m.navx.drawer();
+        shortcuts = m.dialog.getWindow().getDecorView();
+      }
+      idle();
+      Assert.assertTrue(action(shortcuts, "USB").getTop() < action(shortcuts, "Card").getTop());
+      dragShortcut(action(shortcuts, "Card"), 1, false);
+      m.providers.locations();
+      idle();
+      sheet = m.dialog.getWindow().getDecorView();
+      Assert.assertTrue(action(sheet, "USB").getTop() < action(sheet, "Termux").getTop());
+      Assert.assertTrue(action(sheet, "Termux").getTop() < action(sheet, "Card").getTop());
+    } finally {
+      m.close();
+      m.volumes.replace(java.util.Map.of());
+      Disk.erase(sd);
+      Disk.erase(usb);
+    }
+  }
+
+  @Test
   public void shortcutNamesAndIconsDoNotChangeStorage() throws Exception {
     Main m = start();
     File card = java.nio.file.Files.createTempDirectory("volume").toFile().getCanonicalFile();

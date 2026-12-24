@@ -1,0 +1,1 @@
+Drag SD cards, USB drives and connected folders such as Termux into one custom order. Pinned drives keep their place across restarts and can be rearranged even when disconnected.

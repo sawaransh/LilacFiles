@@ -1,7 +1,6 @@
 package in.sawaransh.lilacfiles;
 
 import android.content.UriPermission;
-import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.view.*;
 import android.widget.*;
@@ -11,19 +10,41 @@ import java.util.*;
 final class FolderOrder implements View.OnTouchListener, Runnable {
   static final String KEY = "connectedFolderOrder";
 
-  static List<UriPermission> grants(Main m) {
-    List<UriPermission> result = new ArrayList<>();
+  static final class Source {
+    final Volumes.Drive drive;
+    final UriPermission grant;
+    final String key;
+
+    Source(Volumes.Drive drive, UriPermission grant) {
+      this.drive = drive;
+      this.grant = grant;
+      // Preserve existing folder keys. Drive identity does not depend on its current mount path.
+      key = drive == null ? grant.getUri().toString() : "drive:" + drive.id;
+    }
+  }
+
+  static List<Source> sources(Main m) {
+    List<Source> result = new ArrayList<>();
+    for (Volumes.Drive drive : m.volumes.shortcuts()) result.add(new Source(drive, null));
     for (UriPermission grant : m.getContentResolver().getPersistedUriPermissions())
       if (grant.isReadPermission() && DocumentsContract.isTreeUri(grant.getUri()))
-        result.add(grant);
+        result.add(new Source(null, grant));
     List<String> order = Arrays.asList(m.prefs.getString(KEY, "").split("\n"));
+    boolean legacy = order.stream().noneMatch(key -> key.startsWith("drive:"));
     result.sort(
         Comparator.comparingInt(
-            g -> {
-              int rank = order.indexOf(g.getUri().toString());
+            source -> {
+              if (legacy && source.drive != null) return -1;
+              int rank = order.indexOf(source.key);
               return rank < 0 ? Integer.MAX_VALUE : rank;
             }));
     return result;
+  }
+
+  static List<UriPermission> grants(Main m) {
+    List<UriPermission> grants = new ArrayList<>();
+    for (Source source : sources(m)) if (source.grant != null) grants.add(source.grant);
+    return grants;
   }
 
   final Main m;
@@ -32,7 +53,7 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
   final List<String> keys = new ArrayList<>();
   View held;
   ScrollView scroll;
-  int from, to, step, initialScroll;
+  int from, to, step, gap, initialScroll;
   float down, finger;
   boolean selected, dragging;
   View pressed, previous;
@@ -45,9 +66,9 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
     this.panel = panel;
   }
 
-  void add(View row, Uri uri, Runnable editor) {
+  void add(View row, Source source, Runnable editor) {
     rows.add(row);
-    keys.add(uri.toString());
+    keys.add(source.key);
     row.setOnTouchListener(this);
     row.setOnLongClickListener(
         v -> {
@@ -76,7 +97,8 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
               && m.providers.current.pendingTree != null) m.providers.current.back();
           held = v;
           from = to = rows.indexOf(v);
-          step = rows.size() > 1 ? rows.get(1).getTop() - rows.get(0).getTop() : v.getHeight();
+          gap = rows.size() > 1 ? rows.get(1).getTop() - rows.get(0).getBottom() : 0;
+          step = v.getHeight() + gap;
           scroll = null;
           for (ViewParent p = v.getParent(); p != null; p = p.getParent())
             if (p instanceof ScrollView) {
@@ -134,8 +156,17 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
   public void run() {
     if (held == null || step <= 0) return;
     float delta = finger - down + (scroll == null ? 0 : scroll.getScrollY() - initialScroll);
-    held.setTranslationY(Math.max(-from * step, Math.min((rows.size() - 1 - from) * step, delta)));
-    int target = from + Math.round(held.getTranslationY() / step);
+    // Drive rows include a second line, so use actual bounds for each drop slot.
+    int min = rows.get(0).getTop() - held.getTop();
+    int max = rows.get(rows.size() - 1).getBottom() - held.getBottom();
+    held.setTranslationY(Math.max(min, Math.min(max, delta)));
+    int target = from;
+    if (delta > 0) {
+      while (target + 1 < rows.size() && held.getY() + held.getHeight() > center(target + 1))
+        target++;
+    } else {
+      while (target > 0 && held.getY() < center(target - 1)) target--;
+    }
     if (target != to) {
       to = target;
       for (int i = 0; i < rows.size(); i++) {
@@ -157,6 +188,11 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
       scroll.scrollBy(0, dir * m.dp(5));
       held.postOnAnimation(this);
     }
+  }
+
+  private float center(int i) {
+    View row = rows.get(i);
+    return row.getTop() + row.getHeight() / 2f;
   }
 
   void move(View row, float y) {
@@ -218,7 +254,8 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
             for (int i = 0; i < rows.size(); i++) {
               View v = rows.get(i);
               parent.addView(v, start + i * stride);
-              v.setTranslationY(v.getTranslationY() - top - i * step);
+              v.setTranslationY(v.getTranslationY() - top);
+              top += v.getHeight() + gap;
               move(v, 0);
             }
           }

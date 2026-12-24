@@ -61,13 +61,33 @@ final class Providers {
     else m.side.bind();
   }
 
-  void shortcuts(LinearLayout b, boolean manage) {
-    shortcuts(b, manage, manage);
+  enum Surface {
+    MANAGE,
+    DRAWER,
+    HOME,
+    HOME_WITH_METERS,
+    FOLDERS_ONLY
   }
 
-  void shortcuts(LinearLayout b, boolean manage, boolean reorder) {
+  void shortcuts(LinearLayout b, Surface surface) {
+    boolean manage = surface == Surface.MANAGE;
+    boolean reorder = manage || surface == Surface.DRAWER;
     FolderOrder order = new FolderOrder(m, null);
-    for (UriPermission grant : FolderOrder.grants(m)) {
+    for (FolderOrder.Source source : FolderOrder.sources(m)) {
+      if (source.drive != null) {
+        Volumes.Drive drive = source.drive;
+        if (surface == Surface.FOLDERS_ONLY
+            || (surface == Surface.HOME_WITH_METERS && drive.root != null)) continue;
+        LinearLayout row = m.volumes.row(b, manage, drive);
+        if (reorder) {
+          Shortcut shortcut = Shortcut.drive(m, drive);
+          row.setContentDescription(shortcut.name());
+          order.add(row, source, () -> shortcut.edit(manage));
+        }
+        m.gap(b, 6);
+        continue;
+      }
+      UriPermission grant = source.grant;
       Uri tree = grant.getUri();
       Shortcut shortcut = Shortcut.connected(m, tree);
       String name = shortcut.name();
@@ -80,7 +100,7 @@ final class Providers {
       shortcut.bind(r, manage);
       if (reorder) {
         r.setContentDescription(name);
-        order.add(r, tree, () -> shortcut.edit(manage));
+        order.add(r, source, () -> shortcut.edit(manage));
       }
       if (manage)
         m.button(
@@ -124,10 +144,9 @@ final class Providers {
     m.option(b, ic_storage, "Internal storage", () -> m.openDir(m.root));
     if (!m.volumes.mounted.isEmpty() || !m.volumes.pins().isEmpty()) {
       m.hint(b, "Star a drive to keep its shortcut when disconnected.");
-      m.volumes.rows(b, true);
     }
-    m.hint(b, "Connected folders · Hold and drag to reorder");
-    shortcuts(b, true);
+    m.hint(b, "Hold and drag a drive or folder to reorder it.");
+    shortcuts(b, Surface.MANAGE);
     m.add(b, m.pill(ic_add, "Connect folder", m.chip, m.onChip, this::connect));
     m.hint(
         b,

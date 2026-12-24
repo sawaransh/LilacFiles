@@ -3,7 +3,6 @@ package in.sawaransh.lilacfiles;
 import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
-import android.content.UriPermission;
 import android.content.res.Configuration;
 import android.graphics.*;
 import android.net.Uri;
@@ -186,19 +185,21 @@ final class SidePanel {
     section("Storage");
     File current = local && m.page == 1 ? m.volumes.rootFor(m.dir) : null;
     item(ic_storage, "Internal storage", m.root.equals(current), () -> m.openDir(m.root));
-    for (Volumes.Drive d : m.volumes.shortcuts()) {
-      Shortcut shortcut = Shortcut.drive(m, d);
-      shortcut.bind(
-          item(
-              shortcut.icon(),
-              shortcut.name() + (d.root == null ? " · Offline" : ""),
-              d.root != null && d.root.equals(current),
-              () -> m.volumes.open(d)),
-          false);
-    }
     FolderOrder order = new FolderOrder(m, this);
-    for (UriPermission grant : FolderOrder.grants(m)) {
-      Uri tree = grant.getUri();
+    for (FolderOrder.Source source : FolderOrder.sources(m)) {
+      if (source.drive != null) {
+        Volumes.Drive drive = source.drive;
+        Shortcut shortcut = Shortcut.drive(m, drive);
+        LinearLayout row =
+            item(
+                shortcut.icon(),
+                shortcut.name() + (drive.root == null ? " · Offline" : ""),
+                drive.root != null && drive.root.equals(current),
+                () -> m.volumes.open(drive));
+        order.add(row, source, () -> shortcut.edit(false));
+        continue;
+      }
+      Uri tree = source.grant.getUri();
       Shortcut shortcut = Shortcut.connected(m, tree);
       LinearLayout row =
           item(
@@ -207,7 +208,7 @@ final class SidePanel {
               tree.equals(editing != null ? editing : connected),
               () -> m.providers.browse(tree));
       row.setTag(tree);
-      order.add(row, tree, () -> editFolder(tree, shortcut));
+      order.add(row, source, () -> editFolder(tree, shortcut));
     }
     item(ic_add, "Manage storage", false, m.providers::locations);
     HomeLayout layout = new HomeLayout(m);

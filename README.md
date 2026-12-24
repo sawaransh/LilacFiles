@@ -38,7 +38,7 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 | To do this | Try this |
 | --- | --- |
 | Choose where Lilac opens | Set a local or connected folder, category or library page in [Settings → General → Start page](docs/guide.md#start-page). |
-| Edit or reorder a shortcut | Hold a connected folder in the sidebar. Release to edit its name and icon, or drag to reorder it. [Shortcut guide →](docs/guide.md#shortcut-names-and-icons) |
+| Edit or reorder a shortcut | Hold an SD card, USB drive or connected folder in the sidebar. Release to edit its name and icon, or drag to reorder it. [Shortcut guide →](docs/guide.md#shortcut-names-and-icons) |
 | Choose a viewer | Open **Settings → Default apps** and tap a file type. |
 | Jump through long lists | Drag the side handle. The bubble shows your position and filename. |
 | Keep a transfer running | Enable **Settings → Background activity → Continue file transfers**. |

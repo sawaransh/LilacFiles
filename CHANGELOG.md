@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.5](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.5) · 2026-12-24
+
+### Arrange storage shortcuts together
+
+- Drag SD cards and USB drives above or below connected folders such as Termux in **Storage & connected folders**, the sidebar and Locations. Internal storage stays first.
+- Pinned drives keep their place across restarts and reconnections. You can also move them while disconnected.
+- Hold and release without dragging to edit a shortcut’s name and icon.
+
 ## [2.4.4](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.4) · 2026-12-24
 
 ### Smoother connected folder navigation

@@ -574,9 +574,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Edit shortcuts without leaving your current folder or losing your search."
-                  + " Switching connected folders keeps the sidebar in place, and reordering"
-                  + " shortcuts updates just the connected folders on Home.");
+              "Hold and drag SD cards, USB drives and connected folders into any order below"
+                  + " Internal storage. Pinned drives keep their place even when disconnected.");
           if (Updates.STORE) {
             m.hint(box, "Manage updates through F-Droid.");
           } else {
