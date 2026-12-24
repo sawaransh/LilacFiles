@@ -43,6 +43,7 @@ public final class AttachmentPlayer extends Main {
           || magic.startsWith("RIFF") && magic.contains("WAVE")
           || count > 1 && buf[0] == -1 && (buf[1] & 224) == 224 && buf[1] != -40) return "audio/*";
       if (magic.startsWith("%PDF-")) return "application/pdf";
+      if (magic.startsWith("LILACENC1")) return "application/x-lilac-encrypted";
       if (magic.startsWith("PK\003\004")) return "application/zip";
       if (magic.startsWith("ftyp", 4)) {
         if (magic.startsWith("heic", 8)

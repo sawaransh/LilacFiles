@@ -53,10 +53,10 @@ final class Modules {
           new Module(
               COMPARE,
               "Folder Comparison",
-              "Compare two or more folders, detect missing or modified files, and inspect text diffs.",
-              "Coming next",
+              "Compare two folders by size and SHA-256, sync missing files, and view text diffs.",
+              "Built-in · ~10 KB",
               ic_compare_arrows,
-              false),
+              true),
           new Module(
               SEARCH,
               "Smart Search",
@@ -91,6 +91,7 @@ final class Modules {
         "mod_" + id,
         id.equals(CONNECT)
             || id.equals(ARCHIVES)
+            || id.equals(COMPARE)
             || id.equals(SEARCH)
             || id.equals(PDF)
             || id.equals(MEDIA)
@@ -165,6 +166,17 @@ final class Modules {
                 m.chip,
                 m.onChip,
                 () -> new SmartSearch(m).open(m.page == 1 ? m.dir : m.root)));
+      }
+      if (on && COMPARE.equals(mod.id)) {
+        m.gap(card, 8);
+        m.add(
+            card,
+            m.pill(
+                ic_compare_arrows,
+                "Compare folders",
+                m.chip,
+                m.onChip,
+                () -> FolderCompare.open(m, m.page == 1 ? m.dir : m.root)));
       }
       if (on && APPS.equals(mod.id)) {
         m.gap(card, 8);

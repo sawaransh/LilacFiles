@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.9](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.9) · 2026-12-24
+
+### Folder comparison, tap-to-open fix and external encrypted files
+
+- **Folder Comparison (all 7 built-in modules now live in Settings → Advanced):** Compare two folders by relative path, size, and SHA-256; copy missing files either way in one tap; inspect line-by-line text diffs. Automatically uses your dual-pane folders when split view is open.
+- **Tapping icons opens items:** Removed accidental tap-to-select on folder icons and media preview thumbnails across the app. Long-press and range-drag select as expected; tapping anywhere toggles selection once already in selection mode.
+- **External encrypted files:** Tapping `.lzip` encrypted archives or password-protected PDFs directly from WhatsApp or other apps now detects the file and prompts for the password instead of showing *"No built-in preview"*.
+
 ## [2.4.8](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.8) · 2026-12-24
 
 ### Password-protected PDFs, encrypted archives, new viewers, PiP and editor upgrades

@@ -253,6 +253,8 @@ final class SidePanel {
       item(ic_wifi, "Wireless sharing", false, () -> new WifiShare(m).open(m.page == 1 ? m.dir : m.root));
     if (Modules.installed(m, Modules.SEARCH))
       item(ic_search, "Smart Search", false, () -> new SmartSearch(m).open(m.page == 1 ? m.dir : m.root));
+    if (Modules.installed(m, Modules.COMPARE))
+      item(ic_compare_arrows, "Compare folders", false, () -> FolderCompare.open(m, m.page == 1 ? m.dir : m.root));
     if (Modules.installed(m, Modules.APPS))
       item(ic_android, "App Manager", false, () -> new AppManager(m).open(false));
     item(ic_storage, "Storage cleaner", false, m.tools::insights);

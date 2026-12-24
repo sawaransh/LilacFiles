@@ -37,7 +37,7 @@ final class FileCell extends LinearLayout {
     this.m = m;
     this.tile = tile;
     this.secondary = secondary;
-    selectable = m.page != 0 && m.navx.pref("iconSelect", true);
+    selectable = m.page != 0;
     setOrientation(tile ? VERTICAL : HORIZONTAL);
     setGravity(tile ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
     m.pad(this, tile ? 6 : 12, tile ? 10 : 8);
@@ -101,7 +101,7 @@ final class FileCell extends LinearLayout {
           });
     }
     if (selectable && !gallery) {
-      image.setOnClickListener(v -> m.toggle(file));
+      image.setOnClickListener(v -> performClick());
       image.setOnLongClickListener(v -> performLongClick());
     }
     setOnClickListener(
@@ -226,7 +226,8 @@ final class FileCell extends LinearLayout {
     setActivated(picked);
     setStateDescription(picking ? (picked ? "Selected" : "Not selected") : null);
     String action = (picked ? "Deselect " : "Select ") + file.getName();
-    if (selectable && !(tile && m.gallery())) image.setContentDescription(action);
+    if (selectable && !(tile && m.gallery()))
+      image.setContentDescription(picking ? action : file.getName());
     boolean moving = animate && Motion.enabled();
     mark.animate().cancel();
     if (tile && !picking && moving) {

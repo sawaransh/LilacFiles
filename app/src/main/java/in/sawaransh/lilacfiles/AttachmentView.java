@@ -47,6 +47,13 @@ final class AttachmentView {
       }
       return;
     }
+    boolean encrypted =
+        a.type.equals("application/x-lilac-encrypted")
+            || a.name.toLowerCase(java.util.Locale.ROOT).endsWith(".lzip");
+    if (encrypted) {
+      openEncrypted();
+      return;
+    }
     boolean document = a.type.equals("application/pdf");
     if (!document && !a.type.startsWith("image/")) {
       details();
@@ -87,6 +94,10 @@ final class AttachmentView {
               }
               try {
                 pdf = new PdfRenderer(fd);
+              } catch (SecurityException locked) {
+                fd.close();
+                a.post(() -> promptPdfPassword(false));
+                return;
               } catch (Exception e) {
                 fd.close();
                 throw e;
@@ -109,6 +120,150 @@ final class AttachmentView {
           } catch (Exception | OutOfMemoryError e) {
             a.post(this::error);
           }
+        });
+  }
+
+  void promptPdfPassword(boolean wrong) {
+    if (android.os.Build.VERSION.SDK_INT < 35) {
+      if (counter != null) counter.setText("Android 15+ required");
+      a.note("Password-protected PDFs require Android 15 or newer.");
+      return;
+    }
+    if (counter != null) counter.setText("Locked PDF");
+    EditText pw = new EditText(a);
+    pw.setHint("PDF password");
+    pw.setSingleLine(true);
+    pw.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    new android.app.AlertDialog.Builder(a)
+        .setTitle("Password-protected PDF")
+        .setMessage(wrong ? "Incorrect password. Try again." : "Enter the password to open " + a.name)
+        .setView(pw)
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton(
+            "Unlock",
+            (d, w) -> {
+              String password = pw.getText().toString();
+              if (password.isEmpty()) return;
+              if (counter != null) counter.setText("Unlocking…");
+              a.io.execute(
+                  () -> {
+                    try {
+                      ParcelFileDescriptor fd = a.getContentResolver().openFileDescriptor(a.uri, "r");
+                      if (fd == null) throw new IOException("Missing PDF");
+                      if (fd.getStatSize() < 0) {
+                        File spool = File.createTempFile("attachment-", ".pdf", a.getCacheDir());
+                        try {
+                          try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(fd);
+                              OutputStream out = new FileOutputStream(spool)) {
+                            Disk.pump(in, out, 128L * 1024 * 1024);
+                          }
+                          fd = ParcelFileDescriptor.open(spool, ParcelFileDescriptor.MODE_READ_ONLY);
+                        } finally {
+                          spool.delete();
+                        }
+                      }
+                      android.graphics.pdf.LoadParams params =
+                          new android.graphics.pdf.LoadParams.Builder()
+                              .setPassword(password)
+                              .build();
+                      try {
+                        pdf = new PdfRenderer(fd, params);
+                      } catch (SecurityException bad) {
+                        fd.close();
+                        a.post(() -> promptPdfPassword(true));
+                        return;
+                      }
+                      a.post(() -> showPage(0));
+                    } catch (Exception e) {
+                      a.post(this::error);
+                    }
+                  });
+            })
+        .show();
+  }
+
+  void openEncrypted() {
+    ScrollView sc = a.add(a.root, new ScrollView(a), MATCH, 0, 1);
+    LinearLayout box = new LinearLayout(a);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setPadding(a.dp(24), a.dp(28), a.dp(24), a.dp(24));
+    sc.addView(box);
+
+    TextView heading = a.add(box, new TextView(a), MATCH, WRAP, 0);
+    heading.setText("Encrypted archive (.lzip)");
+    heading.setTextColor(a.fg);
+    heading.setTextSize(19);
+    heading.setTypeface(null, Typeface.BOLD);
+
+    TextView info = a.add(box, new TextView(a), MATCH, WRAP, 0);
+    info.setText(a.name + "\n\nEnter the password to decrypt and extract to Downloads.");
+    info.setTextColor(a.sub);
+    info.setTextSize(14);
+    info.setPadding(0, a.dp(8), 0, a.dp(16));
+
+    EditText pw = a.add(box, new EditText(a), MATCH, WRAP, 0);
+    pw.setHint("Password");
+    pw.setTextColor(a.fg);
+    pw.setHintTextColor(a.sub);
+    pw.setSingleLine(true);
+    pw.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+
+    Button unlock = a.add(box, new Button(a), MATCH, WRAP, 0);
+    unlock.setText("Decrypt & extract");
+    unlock.setTextColor(a.fg);
+    TextView status = a.add(box, new TextView(a), MATCH, WRAP, 0);
+    status.setTextColor(a.sub);
+    status.setTextSize(14);
+    status.setPadding(0, a.dp(14), 0, 0);
+
+    unlock.setOnClickListener(
+        v -> {
+          char[] password = pw.getText().toString().toCharArray();
+          if (password.length == 0) {
+            pw.setError("Enter password");
+            return;
+          }
+          unlock.setEnabled(false);
+          status.setText("Decrypting…");
+          a.io.execute(
+              () -> {
+                File spool = null;
+                try {
+                  spool = File.createTempFile("enc-att-", ".lzip", a.getCacheDir());
+                  try (InputStream in = a.getContentResolver().openInputStream(a.uri);
+                      OutputStream out = new FileOutputStream(spool)) {
+                    Disk.check(in != null, "File unavailable");
+                    Disk.pump(in, out, 512L * 1024 * 1024);
+                  }
+                  File dl =
+                      android.os.Environment.getExternalStoragePublicDirectory(
+                          android.os.Environment.DIRECTORY_DOWNLOADS);
+                  String base = a.name.replaceAll("(?i)\\.lzip$", "");
+                  if (base.isEmpty()) base = "Decrypted";
+                  File dest = Disk.unique(dl, base);
+                  EncryptedArchive.extractAll(spool, dest, password);
+                  java.util.Arrays.fill(password, '\0');
+                  a.post(
+                      () -> {
+                        status.setText("Extracted to Downloads/" + dest.getName());
+                        a.note("Extracted to Downloads/" + dest.getName());
+                        unlock.setEnabled(true);
+                      });
+                } catch (Exception e) {
+                  java.util.Arrays.fill(password, '\0');
+                  String msg =
+                      e.getMessage() == null ? "Wrong password or corrupted archive" : e.getMessage();
+                  a.post(
+                      () -> {
+                        status.setText("Error: " + msg);
+                        unlock.setEnabled(true);
+                      });
+                } finally {
+                  if (spool != null) spool.delete();
+                }
+              });
         });
   }
 

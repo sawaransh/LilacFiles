@@ -1,0 +1,1 @@
+Added Folder Comparison and text file diff (completing all 7 built-in modules under Settings → Advanced), removed accidental tap-to-select on folder icons and media thumbnails (long-press still selects), and fixed opening .lzip encrypted archives and password-protected PDFs directly from WhatsApp and other apps.

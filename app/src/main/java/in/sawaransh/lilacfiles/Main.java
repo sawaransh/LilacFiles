@@ -2721,6 +2721,8 @@ public class Main extends Activity {
     if (f.isFile() && f.length() <= DocumentActivity.LIMIT)
       option(l, ic_article_fill, "Open as text", () -> edit(f, false));
     if (f.isDirectory()) {
+      if (Modules.installed(this, Modules.COMPARE))
+        option(l, ic_compare_arrows, "Compare folder…", () -> FolderCompare.open(this, f));
       option(
           l,
           ic_wifi,

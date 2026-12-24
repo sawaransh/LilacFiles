@@ -262,7 +262,6 @@ final class Navigator {
     toggle(b, "thumb", "Show thumbnails", true);
     toggle(b, "round", "Rounded thumbnails", true);
     m.settingsUi.group("Gestures");
-    toggle(b, "iconSelect", "Tap icons to select", true);
     toggle(b, "pinchGrid", "Pinch to resize grids", true);
     toggle(b, "pullHidden", "Pull down to toggle hidden files", false);
   }
@@ -314,6 +313,8 @@ final class Navigator {
     }
     if (Modules.installed(m, Modules.SEARCH))
       m.option(b, ic_search, "Smart Search", () -> new SmartSearch(m).open(m.page == 1 ? m.dir : m.root));
+    if (Modules.installed(m, Modules.COMPARE))
+      m.option(b, ic_compare_arrows, "Compare folders", () -> FolderCompare.open(m, m.page == 1 ? m.dir : m.root));
     if (Modules.installed(m, Modules.APPS))
       m.option(b, ic_android, "App Manager", () -> new AppManager(m).open(false));
     m.option(b, ic_storage, "Storage cleaner", m.tools::insights);
