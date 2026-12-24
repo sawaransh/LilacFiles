@@ -18,7 +18,7 @@ final class SidePanel {
   View content;
   LinearLayout rail, links;
   ScrollView scroll;
-  Uri connected;
+  Uri connected, editing;
   boolean settings, tracking;
   int startInset;
 
@@ -181,7 +181,7 @@ final class SidePanel {
     links = m.col();
     m.pad(links, 10, 2);
     scroll.addView(links);
-    boolean local = !settings && connected == null;
+    boolean local = !settings && connected == null && editing == null;
     item(ic_home_fill, "Home", local && m.page == 0, () -> m.go(0));
     section("Storage");
     File current = local && m.page == 1 ? m.volumes.rootFor(m.dir) : null;
@@ -204,9 +204,9 @@ final class SidePanel {
           item(
               shortcut.icon(),
               shortcut.name(),
-              tree.equals(connected),
+              tree.equals(editing != null ? editing : connected),
               () -> m.providers.browse(tree));
-      order.add(row, tree);
+      order.add(row, tree, () -> editFolder(tree, shortcut));
     }
     item(ic_add, "Manage storage", false, m.providers::locations);
     HomeLayout layout = new HomeLayout(m);
@@ -252,6 +252,26 @@ final class SidePanel {
     item(ic_settings, "Settings", settings, settings ? m.settingsUi::back : m::settings);
     ScrollView currentScroll = scroll;
     currentScroll.post(() -> currentScroll.scrollTo(0, y));
+  }
+
+  void editFolder(Uri tree, Shortcut shortcut) {
+    shortcut.edit(false);
+    // The editor replaces any connected-folder dialog, leaving the main rail behind it.
+    SidePanel rail = m.side;
+    rail.editing = tree;
+    rail.bind();
+    m.dialog
+        .getWindow()
+        .getDecorView()
+        .addOnAttachStateChangeListener(
+            new View.OnAttachStateChangeListener() {
+              public void onViewAttachedToWindow(View v) {}
+
+              public void onViewDetachedFromWindow(View v) {
+                rail.editing = null;
+                if (!m.isDestroyed()) rail.bind();
+              }
+            });
   }
 
   void section(String label) {

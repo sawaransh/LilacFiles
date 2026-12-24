@@ -73,7 +73,7 @@ final class Providers {
       shortcut.bind(r, manage);
       if (reorder) {
         r.setContentDescription(name);
-        order.add(r, tree);
+        order.add(r, tree, () -> shortcut.edit(manage));
       }
       if (manage)
         m.button(

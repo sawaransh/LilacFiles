@@ -208,7 +208,7 @@ When you move a photo to the Bin from its viewer, the top banner confirms the mo
 
 In **Home → Storage**, tap the pencil beside a drive or connected folder. Enter a label and pick an icon, such as Terminal for a Termux folder or USB for a flash drive. Tap **Save**. Use **Reset → Save** to go back to the original name and icon. These choices affect only Lilac shortcuts.
 
-To reorder connected folders, hold a folder in the sidebar, Locations or Manage storage. Keep your finger down and drag it into place. Hold near the top or bottom to scroll. The order is shared with Home and survives restarts. Internal storage and drive shortcuts stay above connected folders.
+Hold a connected folder in the sidebar, Locations or Manage storage. Release without dragging to edit its name and icon. To reorder it, keep your finger down and drag it into place. Hold near the top or bottom to scroll. The order is shared with Home and survives restarts. Internal storage and drive shortcuts stay above connected folders.
 
 In **Search this folder**, tap **Sort** to choose name, modified date, size or type, then choose ascending or descending and tap **Apply sort**. This order is saved separately from global search.
 

@@ -574,9 +574,8 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Hold and drag connected folders in the sidebar to reorder them. Folder search now"
-                  + " lets you choose a sort order. GIFs play in the viewer, videos keep their"
-                  + " position on rotation and synced lyrics highlight one line at a time.");
+              "Hold a connected folder and release to edit its name or icon. Drag to reorder"
+                  + " instead. Only the folder you’re holding stays highlighted.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

@@ -34,7 +34,10 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
   ScrollView scroll;
   int from, to, step, initialScroll;
   float down, finger;
-  boolean selected;
+  boolean selected, dragging;
+  View pressed, previous;
+  android.graphics.drawable.Drawable previousBackground;
+  Runnable edit;
   android.graphics.drawable.Drawable background;
 
   FolderOrder(Main m, SidePanel panel) {
@@ -42,13 +45,31 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
     this.panel = panel;
   }
 
-  void add(View row, Uri uri) {
+  void add(View row, Uri uri, Runnable editor) {
     rows.add(row);
     keys.add(uri.toString());
     row.setOnTouchListener(this);
     row.setOnLongClickListener(
         v -> {
           if (held != null) return true;
+          if (pressed != v) {
+            editor.run();
+            return true;
+          }
+          edit = editor;
+          dragging = false;
+          if (panel != null) {
+            for (int i = 0; i < panel.links.getChildCount(); i++) {
+              View other = panel.links.getChildAt(i);
+              if (other != v && other.isSelected()) {
+                previous = other;
+                previousBackground = other.getBackground();
+                other.setSelected(false);
+                other.setBackground(null);
+                break;
+              }
+            }
+          }
           held = v;
           from = to = rows.indexOf(v);
           step = rows.size() > 1 ? rows.get(1).getTop() - rows.get(0).getTop() : v.getHeight();
@@ -88,10 +109,17 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
 
   public boolean onTouch(View v, MotionEvent e) {
     int action = e.getActionMasked();
-    if (action == MotionEvent.ACTION_DOWN) down = finger = e.getRawY();
+    if (action == MotionEvent.ACTION_DOWN && held == null) {
+      pressed = v;
+      down = finger = e.getRawY();
+    }
+    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) pressed = null;
     if (held != v) return false;
     if (action == MotionEvent.ACTION_MOVE) {
       finger = e.getRawY();
+      if (!dragging && Math.abs(finger - down) <= ViewConfiguration.get(m).getScaledTouchSlop())
+        return false;
+      dragging = true;
       v.removeCallbacks(this);
       run();
     } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
@@ -142,8 +170,16 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
     row.setSelected(selected);
     row.setActivated(false);
     row.setBackground(background);
+    if (previous != null) {
+      previous.setBackground(previousBackground);
+      previous.setSelected(true);
+      previous = null;
+      previousBackground = null;
+    }
     if (row.getParent() != null) row.getParent().requestDisallowInterceptTouchEvent(false);
     boolean changed = commit && from != to;
+    Runnable openEditor = commit && !dragging ? edit : null;
+    edit = null;
     if (changed) {
       keys.add(to, keys.remove(from));
       m.prefs.edit().putString(KEY, String.join("\n", keys)).apply();
@@ -155,6 +191,15 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
     m.ui.post(
         () -> {
           if (!row.isAttachedToWindow() || m.isDestroyed()) return;
+          if (openEditor != null) {
+            if (panel != null && panel.expanding) {
+              panel.expanding = false;
+              panel.bind();
+              if (m.listView != null) m.configureGrid(m.listView);
+            }
+            openEditor.run();
+            return;
+          }
           if (changed) {
             LinearLayout parent = (LinearLayout) row.getParent();
             int start = parent.indexOfChild(rows.get(0));

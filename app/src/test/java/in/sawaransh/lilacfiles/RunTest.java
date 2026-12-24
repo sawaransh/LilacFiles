@@ -1817,7 +1817,7 @@ public class RunTest {
 
   @Test
   @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
-  public void connectedFolderOrderSurvivesRestart() {
+  public void connectedFolderOrderSurvivesRestart() throws Exception {
     Main m = start();
     Robolectric.setupContentProvider(TestCloud.class, "test.order");
     m.prefs.edit().putBoolean("sideExpanded", false).apply();
@@ -1835,6 +1835,18 @@ public class RunTest {
     String title = m.providers.title(grants.get(0).getUri());
     View row = action(m.side.links, title);
     Assert.assertNotNull(row);
+    dragShortcut(row, 0, false);
+    Assert.assertNotNull(m.dialog);
+    Assert.assertTrue(action(m.side.links, title).isSelected());
+    Assert.assertFalse(action(m.side.links, "Home").isSelected());
+    Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Save"));
+    m.close();
+    idle();
+    Assert.assertTrue(action(m.side.links, "Home").isSelected());
+    m.prefs.edit().putBoolean("sideExpanded", false).apply();
+    m.side.bind();
+    idle();
+    row = action(m.side.links, title);
     dragShortcut(row, 2, false);
     Assert.assertTrue(m.side.expanded());
     Assert.assertNull(m.dialog);
@@ -1853,6 +1865,20 @@ public class RunTest {
     Assert.assertEquals(grants.get(0).getUri(), FolderOrder.grants(m).get(0).getUri());
     Assert.assertTrue(m.dialog.isShowing());
     m.close();
+    idle();
+    m.providers.browse(grants.get(1).getUri());
+    m.providers.current.job.get(5, TimeUnit.SECONDS);
+    idle();
+    View decor = m.dialog.getWindow().getDecorView();
+    row = action(decor, title);
+    Assert.assertNotNull(row);
+    ViewGroup links = (ViewGroup) row.getParent();
+    View active = links.getChildAt(links.indexOfChild(row) + 1);
+    Assert.assertTrue(active.isSelected());
+    dragShortcut(row, 0, false);
+    Assert.assertTrue(action(m.side.links, title).isSelected());
+    Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Save"));
+    m.close();
   }
 
   void dragShortcut(View row, int steps, boolean cancel) {
@@ -1862,6 +1888,11 @@ public class RunTest {
     Shadows.shadowOf(Looper.getMainLooper())
         .idleFor(ViewConfiguration.getLongPressTimeout() + 150, TimeUnit.MILLISECONDS);
     Assert.assertTrue(row.isSelected());
+    ViewGroup siblings = (ViewGroup) row.getParent();
+    for (int i = 0; i < siblings.getChildCount(); i++) {
+      View sibling = siblings.getChildAt(i);
+      if (sibling != row) Assert.assertFalse(sibling.isSelected());
+    }
     float y = 20 + steps * row.getHeight();
     row.dispatchTouchEvent(MotionEvent.obtain(now, now + 800, MotionEvent.ACTION_MOVE, 20, y, 0));
     row.dispatchTouchEvent(
