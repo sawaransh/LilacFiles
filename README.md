@@ -14,15 +14,15 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 
 <a href="docs/screenshots/README.md"><img src="docs/showcase/tour.svg" width="100%" alt="Lilac Files tour showing Home, Browse, split view, photo cleanup and navigation settings. Open the full screenshot gallery."></a>
 
-<p align="center"><a href="docs/screenshots/README.md"><strong>Browse all 14 screenshots →</strong></a></p>
+<p align="center"><a href="docs/screenshots/README.md"><strong>Browse all 16 screenshots →</strong></a></p>
 
 ## <img src="docs/showcase/organize.svg" width="28" align="top" alt=""> Everyday tools
 
-**Find a file.** Search for `invoice ext:pdf in:download` or tag a few documents and find them together with `tag:work`. Give a favorite folder its own color and icon. [Tags and folders →](docs/guide.md#organize-local-files)
+**Find a file.** Search for `invoice ext:pdf in:download` or tag a few documents and find them together with `tag:work`. Combine file types, filter by date or minimum size and sort results independently of Browse. Give a favorite folder its own color and icon. [Tags and folders →](docs/guide.md#organize-local-files)
 
 **Rename a whole selection.** Turn a set of camera filenames into `Holiday 001.jpg`, `Holiday 002.jpg` and so on. Preview every change, resolve conflicts and undo the last batch.
 
-**Listen while browsing.** Follow synced lyrics, jump to a line and edit MP3 or FLAC tags. [Music player guide →](docs/guide.md#music-player)
+**Listen while browsing.** Follow synced lyrics, tap a line to jump to it and edit MP3 or FLAC tags. In **Player options**, adjust lyric size and alignment. [Music player guide →](docs/guide.md#music-player)
 
 **Remove duplicate photos.** Open **Clean up → Duplicate photos**, choose folders and review identical files in groups. Keep the camera copy, protect stars and undo the last batch. [Photo cleanup →](docs/guide.md#duplicate-photos)
 
@@ -37,6 +37,8 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 
 | To do this | Try this |
 | --- | --- |
+| Choose where Lilac opens | Set a local or connected folder, category or library page in [Settings → General → Start page](docs/guide.md#start-page). |
+| Edit or reorder a shortcut | Hold a connected folder in the sidebar. Release to edit its name and icon, or drag to reorder it. [Shortcut guide →](docs/guide.md#shortcut-names-and-icons) |
 | Choose a viewer | Open **Settings → Default apps** and tap a file type. |
 | Jump through long lists | Drag the side handle. The bubble shows your position and filename. |
 | Keep a transfer running | Enable **Settings → Background activity → Continue file transfers**. |
@@ -45,6 +47,7 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 | Open Locations | Tap the Lilac logo or swipe left across the Home header. |
 | Select a range | Hold a file and drag across rows. Drag back to shrink the range. |
 | Review photos | Swipe between images, pinch to zoom or swipe up at normal zoom for details. |
+| Move files between drives | Move files between internal storage, SD cards and USB drives. Keep both drives connected to undo the move. |
 | Skim a video | Drag horizontally to seek. Swipe vertically on the left for brightness or on the right for volume. |
 | Create an archive | Select files and tap **More → Compress to ZIP**. |
 
@@ -60,7 +63,7 @@ Open two folders side by side, drag files between them and undo a move. Lilac Fi
 
 ## <img src="docs/showcase/storage.svg" width="28" align="top" alt=""> Storage and backups
 
-- **Home → Storage** lists [mounted SD cards and USB drives](docs/guide.md#sd-cards-and-usb-drives). Star a drive to keep its shortcut when disconnected. You can also [pin a folder](docs/guide.md#connected-folders) from Termux or a cloud provider. Available actions depend on the provider.
+- **Home → Storage** lists [mounted SD cards and USB drives](docs/guide.md#sd-cards-and-usb-drives). Check used and total space, or star a drive to keep its shortcut when disconnected. You can also [pin a folder](docs/guide.md#connected-folders) from Termux or a cloud provider. Available actions depend on the provider.
 - **Bin** automatically removes items after 30 days by default. Change this in **Settings → Memory & Storage**. [How Bin cleanup works →](docs/guide.md#selection-and-gestures)
 - **Secure** keeps a separate copy behind your device credential. The original stays in place. Secure locks when the app pauses.
 - **Backups** use Android’s file picker. Choose Google Drive or another destination in **Settings → Data & Backup**. Backups are unencrypted and exclude Secure and the Bin. [Backup and restore guide →](docs/guide.md#google-drive-backup-and-import)
