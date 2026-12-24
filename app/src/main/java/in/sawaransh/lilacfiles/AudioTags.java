@@ -7,11 +7,11 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.*;
 
 final class AudioTags {
-  static Bitmap thumbnail(File file) throws IOException {
+  static Bitmap thumbnail(File file, int size) throws IOException {
     try (android.media.MediaMetadataRetriever reader = new android.media.MediaMetadataRetriever()) {
       reader.setDataSource(file.getPath());
       byte[] art = reader.getEmbeddedPicture();
-      return art == null ? null : decode(art, 256);
+      return art == null ? null : decode(art, Math.min(1024, size * 2 - 1));
     }
   }
 

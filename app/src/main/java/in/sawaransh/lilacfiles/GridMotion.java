@@ -3,7 +3,6 @@ package in.sawaransh.lilacfiles;
 import android.graphics.*;
 import android.view.*;
 import android.widget.*;
-import java.io.File;
 import java.util.*;
 
 /** Keep the file under the pinch in view. Only animate cells that are on screen. */
@@ -14,21 +13,37 @@ final class GridMotion {
   int columns, anchor, offset;
   boolean captured;
 
+  final CloudFolder connected;
+
   GridMotion(Main m) {
+    this(m, null);
+  }
+
+  GridMotion(Main m, CloudFolder connected) {
     this.m = m;
+    this.connected = connected;
+  }
+
+  GridView grid() {
+    return connected == null ? m.listView : connected.grid;
+  }
+
+  boolean gallery() {
+    return connected == null && m.gallery();
   }
 
   String key() {
-    return m.gallery() ? "photoColumns" : "fileColumns";
+    return gallery() ? "photoColumns" : "fileColumns";
   }
 
   int maximum() {
-    return Math.max(2, Math.min(9, m.tree.fileWidth() / (m.gallery() ? 76 : 94)));
+    int width = connected == null ? m.tree.fileWidth() : m.side.contentWidth();
+    return Math.max(2, Math.min(9, width / (gallery() ? 76 : 94)));
   }
 
   int columns(int width) {
     int normal = Math.max(2, width / 126);
-    if (m.navx.dual()) return normal;
+    if (connected == null && m.navx.dual()) return normal;
     return Math.max(2, Math.min(maximum(), m.prefs.getInt(key(), normal)));
   }
 
@@ -45,46 +60,61 @@ final class GridMotion {
     if (captured) {
       if (action == MotionEvent.ACTION_MOVE
           && target != null
-          && target == m.listView
+          && target == grid()
           && e.getPointerCount() == 2) {
         float ratio = Math.max(.2f, span(e) / initial);
         int n =
             Math.max(2, Math.min(maximum(), columns - Math.round((float) Math.log(ratio) / .31f)));
-        if (n != target.getNumColumns() && n != m.prefs.getInt(key(), columns))
-          resize(target, n, anchor, offset);
+        if (n != target.getNumColumns()) resize(target, n, anchor, offset);
       }
       if (action == MotionEvent.ACTION_POINTER_UP
           || action == MotionEvent.ACTION_CANCEL
           || action == MotionEvent.ACTION_UP) {
-        if (target != null && target == m.listView) settle(target);
+        if (target != null && target == grid()) settle(target);
         target = null;
         if (action != MotionEvent.ACTION_POINTER_UP) captured = false;
       }
       return true;
     }
-    GridView g = m.listView;
+    GridView g = grid();
     if (action != MotionEvent.ACTION_POINTER_DOWN
         || e.getPointerCount() != 2
         || g == null
-        || !m.grid
-        || m.selecting
-        || m.navx.dual()
-        || m.dialog != null
+        || (connected == null
+            ? !m.grid || m.selecting || m.navx.dual() || m.dialog != null
+            : !connected.tiles || m.dialog != connected.dialog || m.fastDragging != null)
         || m.busy
         || !m.navx.pref("pinchGrid", true)) return false;
     Rect rect = new Rect();
     if (!g.getGlobalVisibleRect(rect)) return false;
+    int[] location = new int[2];
+    g.getLocationOnScreen(location);
+    rect.offsetTo(location[0], location[1]);
     for (int i = 0; i < 2; i++)
       if (!rect.contains((int) e.getRawX(i), (int) e.getRawY(i))) return false;
     int x = (int) ((e.getRawX(0) + e.getRawX(1)) / 2) - rect.left;
     int y = (int) ((e.getRawY(0) + e.getRawY(1)) / 2) - rect.top;
     anchor = g.pointToPosition(x, y);
     initial = span(e);
-    if (anchor < 0 || initial < m.dp(24)) return false;
+    // A pinch often starts in the gutter or below the only populated row.
+    if (initial < m.dp(24) || g.getChildCount() == 0) return false;
+    if (anchor < 0) {
+      float best = Float.MAX_VALUE;
+      for (int i = 0; i < g.getChildCount(); i++) {
+        View child = g.getChildAt(i);
+        float dx = child.getLeft() + child.getWidth() / 2f - x;
+        float dy = child.getTop() + child.getHeight() / 2f - y;
+        if (dx * dx + dy * dy < best) {
+          best = dx * dx + dy * dy;
+          anchor = g.getFirstVisiblePosition() + i;
+        }
+      }
+    }
     columns = g.getNumColumns();
     offset = g.getChildAt(anchor - g.getFirstVisiblePosition()).getTop();
     target = g;
     captured = true;
+    if (connected != null) return true;
     if (m.sectionDragging) m.releasePage();
     m.sectionSwipe = false;
     if (m.dock != null) m.dock.settle();
@@ -98,7 +128,7 @@ final class GridMotion {
   }
 
   void resize(GridView g, int n, int focus, int y) {
-    Map<File, RectF> before = capture(g);
+    Map<Object, RectF> before = capture(g);
     m.prefs.edit().putInt(key(), n).apply();
     g.setNumColumns(n);
     g.setSelectionFromTop(focus, y);
@@ -106,21 +136,22 @@ final class GridMotion {
     g.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
   }
 
-  static Map<File, RectF> capture(GridView grid) {
-    Map<File, RectF> positions = new HashMap<>();
+  static Map<Object, RectF> capture(GridView grid) {
+    Map<Object, RectF> positions = new HashMap<>();
     if (!Motion.enabled()) return positions;
     for (int i = 0; i < grid.getChildCount(); i++) {
       View v = grid.getChildAt(i);
-      if (v instanceof FileCell) {
+      if (v instanceof FileCell || v.getTag() instanceof CloudFolder.Doc) {
         float w = v.getWidth(), h = v.getHeight();
         positions.put(
-            ((FileCell) v).file, new RectF(v.getX(), v.getY(), v.getX() + w, v.getY() + h));
+            v instanceof FileCell ? ((FileCell) v).file : v.getTag(),
+            new RectF(v.getX(), v.getY(), v.getX() + w, v.getY() + h));
       }
     }
     return positions;
   }
 
-  static void reflow(GridView grid, Map<File, RectF> before) {
+  static void reflow(GridView grid, Map<Object, RectF> before) {
     if (before.isEmpty()) return;
     grid.getViewTreeObserver()
         .addOnPreDrawListener(
@@ -129,8 +160,7 @@ final class GridMotion {
                 grid.getViewTreeObserver().removeOnPreDrawListener(this);
                 for (int i = 0; i < grid.getChildCount(); i++) {
                   View v = grid.getChildAt(i);
-                  if (!(v instanceof FileCell)) continue;
-                  RectF old = before.get(((FileCell) v).file);
+                  RectF old = before.get(v instanceof FileCell ? ((FileCell) v).file : v.getTag());
                   v.animate().cancel();
                   float dx = 0, dy = 0, scale = .94f;
                   if (old != null) {

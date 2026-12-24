@@ -25,6 +25,8 @@ final class FileCell extends LinearLayout {
   private ValueAnimator highlight;
   private java.util.concurrent.Future<?> thumbnail;
   private int fill;
+  private int previewKind = -1;
+  private long previewModified, previewLength;
   private boolean picking, checked, folder;
   File file;
   String details;
@@ -51,30 +53,20 @@ final class FileCell extends LinearLayout {
     image = new ImageView(m);
     mark = new ImageView(m);
     boolean gallery = tile && m.gallery();
+    image.addOnLayoutChangeListener(
+        (v, l, t, r, b, ol, ot, or, ob) -> {
+          if (previewKind >= 0 && (r - l != or - ol || b - t != ob - ot)) requestPreview();
+        });
     if (tile) {
-      if (gallery) m.pad(this, 3, 3);
-      FrameLayout top =
-          m.put(
-              this,
-              new FrameLayout(m) {
-                @Override
-                protected void onMeasure(int width, int height) {
-                  if (gallery && MeasureSpec.getSize(width) > 0)
-                    height =
-                        MeasureSpec.makeMeasureSpec(
-                            Math.min(m.dp(220), MeasureSpec.getSize(width)), MeasureSpec.EXACTLY);
-                  super.onMeasure(width, height);
-                }
-              },
-              MATCH,
-              gallery ? WRAP : 72,
-              0);
-      top.addView(
-          image,
-          new FrameLayout.LayoutParams(
-              gallery ? MATCH : m.dp(70), gallery ? MATCH : m.dp(70), Gravity.CENTER));
-      top.addView(
-          mark, new FrameLayout.LayoutParams(m.dp(26), m.dp(26), Gravity.TOP | Gravity.END));
+      setClipToOutline(true);
+      m.pad(this, 0, 0);
+      PreviewFrame top = m.add(this, new PreviewFrame(m, gallery && m.category == 1));
+      top.addView(image, new FrameLayout.LayoutParams(m.dp(70), m.dp(70), Gravity.CENTER));
+      FrameLayout.LayoutParams badge =
+          new FrameLayout.LayoutParams(m.dp(26), m.dp(26), Gravity.TOP | Gravity.END);
+      badge.topMargin = m.dp(6);
+      badge.setMarginEnd(m.dp(6));
+      top.addView(mark, badge);
       mark.setBackground(m.shape(m.panel, 13));
     } else m.put(this, image, 48, 48, 0);
     m.gap(this, gallery ? 4 : tile ? 8 : 13);
@@ -91,9 +83,9 @@ final class FileCell extends LinearLayout {
     detail = m.add(desc, m.one("", 12, m.sub, false));
     if (gallery) {
       detail.setVisibility(GONE);
-      m.pad(desc, 4, 3);
     }
     if (tile) {
+      desc.setPadding(m.dp(6), 0, m.dp(6), m.dp(8));
       name.setGravity(Gravity.CENTER);
       detail.setGravity(Gravity.CENTER);
     } else {
@@ -129,6 +121,11 @@ final class FileCell extends LinearLayout {
             m.toggle(file);
           return true;
         });
+  }
+
+  private void requestPreview() {
+    if (thumbnail != null) thumbnail.cancel(false);
+    thumbnail = m.thumb(image, file, previewKind, previewModified, previewLength);
   }
 
   FileCell bind(File f) {
@@ -168,23 +165,31 @@ final class FileCell extends LinearLayout {
     image.setTag(null);
     image.setClipToOutline(false);
     image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    image.setImageResource(
-        folder
-            ? ic_folder_fill
-            : Disk.ext(f).equals("pdf") ? ic_picture_as_pdf_fill : m.symbols[k]);
+    image.setImageResource(folder ? ic_folder_fill : FileIcons.symbol(f, m.symbols[k]));
     image.setColorFilter(folder ? m.accent : m.tints[k]);
-    image.setBackground(
-        folder ? null : m.shape(m.pastels[k], m.navx.pref("round", true) ? (tile ? 22 : 16) : 1));
-    int inset = folder ? 3 : tile ? 16 : 11;
-    if (k == 5) {
-      image.clearColorFilter();
-      image.setBackground(null);
-      inset = tile ? 5 : 2;
+    previewKind = m.navx.pref("thumb", true) && k >= 0 && k <= 2 && m.page != 3 ? k : -1;
+    previewModified = modified;
+    previewLength = length;
+    if (tile) PreviewFrame.fit(image, previewKind >= 0, m.dp(70));
+    else {
+      int width = m.dp(previewKind >= 0 ? 64 : 48);
+      if (image.getLayoutParams().width != width) {
+        image.getLayoutParams().width = width;
+        image.requestLayout();
+      }
     }
+    image.setBackground(
+        tile && previewKind >= 0
+            ? m.shape(m.pastels[k], 0)
+            : folder
+                ? null
+                : m.shape(m.pastels[k], m.navx.pref("round", true) ? (tile ? 22 : 16) : 1));
+    int inset = folder ? 3 : tile ? 16 : 11;
     m.pad(image, inset, inset);
     updateMetadata();
-    if (m.navx.pref("thumb", true) && k >= 0 && k <= 2 && m.page != 3)
-      thumbnail = m.thumb(image, f, k, modified, length);
+    if (previewKind >= 0 && (image.getWidth() > 0 || k == 2)) requestPreview();
+    if (k == 5 && m.navx.pref("thumb", true) && m.page != 3)
+      thumbnail = FileIcons.apk(m, image, f, modified, length);
     if (selectable && m.page == 1) {
       if (!tile || m.navx.dual()) m.navx.drag(image, f);
       setOnDragListener(null);

@@ -58,6 +58,7 @@ final class CloudFolder extends BaseAdapter {
   }
 
   final Main m;
+  final GridMotion motion;
   final Uri tree;
   final ContentResolver resolver;
   final Dialog dialog;
@@ -101,17 +102,30 @@ final class CloudFolder extends BaseAdapter {
 
   CloudFolder(Main m, Uri tree) {
     this.m = m;
+    motion = new GridMotion(m, this);
     this.tree = tree;
     resolver = m.getContentResolver();
     path.add(new Doc(DocumentsContract.getTreeDocumentId(tree), m.providers.title(tree)));
     dialog =
         new Dialog(m, android.R.style.Theme_Material_Light_NoActionBar) {
           @Override
+          public boolean dispatchTouchEvent(MotionEvent event) {
+            if (!motion.handle(event)) return super.dispatchTouchEvent(event);
+            if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
+              MotionEvent cancel = MotionEvent.obtain(event);
+              cancel.setAction(MotionEvent.ACTION_CANCEL);
+              super.dispatchTouchEvent(cancel);
+              cancel.recycle();
+            }
+            return true;
+          }
+
+          @Override
           public void onBackPressed() {
             back();
           }
         };
-    tiles = m.prefs.getBoolean("cloudTiles", false);
+    tiles = m.prefs.getBoolean("cloudTiles", m.prefs.getBoolean("grid", false));
   }
 
   void save(Bundle state) {
@@ -266,7 +280,7 @@ final class CloudFolder extends BaseAdapter {
             body, new ProgressBar(m, null, android.R.attr.progressBarStyleHorizontal), MATCH, 3, 0);
     progress.setIndeterminate(true);
     grid = m.put(body, new FastScroll.Grid(m), MATCH, 0, 1);
-    grid.setHorizontalSpacing(m.dp(8));
+    grid.setHorizontalSpacing(m.dp(7));
     grid.setVerticalSpacing(m.dp(7));
     grid.setAdapter(this);
     grid.setOnItemClickListener((p, v, i, id) -> enter(visible.get(i)));
@@ -293,7 +307,11 @@ final class CloudFolder extends BaseAdapter {
         x -> {
           cancel();
           if (m.dialog == dialog) m.dialog = null;
-          if (m.providers.current == this) m.providers.current = null;
+          if (m.providers.current == this) {
+            m.providers.current = null;
+            if (m.listView != null && m.grid && !m.gallery() && !m.isDestroyed())
+              m.configureGrid(m.listView);
+          }
         });
     dialog.show();
     m.systemBars(w);
@@ -305,7 +323,7 @@ final class CloudFolder extends BaseAdapter {
   }
 
   void configure() {
-    grid.setNumColumns(tiles ? Math.max(2, m.side.contentWidth() / 155) : 1);
+    grid.setNumColumns(tiles ? motion.columns(m.side.contentWidth()) : 1);
     notifyDataSetChanged();
   }
 
@@ -633,42 +651,60 @@ final class CloudFolder extends BaseAdapter {
   public View getView(int n, View old, ViewGroup parent) {
     Doc doc = getItem(n);
     LinearLayout row = tiles ? m.col() : m.row();
+    row.setTag(doc);
     row.setGravity(Gravity.CENTER);
-    m.pad(row, 14, 12);
+    if (tiles) row.setClipToOutline(true);
+    else m.pad(row, 14, 12);
     row.setBackground(m.shape(m.panel, 20));
     boolean folder = doc.folder();
-    int icon = folder ? ic_folder_fill : m.symbols[Disk.fileKind(new File(doc.name))];
+    File file = new File(doc.name);
+    int icon = folder ? ic_folder_fill : FileIcons.symbol(file, m.symbols[Disk.fileKind(file)]);
     int size = folder ? (tiles ? 70 : 48) : (tiles ? 60 : 40);
-    ImageView image = m.put(row, m.icon(icon, m.accent), size, size, 0);
+    boolean preview =
+        !folder && (doc.flags & FLAG_SUPPORTS_THUMBNAIL) != 0 && m.navx.pref("thumb", true);
+    ImageView image = m.icon(icon, m.accent);
+    if (tiles) {
+      PreviewFrame header = m.add(row, new PreviewFrame(m, false));
+      int edge = preview ? MATCH : m.dp(size);
+      header.addView(image, new FrameLayout.LayoutParams(edge, edge, Gravity.CENTER));
+    } else m.put(row, image, preview ? 64 : size, preview ? 48 : size, 0);
     if (folder) {
       m.organize.styleImage(image, 0, tiles);
     } else {
       image.setBackground(m.shape(m.chip, 14));
       m.pad(image, 8, 8);
     }
-    if (!folder && (doc.flags & FLAG_SUPPORTS_THUMBNAIL) != 0 && m.navx.pref("thumb", true)) {
+    if (preview) {
       Uri target = uri(doc);
-      m.thumbs.submit(
-          () -> {
-            try {
-              android.graphics.Bitmap bitmap =
-                  resolver.loadThumbnail(target, new android.util.Size(160, 160), null);
-              m.ui.post(
-                  () -> {
-                    if (dialog == m.dialog && image.isAttachedToWindow()) {
-                      image.clearColorFilter();
-                      image.setPadding(0, 0, 0, 0);
-                      image.setClipToOutline(true);
-                      image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                      image.setImageBitmap(bitmap);
-                    }
-                  });
-            } catch (Exception | OutOfMemoryError ignored) {
-            }
+      image.addOnLayoutChangeListener(
+          (v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l == or - ol && b - t == ob - ot) return;
+            android.util.Size request = PreviewFrame.target(r - l, b - t);
+            image.setTag(request);
+            m.thumbs.submit(
+                () -> {
+                  try {
+                    android.graphics.Bitmap bitmap = resolver.loadThumbnail(target, request, null);
+                    m.ui.post(
+                        () -> {
+                          if (bitmap != null && dialog == m.dialog && image.getTag() == request) {
+                            image.clearColorFilter();
+                            if (image.getParent() instanceof PreviewFrame)
+                              image.setBackground(null);
+                            image.setPadding(0, 0, 0, 0);
+                            image.setClipToOutline(true);
+                            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                            image.setImageBitmap(bitmap);
+                          }
+                        });
+                  } catch (Exception | OutOfMemoryError ignored) {
+                  }
+                });
           });
     }
     m.gap(row, 10);
     LinearLayout text = m.put(row, m.col(), tiles ? MATCH : 0, WRAP, tiles ? 0 : 1);
+    if (tiles) text.setPadding(m.dp(6), 0, m.dp(6), m.dp(8));
     TextView label = m.add(text, m.one(doc.name, 15, m.fg, true));
     label.setEllipsize(TextUtils.TruncateAt.MIDDLE);
     String type = doc.folder() ? "Folder" : doc.size < 0 ? "File" : m.size(doc.size);

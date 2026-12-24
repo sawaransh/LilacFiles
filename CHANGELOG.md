@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.4.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.0) · 2026-12-24
+
+### Full-width previews and clearer file icons
+
+- Media previews fill the width of each grid card in portrait and landscape. Lilac loads sharper thumbnails as you enlarge the grid, with a wider layout for videos. [#30](https://github.com/sawaransh/LilacFiles/issues/30)
+- Pinch to resize Termux and other connected folder grids. They share the column setting with local folders.
+- Local APKs show their own app icons when available. A neutral Android icon replaces the Lilac logo when an icon cannot be loaded.
+- Distinct icons help identify plain text, web files, source code, documents and configuration files.
+- Each storage row on Home has its own full-width tap highlight.
+- Returning from lyrics restores album art at full brightness.
+
 ## [2.3.9](https://github.com/sawaransh/LilacFiles/releases/tag/v2.3.9) · 2026-12-24
 
 See embedded album covers while browsing audio files, viewing recent files or reviewing duplicates. Covers load locally and follow **Show thumbnails**. Tracks without artwork keep the music icon. [#31](https://github.com/sawaransh/LilacFiles/issues/31)

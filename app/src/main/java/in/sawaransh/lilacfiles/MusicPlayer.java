@@ -284,6 +284,7 @@ final class MusicPlayer {
               if (Math.abs(dx) > m.dp(65) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
                 cancelTouch(v, e);
                 s.skip(dx < 0 ? 1 : -1);
+                stage.setAlpha(1f);
                 Motion.enter(stage, Math.signum(-dx) * m.dp(28), 0);
                 return true;
               }
@@ -496,8 +497,26 @@ final class MusicPlayer {
     void toggleLyrics() {
       showLyrics = !showLyrics;
       update();
-      Motion.fade(stage);
-      Motion.enter(stage, 0, m.dp(8));
+      // A second ViewPropertyAnimator would cancel the fade halfway through.
+      stage.animate().cancel();
+      cover.animate().cancel();
+      cover.setAlpha(1f);
+      cover.setTranslationX(0);
+      cover.setTranslationY(0);
+      cover.setRotation(0);
+      stage.setAlpha(1f);
+      stage.setTranslationY(0);
+      if (Motion.enabled()) {
+        stage.setAlpha(.65f);
+        stage.setTranslationY(m.dp(8));
+        stage
+            .animate()
+            .alpha(1f)
+            .translationY(0)
+            .setDuration(190)
+            .setInterpolator(Motion.EASE)
+            .start();
+      }
     }
 
     void update() {

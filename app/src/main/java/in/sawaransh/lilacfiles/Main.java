@@ -31,7 +31,7 @@ public class Main extends Activity {
     ic_music_note_fill,
     ic_description_fill,
     ic_archive_fill,
-    lilac_badge,
+    ic_android,
     ic_article_fill
   };
   final ExecutorService scan = Executors.newSingleThreadExecutor(),
@@ -981,9 +981,17 @@ public class Main extends Activity {
     return Objects.hash(bg, accent, fg);
   }
 
+  void storageTouch(View row, Runnable open) {
+    // Draw one continuous highlight over the whole row, including the meter and text.
+    row.setForeground(new RippleDrawable(
+        ColorStateList.valueOf(dark ? 0x30ffffff : 0x20000000), null, new ColorDrawable(Color.WHITE)));
+    row.setOnClickListener(v -> open.run());
+  }
+
   void styleStorage() {
     storageCard.setBackground(shape(panel, 22));
-    touch(internalStorageRow, 0, 22, () -> openDir(root));
+    storageCard.setClipToOutline(true);
+    storageTouch(internalStorageRow, () -> openDir(root));
     styleMeter(gauge);
     for (DriveMeter drive : driveMeters) styleMeter(drive.gauge);
   }
@@ -1135,12 +1143,16 @@ public class Main extends Activity {
     homeFree = metric(values, "Free");
     driveMeters.clear();
     if (layout.shows(HomeLayout.STORAGE) && !volumes.mounted.isEmpty()) {
-      storageCard.setPadding(0, 0, 0, dp(15));
+
       View divider = put(storageCard, new View(this), MATCH, 1, 0);
       divider.setBackground(shape(line, 0));
       ((LinearLayout.LayoutParams) divider.getLayoutParams()).setMargins(dp(18), 0, dp(18), 0);
       for (Volumes.Drive d : volumes.shortcuts())
         if (d.root != null) driveMeters.add(new DriveMeter(this, d));
+      if (!driveMeters.isEmpty()) {
+        View last = driveMeters.get(driveMeters.size() - 1).row;
+        last.setPadding(dp(18), dp(11), dp(18), dp(18));
+      }
     }
     styleStorage();
     updateStorage(root.getTotalSpace(), root.getUsableSpace());
@@ -1964,7 +1976,7 @@ public class Main extends Activity {
     if (listView == null) return;
     dockMotion.show();
     int first = listView.getFirstVisiblePosition();
-    Map<File, RectF> before = GridMotion.capture(listView);
+    Map<Object, RectF> before = GridMotion.capture(listView);
     configureGrid(listView);
     ((BaseAdapter) listView.getAdapter()).notifyDataSetChanged();
     listView.setSelection(first);
@@ -1972,7 +1984,11 @@ public class Main extends Activity {
   }
 
   Future<?> thumb(ImageView v, File f, int kind, long modified, long length) {
-    String key = f.getPath() + ":" + modified + ":" + length;
+    android.util.Size box = PreviewFrame.target(
+        v.getWidth() > 0 ? v.getWidth() : v.getLayoutParams().width,
+        v.getHeight() > 0 ? v.getHeight() : v.getLayoutParams().height);
+    int coverSize = Math.max(256, Math.max(box.getWidth(), box.getHeight()));
+    String key = f.getPath() + ":" + modified + ":" + length + ":" + (kind == 2 ? coverSize : box);
     v.setTag(key);
     Runnable bind =
         () -> {
@@ -1996,13 +2012,12 @@ public class Main extends Activity {
         () -> {
           if ((!homeThumbnail && epoch != ticket) || isDestroyed()) return;
           try {
-            android.util.Size box = new android.util.Size(192, 192);
             Bitmap b =
                 kind == 2
-                    ? AudioTags.thumbnail(f)
+                    ? AudioTags.thumbnail(f, coverSize)
                     : kind == 1
-                        ? android.media.ThumbnailUtils.createVideoThumbnail(f, box, null)
-                        : android.media.ThumbnailUtils.createImageThumbnail(f, box, null);
+                        ? PreviewFrame.video(f, box)
+                        : PreviewFrame.photo(f, box);
             if (b != null) {
               cache.put(key, b);
               ui.post(

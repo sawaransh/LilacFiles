@@ -24,7 +24,7 @@ final class DriveMeter {
     row = m.add(m.storageCard, m.col());
     row.setMinimumHeight(m.dp(48));
     row.setPadding(m.dp(18), m.dp(11), m.dp(18), m.dp(3));
-    m.touch(row, 0, 10, () -> m.volumes.open(drive));
+    m.storageTouch(row, () -> m.volumes.open(drive));
     shortcut.bind(row, false);
     LinearLayout heading = m.add(row, m.row());
     m.put(heading, m.icon(shortcut.icon(), m.sub), 18, 18, 0);

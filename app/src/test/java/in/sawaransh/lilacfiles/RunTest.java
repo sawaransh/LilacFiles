@@ -1805,7 +1805,7 @@ public class RunTest {
     Assert.assertEquals(epoch, m.epoch);
   }
 
-  void pinch(Main m, float x, float y, float start, float end) {
+  void pinch(Window.Callback m, float x, float y, float start, float end) {
     long now = SystemClock.uptimeMillis();
     MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[2];
     MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[2];
@@ -1848,6 +1848,76 @@ public class RunTest {
       event.recycle();
     }
     idle();
+  }
+
+  @Test
+  public void termuxSharesFolderColumnsAndPinch() throws Exception {
+    Main m = start();
+    m.prefs.edit().putBoolean("grid", true).putInt("fileColumns", 3).apply();
+    Robolectric.setupContentProvider(TestCloud.class, "com.termux.documents");
+    m.providers.browse(android.provider.DocumentsContract.buildTreeDocumentUri(
+        "com.termux.documents", "long-list"));
+    CloudFolder f = m.providers.current;
+    f.job.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(3, f.grid.getNumColumns());
+    View item = f.grid.getChildAt(1);
+    int[] pos = new int[2];
+    item.getLocationOnScreen(pos);
+    float x = pos[0] + item.getWidth()/2f, y = pos[1] + item.getHeight()/2f;
+    pinch(f.dialog, x, y, m.dp(160), m.dp(114));
+    Assert.assertEquals(4, f.grid.getNumColumns());
+    Assert.assertEquals(4, m.gridMotion.columns(m.side.contentWidth()));
+    Assert.assertEquals(4, m.prefs.getInt("fileColumns", 0));
+    Assert.assertSame(f.dialog, m.dialog);
+    Assert.assertEquals(1, f.path.size());
+    m.prefs.edit().putBoolean("pinchGrid", false).apply();
+    pinch(f.dialog, x, y, m.dp(114), m.dp(160));
+    Assert.assertEquals(4, f.grid.getNumColumns());
+  }
+
+  @Test
+  public void fileTypeSymbols() {
+    String[][] groups = {
+      {"notes.TXT", "server.log"},
+      {"index.html", "style.CSS", "readme.md"},
+      {"main.py", "run.sh", "Test.kt"},
+      {"report.docx", "sheet.ods"},
+      {"sample.conf", "package.json", ".bashrc", "AUTOSAVE"}
+    };
+    java.util.Set<Integer> icons = new java.util.HashSet<>();
+    for (String[] group : groups) {
+      int icon = FileIcons.symbol(new File(group[0]), 0);
+      Assert.assertNotEquals(0, icon);
+      Assert.assertTrue(icons.add(icon));
+      for (String file : group) Assert.assertEquals(icon, FileIcons.symbol(new File(file), 0));
+    }
+    Assert.assertEquals(R.drawable.ic_picture_as_pdf_fill, FileIcons.symbol(new File("report.pdf"), 0));
+    Assert.assertEquals(R.drawable.ic_android, FileIcons.symbol(new File("test.APK"), 0));
+  }
+
+  @Test
+  public void archiveIconIsBoundToItsOwnFile() throws Exception {
+    Main m = start();
+    Assert.assertEquals(R.drawable.ic_android, m.symbols[5]);
+    File app = new File(m.root, "sample.apk");
+    Assert.assertTrue(app.createNewFile());
+    android.content.pm.PackageInfo info = new android.content.pm.PackageInfo();
+    info.packageName = m.getPackageName();
+    info.applicationInfo = new android.content.pm.ApplicationInfo(m.getApplicationInfo());
+    info.applicationInfo.icon = R.drawable.ic_terminal;
+    Shadows.shadowOf(m.getPackageManager()).setPackageArchiveInfo(app.getPath(), info);
+    FileCell cell = new FileCell(m, true, false).bind(app);
+    m.thumbs.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertTrue(cell.image.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+    File broken = new File(m.root, "broken.apk");
+    Assert.assertTrue(broken.createNewFile());
+    cell.bind(broken);
+    m.thumbs.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertNotNull(cell.image.getColorFilter());
+    Assert.assertFalse(cell.image.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
   }
 
   @Test
@@ -2591,6 +2661,54 @@ public class RunTest {
     Assert.assertNull(MusicLookup.match(hits, track, 30));
   }
 
+  @Test
+  public void mediaFillsResponsiveCards() throws Exception {
+    checkMediaCards();
+  }
+
+  @Test
+  @Config(qualifiers = "w1280dp-h800dp-land-320dpi", sdk = 37)
+  public void mediaFillsTabletLandscapeCards() throws Exception {
+    checkMediaCards();
+  }
+
+  void checkMediaCards() throws Exception {
+    Main m = start();
+    File photo = new File(m.root, "wide.png");
+    Bitmap bitmap = Bitmap.createBitmap(1600, 900, Bitmap.Config.ARGB_8888);
+    bitmap.eraseColor(Color.BLUE);
+    try (FileOutputStream out = new FileOutputStream(photo)) {
+      bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+    for (int mode : new int[] {-1, 0, 1}) {
+      m.page = mode < 0 ? 1 : 4;
+      m.category = mode;
+      FileCell tile = new FileCell(m, true, false).bind(photo);
+      for (int width : new int[] {320, 680}) {
+        tile.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), 0);
+        tile.layout(0, 0, width, tile.getMeasuredHeight());
+        m.thumbs.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        idle();
+        Assert.assertEquals(width, tile.image.getWidth());
+        Assert.assertEquals(Math.round(width * (mode == 1 ? 9f / 16 : .75f)), tile.image.getHeight());
+        Assert.assertTrue(tile.getHeight() > tile.image.getHeight());
+        Assert.assertEquals(android.widget.ImageView.ScaleType.CENTER_CROP, tile.image.getScaleType());
+        Bitmap preview = ((android.graphics.drawable.BitmapDrawable) tile.image.getDrawable()).getBitmap();
+        Assert.assertTrue(preview.getWidth() >= width);
+        Assert.assertEquals(0, tile.image.getPaddingLeft());
+      }
+      tile.bind(m.root);
+      Assert.assertEquals(m.dp(70), tile.image.getLayoutParams().width);
+      Assert.assertNull(tile.image.getTag());
+    }
+    Assert.assertEquals(1024, PreviewFrame.target(2400, 1800).getWidth());
+    android.util.Size target = PreviewFrame.target(640, 360);
+    android.util.Size portrait = PreviewFrame.videoSize(1080, 1920, target);
+    Assert.assertEquals(640, portrait.getWidth());
+    Assert.assertTrue(portrait.getHeight() > 1100);
+    Assert.assertEquals(target, PreviewFrame.videoSize(1920, 1080, target));
+  }
+
   @Implements(android.media.MediaMetadataRetriever.class)
   public static class CoverReader extends org.robolectric.shadows.ShadowMediaMetadataRetriever {
     static byte[] picture;
@@ -2656,6 +2774,8 @@ public class RunTest {
     song.artist = "Lilac Sessions";
     song.album = "First Light";
     song.title = "A little closer";
+    song.cover = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888);
+    song.cover.eraseColor(Color.MAGENTA);
     song.lyrics =
         new Lyrics(
             "[00:03]Shadows in the kitchen\n"
@@ -2681,6 +2801,12 @@ public class RunTest {
       Assert.assertTrue(m.music.showLyrics);
       Assert.assertEquals(4, m.music.player.lines.active);
       click(m, "Artwork");
+      idle();
+      Assert.assertEquals(1f, m.music.player.stage.getAlpha(), .001f);
+      Assert.assertEquals(1f, m.music.player.cover.getAlpha(), .001f);
+      Assert.assertNull(m.music.player.cover.getColorFilter());
+      Assert.assertSame(song.cover, ((android.graphics.drawable.BitmapDrawable)
+          m.music.player.cover.getDrawable()).getBitmap());
       click(m, "Repeat");
       Assert.assertEquals(1, m.prefs.getInt("musicRepeat", -1));
       click(m, "Player options");
@@ -3128,12 +3254,15 @@ public class RunTest {
       Assert.assertSame(m.storageCard, meter.row.getParent());
       m.styleStorage();
       Assert.assertFalse(m.storageCard.isClickable());
+      Assert.assertTrue(m.storageCard.getClipToOutline());
+      Assert.assertNull(m.internalStorageRow.getBackground());
+      Assert.assertNull(meter.row.getBackground());
       Assert.assertFalse(m.storageCard.getBackground() instanceof android.graphics.drawable.RippleDrawable);
       Assert.assertSame(m.storageCard, m.internalStorageRow.getParent());
-      Assert.assertTrue(m.internalStorageRow.getBackground() instanceof android.graphics.drawable.RippleDrawable);
+      Assert.assertTrue(m.internalStorageRow.getForeground() instanceof android.graphics.drawable.RippleDrawable);
       for (DriveMeter drive : m.driveMeters) {
-        Assert.assertTrue(drive.row.getBackground() instanceof android.graphics.drawable.RippleDrawable);
-        Assert.assertNotSame(m.internalStorageRow.getBackground(), drive.row.getBackground());
+        Assert.assertTrue(drive.row.getForeground() instanceof android.graphics.drawable.RippleDrawable);
+        Assert.assertNotSame(m.internalStorageRow.getForeground(), drive.row.getForeground());
       }
       meter.update(1000, 250);
       Assert.assertEquals(750, meter.gauge.getProgress());
@@ -4388,7 +4517,7 @@ public class RunTest {
       f.tiles = tiles;
       for (int i = 0; i < f.getCount(); i++) {
         ViewGroup row = (ViewGroup) f.getView(i, null, f.grid);
-        View image = row.getChildAt(0);
+        View image = tiles ? ((ViewGroup) row.getChildAt(0)).getChildAt(0) : row.getChildAt(0);
         if (f.getItem(i).folder()) {
           Assert.assertNull(image.getBackground());
           Assert.assertEquals(m.dp(3), image.getPaddingLeft());

@@ -574,8 +574,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Audio files now show embedded cover art in lists and grids when Show thumbnails"
-                  + " is on. Tracks without artwork keep the music icon.");
+              "Media previews fill the grid width. Pinch to resize Termux folders, identify APKs"
+                  + " by their app icons and distinguish text, web, code, document and config files."
+                  + " This update also fixes storage tap highlights and dimmed album artwork.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

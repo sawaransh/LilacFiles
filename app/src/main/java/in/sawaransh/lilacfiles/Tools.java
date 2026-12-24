@@ -282,7 +282,7 @@ final class Tools {
       m.pad(row, 14, 12);
       m.put(
           row,
-          m.icon(new int[] {0, ic_storage, ic_download, lilac_badge, ic_article_fill}[n], m.accent),
+          m.icon(new int[] {0, ic_storage, ic_download, ic_android, ic_article_fill}[n], m.accent),
           26,
           26,
           0);
