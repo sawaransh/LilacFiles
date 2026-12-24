@@ -362,8 +362,8 @@ final class Preferences {
       link(ic_download, "Background activity", 0, 20);
       link(ic_tune, "Behaviour", 0, 10);
       link(ic_storage, "Memory & Storage", 2, 6);
-      group("About & Updates");
-      link(ic_info, "About & GitHub updates", 3, 7);
+      group(Updates.STORE ? "About" : "About & Updates");
+      link(ic_info, Updates.STORE ? "About" : "About & GitHub updates", 3, 7);
     } else {
       LinearLayout h = m.add(box, m.row());
       m.button(h, ic_arrow_back, "Settings", this::back);
@@ -577,15 +577,19 @@ final class Preferences {
               "Edit shortcuts without leaving your current folder or losing your search."
                   + " Switching connected folders keeps the sidebar in place, and reordering"
                   + " shortcuts updates just the connected folders on Home.");
-          group("GitHub updates");
-          updateSwitch("githubCheck", "Update prompts", true);
-          updateSwitch("autoUpdate", "Auto-update", false);
-          m.hint(
-              box,
-              "Either switch enables a daily check when you open Lilac. Auto-update downloads"
-                  + " releases using your current connection. Android asks before installation.");
-          m.updates.controls(this);
-          item(ic_open_in_new, "View release on GitHub", 2, m.updates::releases);
+          if (Updates.STORE) {
+            m.hint(box, "Manage updates through F-Droid.");
+          } else {
+            group("GitHub updates");
+            updateSwitch("githubCheck", "Update prompts", true);
+            updateSwitch("autoUpdate", "Auto-update", false);
+            m.hint(
+                box,
+                "Either switch enables a daily check when you open Lilac. Auto-update downloads"
+                    + " releases using your current connection. Android asks before installation.");
+            m.updates.controls(this);
+            item(ic_open_in_new, "View release on GitHub", 2, m.updates::releases);
+          }
           m.hint(box, "Material Symbols Rounded · Apache 2.0");
           break;
         case 11:

@@ -79,6 +79,8 @@ Lilac Files is a native Java app. Use Android Studio or a JDK with Android SDK 3
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
+For F-Droid packaging, see the [build instructions and dependency checks](docs/fdroid.md).
+
 The debug APK is in `app/build/outputs/apk/debug/`. The [build guide](docs/guide.md#building-and-testing) covers filesystem tests, signing and standalone builds. Both build paths use [version.properties](version.properties).
 
 [MIT license](LICENSE) · [Material Symbols Rounded](https://fonts.google.com/icons) under [Apache 2.0](Material-Symbols-LICENSE.txt) · [Gradle wrapper license](https://www.apache.org/licenses/LICENSE-2.0)

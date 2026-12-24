@@ -13,6 +13,7 @@ import org.json.JSONObject;
 
 /** Automatic downloads require opt-in. Android confirms each installation. */
 final class Updates {
+  static final boolean STORE = false;
   static final String REPO = "sawaransh/LilacFiles";
   final Main m;
   boolean checking;

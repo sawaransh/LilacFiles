@@ -13,6 +13,13 @@ android {
         versionCode releaseVersion.VERSION_CODE.toInteger()
         versionName releaseVersion.VERSION_NAME
     }
+    // Keep the normal debug/test build and the standalone build unchanged.
+    if (providers.gradleProperty('fdroid').isPresent()) {
+        sourceSets.main.java {
+            exclude '**/Updates.java'
+            srcDir 'src/fdroid/java'
+        }
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11
         targetCompatibility JavaVersion.VERSION_11

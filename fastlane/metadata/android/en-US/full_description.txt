@@ -1,0 +1,10 @@
+Open two folders side by side and drag files between them. Lilac Files is a file manager for Android 12 and newer. Everyday file operations work offline without an account or ads.
+
+• Browse internal storage, SD cards and USB drives. Pin connected folders from Android document providers.
+• Search by file type, date, size or tag. Preview batch renames and undo a move.
+• View photos, compare similar shots and find duplicate files.
+• Read PDFs, open files inside ZIP archives and extract only what you need.
+• Play music and video, follow synced lyrics and edit MP3 or FLAC tags.
+• Customize the Home screen, shortcuts, start page and navigation bars.
+
+Lilac Files uses All files access to manage shared storage. Optional online features such as lyrics lookup and remote document providers need an internet connection. Backups use Android’s file picker, are unencrypted and exclude Secure and the Bin.

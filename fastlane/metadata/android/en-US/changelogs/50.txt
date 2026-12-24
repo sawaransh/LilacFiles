@@ -1,0 +1,1 @@
+Edit connected folder shortcuts without losing your search or scroll position. Switch folders without returning to Home, and drag shortcuts to reorder them. Fixed an empty list that could appear when switching back before a folder finished loading.
