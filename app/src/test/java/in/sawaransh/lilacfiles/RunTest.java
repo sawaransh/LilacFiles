@@ -987,6 +987,31 @@ public class RunTest {
   }
 
   @Test
+  public void animatedGifViewer() throws Exception {
+    Main m = start();
+    File gif = new File(m.root, "Animated.gif");
+    // A looping two-frame black and white GIF.
+    java.nio.file.Files.write(
+        gif.toPath(),
+        java.util.Base64.getDecoder()
+            .decode(
+                "R0lGODlhAQABAIAAAAAAAP///yH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAAACAkQBACH5BAAKAAAALAAAAAABAAEAAAICTAEAOw=="));
+    m.open(gif);
+    awaitPreview(m);
+    PhotoSurface photo = ((MediaStage) m.dialog).photo;
+    android.graphics.drawable.Animatable gifAnimation =
+        (android.graphics.drawable.Animatable) photo.getDrawable();
+    Assert.assertTrue(gifAnimation.isRunning());
+    PhotoSurface.showImage(photo, new android.graphics.drawable.ColorDrawable(Color.BLACK));
+    Assert.assertFalse(gifAnimation.isRunning());
+    photo.display();
+    Assert.assertTrue(gifAnimation.isRunning());
+    m.close();
+    idle();
+    Assert.assertFalse(gifAnimation.isRunning());
+  }
+
+  @Test
   public void viewersAndZip() throws Exception {
     Main m = start();
     File a = new File(m.root, "Test.txt");
@@ -1714,6 +1739,63 @@ public class RunTest {
   }
 
   @Test
+  public void folderSortPortrait() throws Exception {
+    checkFolderSort();
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
+  public void folderSortLandscape() throws Exception {
+    checkFolderSort();
+  }
+
+  void checkFolderSort() throws Exception {
+    Main m = start();
+    Robolectric.setupContentProvider(TestCloud.class, "test.sort");
+    m.providers.browse(
+        android.provider.DocumentsContract.buildTreeDocumentUri("test.sort", "root"));
+    CloudFolder f = m.providers.current;
+    f.job.get(5, TimeUnit.SECONDS);
+    idle();
+    CloudFolder.Doc small = new CloudFolder.Doc("small", "Trip.txt");
+    small.size = 3;
+    f.entries.add(small);
+    f.entries.add(new CloudFolder.Doc("unknown", "List.csv"));
+    f.search.setText("i");
+    click(m, "Sort");
+    idle();
+    View panel = f.sortDialog.getWindow().getDecorView();
+    action(panel, "Size").performClick();
+    action(panel, "Ascending").performClick();
+    action(panel, "Apply sort").performClick();
+    idle();
+    Assert.assertSame(f.dialog, m.dialog);
+    Assert.assertEquals("i", f.search.getText().toString());
+    Assert.assertEquals("Receipts", f.visible.get(0).name);
+    Assert.assertSame(small, f.visible.get(1));
+    Assert.assertEquals("List.csv", f.visible.get(3).name);
+    Assert.assertEquals(6, new CloudFolder(m, f.tree).sort);
+    Assert.assertTrue(f.status.getText().toString().contains("Smallest first"));
+    click(m, "Sort");
+    idle();
+    panel = f.sortDialog.getWindow().getDecorView();
+    Assert.assertTrue(action(panel, "Size").isSelected());
+    action(panel, "Type").performClick();
+    action(panel, "Descending").performClick();
+    action(panel, "Apply sort").performClick();
+    idle();
+    Assert.assertSame(small, f.visible.get(1));
+    Assert.assertEquals(7, f.sort);
+    click(m, "Sort");
+    idle();
+    action(f.sortDialog.getWindow().getDecorView(), "Name").performClick();
+    f.sortDialog.cancel();
+    idle();
+    Assert.assertEquals(7, f.sort);
+    m.close();
+  }
+
+  @Test
   public void refreshKeepsConnectedFolderPosition() throws Exception {
     Main m = start();
     Robolectric.setupContentProvider(TestCloud.class, "test.scroll");
@@ -1731,6 +1813,61 @@ public class RunTest {
     idle();
     Assert.assertEquals(42, folder.grid.getFirstVisiblePosition());
     Assert.assertEquals(-17, folder.grid.getChildAt(0).getTop());
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
+  public void connectedFolderOrderSurvivesRestart() {
+    Main m = start();
+    Robolectric.setupContentProvider(TestCloud.class, "test.order");
+    m.prefs.edit().putBoolean("sideExpanded", false).apply();
+    for (int i = 0; i < 3; i++) {
+      android.net.Uri uri =
+          android.provider.DocumentsContract.buildTreeDocumentUri("test.order", "dir" + i);
+      m.getContentResolver()
+          .takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      m.providers.remember(uri, "Folder " + i);
+    }
+    m.side.bind();
+    idle();
+    var grants = FolderOrder.grants(m);
+    Assert.assertEquals(3, grants.size());
+    String title = m.providers.title(grants.get(0).getUri());
+    View row = action(m.side.links, title);
+    Assert.assertNotNull(row);
+    dragShortcut(row, 2, false);
+    Assert.assertTrue(m.side.expanded());
+    Assert.assertNull(m.dialog);
+    Assert.assertEquals(grants.get(0).getUri(), FolderOrder.grants(m).get(2).getUri());
+    m = launchAgain();
+    idle();
+    row = action(m.side.links, title);
+    Assert.assertTrue(
+        row.getTop() > action(m.side.links, m.providers.title(grants.get(1).getUri())).getTop());
+    dragShortcut(row, -1, true);
+    Assert.assertEquals(grants.get(0).getUri(), FolderOrder.grants(m).get(2).getUri());
+    m.navx.drawer();
+    idle();
+    row = action(m.dialog.getWindow().getDecorView(), title);
+    dragShortcut(row, -2, false);
+    Assert.assertEquals(grants.get(0).getUri(), FolderOrder.grants(m).get(0).getUri());
+    Assert.assertTrue(m.dialog.isShowing());
+    m.close();
+  }
+
+  void dragShortcut(View row, int steps, boolean cancel) {
+    long now = SystemClock.uptimeMillis();
+    Assert.assertTrue(row.getHeight() > 0);
+    row.dispatchTouchEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 20, 20, 0));
+    Shadows.shadowOf(Looper.getMainLooper())
+        .idleFor(ViewConfiguration.getLongPressTimeout() + 150, TimeUnit.MILLISECONDS);
+    Assert.assertTrue(row.isSelected());
+    float y = 20 + steps * row.getHeight();
+    row.dispatchTouchEvent(MotionEvent.obtain(now, now + 800, MotionEvent.ACTION_MOVE, 20, y, 0));
+    row.dispatchTouchEvent(
+        MotionEvent.obtain(
+            now, now + 820, cancel ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP, 20, y, 0));
+    idle();
   }
 
   @Test
@@ -2048,7 +2185,8 @@ public class RunTest {
       Assert.assertTrue(icons.add(icon));
       for (String file : group) Assert.assertEquals(icon, FileIcons.symbol(new File(file), 0));
     }
-    Assert.assertEquals(R.drawable.ic_picture_as_pdf_fill, FileIcons.symbol(new File("report.pdf"), 0));
+    Assert.assertEquals(
+        R.drawable.ic_picture_as_pdf_fill, FileIcons.symbol(new File("report.pdf"), 0));
     Assert.assertEquals(R.drawable.ic_android, FileIcons.symbol(new File("test.APK"), 0));
   }
 
@@ -2551,6 +2689,29 @@ public class RunTest {
   }
 
   @Test
+  public void mediaActionBarHasNoFullWidthBackdrop() {
+    Main m = start();
+    WindowInsets insets =
+        new WindowInsets.Builder()
+            .setInsetsIgnoringVisibility(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 64))
+            .build();
+    for (int mode = 0; mode <= 4; mode++) {
+      m.prefs.edit().putInt("mode", mode).apply();
+      m.colors();
+      for (String file : new String[] {"Photo.png", "Video.mp4"}) {
+        MediaStage stage = new MediaStage(m, new File(m.root, file), null);
+        stage.actions();
+        stage.root.dispatchApplyWindowInsets(insets);
+        ViewGroup base = (ViewGroup) stage.bottom.getChildAt(0);
+        Assert.assertNull(stage.bottom.getBackground());
+        Assert.assertNull(base.getBackground());
+        Assert.assertNotNull(base.getChildAt(0).getBackground());
+        Assert.assertEquals(64, stage.bottom.getPaddingBottom());
+      }
+    }
+  }
+
+  @Test
   public void oledMediaControlsAndSettings() throws Exception {
     Main m = start();
     for (int mode : new int[] {3, 4}) {
@@ -2907,6 +3068,16 @@ public class RunTest {
     Assert.assertNotNull(cell.image.getColorFilter());
   }
 
+  private static void assertLyricHighlight(LyricList list, int expected) {
+    Assert.assertEquals(expected, list.active);
+    for (int i = 0; i < list.getChildCount(); i++) {
+      int pos = list.getFirstVisiblePosition() + i;
+      Assert.assertEquals(
+          pos == expected ? list.accent : list.m.sub,
+          ((android.widget.TextView) list.getChildAt(i)).getCurrentTextColor());
+    }
+  }
+
   @Test
   public void playerSurface() throws Exception {
     Main m = start();
@@ -2956,6 +3127,20 @@ public class RunTest {
       captureWindow(m.dialog.getWindow().getDecorView(), "lyrics17");
       Assert.assertTrue(m.music.showLyrics);
       Assert.assertEquals(4, m.music.player.lines.active);
+      LyricList list = m.music.player.lines;
+      int first = list.getFirstVisiblePosition();
+      int last = list.getLastVisiblePosition();
+      Assert.assertTrue(last > first);
+      for (int tap : new int[] {first, last, last, first}) {
+        list.performItemClick(list.getChildAt(tap - first), tap, tap);
+        assertLyricHighlight(list, tap);
+      }
+      list.follow.run();
+      assertLyricHighlight(list, 4);
+      list.sync(0);
+      assertLyricHighlight(list, -1);
+      list.sync(49000);
+      assertLyricHighlight(list, 4);
       click(m, "Artwork");
       idle();
       Assert.assertEquals(1f, m.music.player.stage.getAlpha(), .001f);
@@ -4098,6 +4283,36 @@ public class RunTest {
   @Config(qualifiers = "w892dp-h412dp-land-420dpi", sdk = 37)
   public void landscapeSeekNoticeClearsPlaybackControls() throws Exception {
     checkSeekFeedback();
+  }
+
+  @Test
+  public void rotationPreservesVideoBeforeSurfaceLoss() throws Exception {
+    Main m = start();
+    File clip = new File(m.root, "Rotation.mp4");
+    Assert.assertTrue(clip.createNewFile());
+    m.open(clip);
+    Movie movie = ((MediaStage) m.dialog).movie;
+    movie.player = new android.media.MediaPlayer();
+    movie.video.seekTo(42750);
+    movie.video.start();
+    controller.pause();
+    movie.video.seekTo(0);
+    Bundle state = new Bundle();
+    controller.saveInstanceState(state);
+    Assert.assertEquals(42750, state.getInt("resumeAt"));
+    Assert.assertTrue(state.getBoolean("autoplay"));
+    controller.resume();
+    movie.video.pause();
+    movie.pendingSeek = 18750;
+    movie.player.release();
+    controller.recreate();
+    Movie restored = ((MediaStage) controller.get().dialog).movie;
+    Assert.assertEquals(18750, restored.savedPosition);
+    Assert.assertFalse(restored.savedPlaying);
+    controller.recreate();
+    restored = ((MediaStage) controller.get().dialog).movie;
+    Assert.assertEquals(18750, restored.savedPosition);
+    Assert.assertFalse(restored.savedPlaying);
   }
 
   @Test

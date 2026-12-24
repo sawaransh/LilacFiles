@@ -7,7 +7,6 @@ import android.content.UriPermission;
 import android.content.res.Configuration;
 import android.graphics.*;
 import android.net.Uri;
-import android.provider.DocumentsContract;
 import android.view.*;
 import android.widget.*;
 import java.io.File;
@@ -98,15 +97,29 @@ final class SidePanel {
     return tracking;
   }
 
+  boolean expanding;
+
+  // Keep the touched row attached until ACTION_UP, even as the rail opens.
+  void expandForDrag() {
+    expanding = true;
+    m.prefs.edit().putBoolean("sideExpanded", true).apply();
+    animateWidth();
+    size();
+    for (int i = 0; i < links.getChildCount(); i++) {
+      View child = links.getChildAt(i);
+      if (child instanceof LinearLayout && child.getContentDescription() != null) {
+        LinearLayout row = (LinearLayout) child;
+        m.gap(row, 12);
+        m.put(row, m.one(row.getContentDescription().toString(), 14, m.fg, false), 0, WRAP, 1);
+        m.gap(row, 10);
+      }
+    }
+  }
+
   void toggle() {
     if (!wide()) return;
     m.prefs.edit().putBoolean("sideExpanded", !expanded()).apply();
-    if (Motion.enabled()) {
-      android.transition.ChangeBounds move = new android.transition.ChangeBounds();
-      move.addTarget(rail).addTarget(content);
-      move.setDuration(215).setInterpolator(Motion.EASE);
-      android.transition.TransitionManager.beginDelayedTransition(host, move);
-    }
+    animateWidth();
     bind();
     if (this != m.side) m.side.bind();
     if (connected == null) {
@@ -116,6 +129,15 @@ final class SidePanel {
 
     } else {
       if (m.providers.current != null) m.providers.current.configure();
+    }
+  }
+
+  void animateWidth() {
+    if (Motion.enabled()) {
+      android.transition.ChangeBounds move = new android.transition.ChangeBounds();
+      move.addTarget(rail).addTarget(content);
+      move.setDuration(215).setInterpolator(Motion.EASE);
+      android.transition.TransitionManager.beginDelayedTransition(host, move);
     }
   }
 
@@ -174,18 +196,17 @@ final class SidePanel {
               () -> m.volumes.open(d)),
           false);
     }
-    for (UriPermission grant : m.getContentResolver().getPersistedUriPermissions()) {
+    FolderOrder order = new FolderOrder(m, this);
+    for (UriPermission grant : FolderOrder.grants(m)) {
       Uri tree = grant.getUri();
-      if (grant.isReadPermission() && DocumentsContract.isTreeUri(tree)) {
-        Shortcut shortcut = Shortcut.connected(m, tree);
-        shortcut.bind(
-            item(
-                shortcut.icon(),
-                shortcut.name(),
-                tree.equals(connected),
-                () -> m.providers.browse(tree)),
-            false);
-      }
+      Shortcut shortcut = Shortcut.connected(m, tree);
+      LinearLayout row =
+          item(
+              shortcut.icon(),
+              shortcut.name(),
+              tree.equals(connected),
+              () -> m.providers.browse(tree));
+      order.add(row, tree);
     }
     item(ic_add, "Manage storage", false, m.providers::locations);
     HomeLayout layout = new HomeLayout(m);

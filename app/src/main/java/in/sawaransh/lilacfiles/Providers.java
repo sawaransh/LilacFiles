@@ -55,9 +55,13 @@ final class Providers {
   }
 
   void shortcuts(LinearLayout b, boolean manage) {
-    for (UriPermission grant : m.getContentResolver().getPersistedUriPermissions()) {
+    shortcuts(b, manage, manage);
+  }
+
+  void shortcuts(LinearLayout b, boolean manage, boolean reorder) {
+    FolderOrder order = new FolderOrder(m, null);
+    for (UriPermission grant : FolderOrder.grants(m)) {
       Uri tree = grant.getUri();
-      if (!grant.isReadPermission() || !DocumentsContract.isTreeUri(tree)) continue;
       Shortcut shortcut = Shortcut.connected(m, tree);
       String name = shortcut.name();
       LinearLayout r = m.add(b, m.row());
@@ -67,6 +71,10 @@ final class Providers {
       m.put(r, m.one(name, 16, m.fg, true), 0, 48, 1);
       m.touch(r, m.panel, 22, () -> browse(tree));
       shortcut.bind(r, manage);
+      if (reorder) {
+        r.setContentDescription(name);
+        order.add(r, tree);
+      }
       if (manage)
         m.button(
             r,
@@ -111,7 +119,7 @@ final class Providers {
       m.hint(b, "Star a drive to keep its shortcut when disconnected.");
       m.volumes.rows(b, true);
     }
-    m.hint(b, "Connected folders");
+    m.hint(b, "Connected folders · Hold and drag to reorder");
     shortcuts(b, true);
     m.add(b, m.pill(ic_add, "Connect folder", m.chip, m.onChip, this::connect));
     m.hint(

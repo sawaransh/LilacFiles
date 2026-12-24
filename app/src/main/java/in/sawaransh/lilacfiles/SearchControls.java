@@ -166,11 +166,13 @@ final class SearchControls extends LinearLayout {
     refresh();
   }
 
-  private final class Choices {
+  private static final class Choices {
+    final Main m;
     final TextView[] items;
     int selected;
 
-    Choices(LinearLayout box, String[] labels, int columns, int initial) {
+    Choices(Main m, LinearLayout box, String[] labels, int columns, int initial) {
+      this.m = m;
       items = new TextView[labels.length];
       LinearLayout row = null;
       for (int i = 0; i < labels.length; i++) {
@@ -207,10 +209,24 @@ final class SearchControls extends LinearLayout {
     m.hideKeyboard();
     int current = sortMode(m);
     LinearLayout box = m.sheet("Sort by");
-    Choices field = new Choices(box, FIELDS, 2, current % 4);
+    sortOptions(
+        m,
+        box,
+        current,
+        m::close,
+        next -> {
+          m.prefs.edit().putInt(sortKey(m), next).apply();
+          refresh();
+        });
+  }
+
+  static void sortOptions(
+      Main m, LinearLayout box, int current, Runnable close, java.util.function.IntConsumer apply) {
+    Choices field = new Choices(m, box, FIELDS, 2, current % 4);
     m.section(box, "Order");
     Choices direction =
-        new Choices(box, new String[] {"Ascending", "Descending"}, 2, descending(current) ? 1 : 0);
+        new Choices(
+            m, box, new String[] {"Ascending", "Descending"}, 2, descending(current) ? 1 : 0);
     m.gap(box, 18);
     m.add(
         box,
@@ -220,11 +236,9 @@ final class SearchControls extends LinearLayout {
             m.accent,
             m.onAccent,
             () -> {
-              m.close();
+              close.run();
               int next = mode(field.selected, direction.selected == 1);
-              if (current == next) return;
-              m.prefs.edit().putInt(sortKey(m), next).apply();
-              refresh();
+              if (current != next) apply.accept(next);
             }));
   }
 
@@ -247,9 +261,9 @@ final class SearchControls extends LinearLayout {
     for (int i = 0; i < BYTES.length; i++) if (BYTES[i] == tools.minBytes) size = i;
     int columns =
         m.getResources().getConfiguration().fontScale > 1.2f || m.side.contentWidth() < 310 ? 2 : 3;
-    Choices modified = new Choices(box, DATES, columns, date);
+    Choices modified = new Choices(m, box, DATES, columns, date);
     m.section(box, "Minimum size");
-    Choices minimum = new Choices(box, SIZES, columns, size);
+    Choices minimum = new Choices(m, box, SIZES, columns, size);
     m.gap(box, 18);
     LinearLayout actions = m.add(box, m.row());
     m.put(

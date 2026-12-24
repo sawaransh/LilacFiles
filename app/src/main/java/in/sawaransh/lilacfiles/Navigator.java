@@ -285,7 +285,7 @@ final class Navigator {
     m.option(b, ic_storage, m.title(m.root), () -> m.openDir(m.root));
     m.option(b, ic_download, "Downloads", () -> m.openDir(new File(m.root, "Download")));
     m.volumes.rows(b, false);
-    m.providers.shortcuts(b, false);
+    m.providers.shortcuts(b, false, true);
     m.option(b, ic_cloud, "Other storage & cloud", m.providers::locations);
     m.option(
         b,

@@ -10,11 +10,11 @@ final class LyricList extends ListView {
   final MusicService service;
   Lyrics data;
   int accent, active = -2;
-  boolean browsing;
+  boolean browsing, recenter = true;
   final Runnable follow =
       () -> {
         browsing = false;
-        active = -2;
+        recenter = true;
         followPosition();
       };
 
@@ -32,12 +32,12 @@ final class LyricList extends ListView {
     setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
     setOnItemClickListener(
         (list, v, index, id) -> {
-          if (data.times.isEmpty()) return;
+          if (data == null || index < 0 || index >= data.times.size()) return;
           int time = data.times.get(index);
           removeCallbacks(follow);
           browsing = false;
           service.seek(time);
-          active = -2;
+          recenter = true;
           sync(time);
         });
     setOnTouchListener(
@@ -60,7 +60,7 @@ final class LyricList extends ListView {
   protected void onSizeChanged(int w, int h, int oldW, int oldH) {
     super.onSizeChanged(w, h, oldW, oldH);
     inset(h);
-    active = -2;
+    recenter = true;
   }
 
   void inset(int h) {
@@ -144,6 +144,7 @@ final class LyricList extends ListView {
     }
     data = lyrics;
     active = -2;
+    recenter = true;
     browsing = false;
     removeCallbacks(follow);
     inset(getHeight());
@@ -203,16 +204,19 @@ final class LyricList extends ListView {
   void sync(int ms) {
     if (data == null || data.times.isEmpty() || getHeight() == 0 || !isShown()) return;
     int index = data.index(ms);
-    if (index == active) return;
+    // Repositioning the list must preserve the previous highlight until it is cleared.
+    boolean jump = recenter;
+    recenter = false;
+    if (index == active && !jump) return;
     int old = active;
     active = index;
     for (int i = 0; i < getChildCount(); i++) {
       int pos = getFirstVisiblePosition() + i;
-      if (pos == index || pos == old) style((TextView) getChildAt(i), pos, true);
+      if (jump || pos == index || pos == old) style((TextView) getChildAt(i), pos, !jump);
     }
     if (browsing) return;
     int target = Math.max(0, index);
-    if (!Motion.enabled() || old == -2 || Math.abs(index - old) > 4) setSelectionFromTop(target, 0);
+    if (!Motion.enabled() || jump || Math.abs(index - old) > 4) setSelectionFromTop(target, 0);
     else smoothScrollToPositionFromTop(target, 0, 330);
   }
 }

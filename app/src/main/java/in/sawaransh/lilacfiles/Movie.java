@@ -27,9 +27,24 @@ final class Movie {
   float volume = 1, rate = 1;
   final List<Integer> tracks = new ArrayList<>();
 
+  int savedPosition;
+  boolean savedPlaying;
+
+  // VideoView may already have lost its surface by onSaveInstanceState.
+  void capturePlayback() {
+    if (player == null) return; // Keep the previous snapshot across rapid rotations.
+    savedPlaying = video.isPlaying();
+    if (pendingSeek >= 0) savedPosition = pendingSeek;
+    else if (scrubbing || seekingUntil > android.os.SystemClock.uptimeMillis())
+      savedPosition = timeline.getProgress();
+    else savedPosition = Math.max(0, video.getCurrentPosition());
+  }
+
   Movie(MediaStage stage) {
     s = stage;
     m = s.m;
+    savedPosition = m.resumeAt;
+    savedPlaying = m.autoplay;
     video = new VideoView(m);
     s.root.addView(video, 0, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
     hide =
@@ -180,10 +195,8 @@ final class Movie {
                 || info[i].getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT)
               tracks.add(i);
           if (!tracks.isEmpty()) captions.setVisibility(View.VISIBLE);
-          if (m.resumeAt > 0 || !m.autoplay) seek(Math.max(1, m.resumeAt));
-          m.resumeAt = 0;
-          if (m.autoplay && s.isShowing() && !m.paused) video.start();
-          m.autoplay = true;
+          if (savedPosition > 0 || !savedPlaying) seek(Math.max(1, savedPosition), false);
+          if (savedPlaying && s.isShowing() && !m.paused) video.start();
           scheduleHide();
           tick.run();
         });
@@ -395,12 +408,15 @@ final class Movie {
   }
 
   void seek(int ms) {
+    seek(ms, m.navx.pref("videoFast", true));
+  }
+
+  private void seek(int ms, boolean fast) {
     if (!dead && player != null) {
       s.root.removeCallbacks(commitSeek);
       pendingSeek = -1;
       int to = Math.max(0, Math.min(duration, ms));
-      boolean sync =
-          m.navx.pref("videoFast", true) && Math.abs(video.getCurrentPosition() - to) > 3000;
+      boolean sync = fast && Math.abs(video.getCurrentPosition() - to) > 3000;
       try {
         player.seekTo(to, sync ? MediaPlayer.SEEK_CLOSEST_SYNC : MediaPlayer.SEEK_CLOSEST);
       } catch (IllegalStateException stopped) {

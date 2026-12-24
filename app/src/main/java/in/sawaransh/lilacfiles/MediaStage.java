@@ -116,11 +116,6 @@ final class MediaStage extends Dialog {
                   WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
           top.setPadding(a.left + m.dp(6), a.top + m.dp(4), a.right + m.dp(6), m.dp(32));
           bottom.setPadding(a.left, 0, a.right, a.bottom);
-          if (!oled)
-            bottom.setBackground(
-                new GradientDrawable(
-                    GradientDrawable.Orientation.BOTTOM_TOP,
-                    new int[] {0xee121218, 0x60121218, 0}));
           FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) info.getLayoutParams();
           lp.setMargins(a.left + m.dp(10), a.top, a.right + m.dp(10), a.bottom + m.dp(10));
           info.setLayoutParams(lp);
@@ -172,7 +167,6 @@ final class MediaStage extends Dialog {
 
   void actions() {
     LinearLayout base = m.add(bottom, m.row());
-    if (!oled) base.setBackgroundColor(0xcc121218);
     base.setGravity(Gravity.CENTER);
     m.pad(base, 0, 7);
     LinearLayout bar = m.put(base, m.row(), WRAP, 60, 0);

@@ -30,10 +30,9 @@ final class PhotoSurface extends ImageView {
   ValueAnimator motion;
   final RectF bounds = new RectF();
   final RectF origin = new RectF();
-  final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
 
   static final class Picture {
-    Bitmap bitmap;
+    Drawable image;
     int width, height;
     String type;
   }
@@ -150,8 +149,8 @@ final class PhotoSurface extends ImageView {
   Picture decode(File f) {
     try {
       Picture p = new Picture();
-      p.bitmap =
-          ImageDecoder.decodeBitmap(
+      p.image =
+          ImageDecoder.decodeDrawable(
               ImageDecoder.createSource(f),
               (d, i, src) -> {
                 p.width = i.getSize().getWidth();
@@ -205,6 +204,14 @@ final class PhotoSurface extends ImageView {
     }
   }
 
+  // Only the displayed image owns a callback and runs its animation.
+  static void showImage(ImageView view, Drawable image) {
+    Drawable previous = view.getDrawable();
+    if (previous instanceof Animatable) ((Animatable) previous).stop();
+    view.setImageDrawable(image);
+    if (image instanceof Animatable) ((Animatable) image).start();
+  }
+
   void display() {
     File f = files.get(index);
     Picture p = nearby.get(f);
@@ -212,7 +219,7 @@ final class PhotoSurface extends ImageView {
       s.failed(f);
       return;
     }
-    setImageBitmap(p.bitmap);
+    showImage(this, p.image);
     turn = 0;
     reset();
     String dims = p.width + " × " + p.height;
@@ -470,7 +477,7 @@ final class PhotoSurface extends ImageView {
       Picture p = nearby.get(files.get(index + d));
       if (p == null) continue;
       int turns = d == 0 ? turn : 0;
-      float w = p.bitmap.getWidth(), h = p.bitmap.getHeight();
+      float w = p.image.getIntrinsicWidth(), h = p.image.getIntrinsicHeight();
       float scale =
           Math.min(getWidth() / (turns % 2 == 0 ? w : h), getHeight() / (turns % 2 == 0 ? h : w));
       c.save();
@@ -478,8 +485,9 @@ final class PhotoSurface extends ImageView {
           getWidth() / 2f + page + d * (getWidth() + m.dp(12)) + x, getHeight() / 2f + y + dy);
       c.rotate(turns * 90);
       c.scale(scale * zoom, scale * zoom);
-      bounds.set(-w / 2, -h / 2, w / 2, h / 2);
-      c.drawBitmap(p.bitmap, null, bounds, paint);
+      c.translate(-w / 2, -h / 2);
+      p.image.setBounds(0, 0, (int) w, (int) h);
+      p.image.draw(c);
       c.restore();
     }
   }
@@ -489,6 +497,6 @@ final class PhotoSurface extends ImageView {
     if (motion != null) motion.cancel();
     decoder.shutdownNow();
     nearby.clear();
-    setImageDrawable(null);
+    showImage(this, null);
   }
 }

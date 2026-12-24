@@ -68,7 +68,7 @@ final class PhotoPreview {
         d -> {
           generation++;
           if (job != null) job.cancel(true);
-          view.setImageDrawable(null);
+          PhotoSurface.showImage(view, null);
           if (review != null && review.preview == this) {
             review.preview = null;
             review.applyMatches();
@@ -159,8 +159,8 @@ final class PhotoPreview {
         m.images.submit(
             () -> {
               try {
-                Bitmap bitmap =
-                    ImageDecoder.decodeBitmap(
+                android.graphics.drawable.Drawable image =
+                    ImageDecoder.decodeDrawable(
                         source,
                         (decoder, info, src) -> {
                           int max = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
@@ -170,7 +170,7 @@ final class PhotoPreview {
                     () -> {
                       if (id != generation || !dialog.isShowing()) return;
                       progress.setVisibility(View.INVISIBLE);
-                      view.setImageBitmap(bitmap);
+                      PhotoSurface.showImage(view, image);
                       view.animate().cancel();
                       view.setTranslationX(Motion.enabled() ? m.dp(40 * direction) : 0);
                       view.animate()

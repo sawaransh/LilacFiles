@@ -72,7 +72,7 @@ public class Main extends Activity {
   Future<?> loading;
   Dialog dialog;
   int resumeAt;
-  boolean autoplay = true, paused, wasPlaying;
+  boolean autoplay = true, paused;
 
   final Organize organize = new Organize(this);
   final Secure secure = new Secure(this);
@@ -225,7 +225,7 @@ public class Main extends Activity {
     if (dialog instanceof MediaStage) {
       Movie movie = ((MediaStage) dialog).movie;
       if (movie != null) {
-        wasPlaying = movie.video.isPlaying();
+        movie.capturePlayback();
         movie.video.pause();
       }
     }
@@ -382,11 +382,13 @@ public class Main extends Activity {
       providers.current.restore(state);
     }
     if (state != null && state.containsKey("media")) {
-      resumeAt = state.getInt("resumeAt");
-      autoplay = state.getBoolean("autoplay", true);
       File media = new File(state.getString("media"));
       if (all && valid(media) && media.isFile()) {
+        resumeAt = state.getInt("resumeAt");
+        autoplay = state.getBoolean("autoplay", true);
         open(media);
+        resumeAt = 0;
+        autoplay = true;
         if (state.containsKey("videoOptions") && dialog instanceof MediaStage) {
           MediaStage stage = (MediaStage) dialog;
           VideoSettings.show(stage);
@@ -430,8 +432,9 @@ public class Main extends Activity {
       b.putString("media", stage.file.getPath());
       if (stage.movie != null) {
         if (stage.videoOptions != null) b.putInt("videoOptions", stage.videoOptions.getScrollY());
-        b.putInt("resumeAt", stage.movie.video.getCurrentPosition());
-        b.putBoolean("autoplay", paused ? wasPlaying : stage.movie.video.isPlaying());
+        if (!paused) stage.movie.capturePlayback();
+        b.putInt("resumeAt", stage.movie.savedPosition);
+        b.putBoolean("autoplay", stage.movie.savedPlaying);
       }
     }
     if (navx.other != null) b.putString("other", navx.other.getPath());

@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.4.2](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.2) · 2026-12-24
+
+### Connected folders
+
+- Hold a connected folder in the sidebar to expand the panel and drag the selected folder into place. The order is saved across restarts and shared with Home, Locations and Manage storage.
+- Choose a field and direction in **Search this folder**. Sort by name, date modified, size or file type without losing your search.
+
+### Media fixes
+
+- Animated GIFs now play in the image viewer and connected folder previews.
+- Videos keep their position and play or pause state when the screen rotates.
+- Tapping synced lyrics clears the previous highlight. [#41](https://github.com/sawaransh/LilacFiles/issues/41)
+- Removed the full-width strip behind photo and video controls in light and dark themes. [#42](https://github.com/sawaransh/LilacFiles/issues/42)
+
 ## [2.4.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.1) · 2026-12-24
 
 ### Search and sorting

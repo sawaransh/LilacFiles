@@ -574,9 +574,9 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Combine file types under the search bar. Tap the sort label to order results by"
-                  + " name, modified date, size or type. Search remembers its own sort order."
-                  + " List results now include the parent folder.");
+              "Hold and drag connected folders in the sidebar to reorder them. Folder search now"
+                  + " lets you choose a sort order. GIFs play in the viewer, videos keep their"
+                  + " position on rotation and synced lyrics highlight one line at a time.");
           group("GitHub updates");
           updateSwitch("githubCheck", "Update prompts", true);
           updateSwitch("autoUpdate", "Auto-update", false);

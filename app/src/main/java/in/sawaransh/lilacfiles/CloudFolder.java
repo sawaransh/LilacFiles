@@ -52,6 +52,11 @@ final class CloudFolder extends BaseAdapter {
       return i < 0 || c.isNull(i) ? fallback : c.getLong(i);
     }
 
+    String extension() {
+      int dot = name.lastIndexOf('.');
+      return folder() || dot <= 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
     boolean folder() {
       return MIME_TYPE_DIR.equals(mime);
     }
@@ -68,6 +73,8 @@ final class CloudFolder extends BaseAdapter {
   LinearLayout crumbs, actions;
   TextView title, status;
   EditText search;
+  ImageView sortButton;
+  Dialog sortDialog;
   GridView grid;
   ProgressBar progress;
   Future<?> job;
@@ -125,6 +132,7 @@ final class CloudFolder extends BaseAdapter {
             back();
           }
         };
+    sort = m.prefs.getInt("cloudSort", 0);
     tiles = m.prefs.getBoolean("cloudTiles", m.prefs.getBoolean("grid", false));
   }
 
@@ -264,15 +272,9 @@ final class CloudFolder extends BaseAdapter {
             grid.setSelection(0);
           }
         });
-    m.tonalButton(
-        bar,
-        ic_sort,
-        "Sort",
-        () -> {
-          sort = (sort + 1) % 3;
-          sortAndFilter();
-        },
-        false);
+    m.gap(bar, 6);
+    sortButton = m.tonalButton(bar, ic_sort, "Sort", this::sorting, false);
+    sortButton.setStateDescription(SORT[sort]);
     status = m.add(body, m.label("", 13, m.sub, false));
     m.pad(status, 8, 10);
     progress =
@@ -306,6 +308,7 @@ final class CloudFolder extends BaseAdapter {
     dialog.setOnDismissListener(
         x -> {
           cancel();
+          if (sortDialog != null) sortDialog.dismiss();
           if (m.dialog == dialog) m.dialog = null;
           if (m.providers.current == this) {
             m.providers.current = null;
@@ -465,14 +468,78 @@ final class CloudFolder extends BaseAdapter {
             });
   }
 
+  void sorting() {
+    if (sortDialog != null && sortDialog.isShowing()) return;
+    m.getSystemService(android.view.inputmethod.InputMethodManager.class)
+        .hideSoftInputFromWindow(search.getWindowToken(), 0);
+    // Keep the folder dialog attached while its provider finishes loading.
+    Dialog sheet = sortDialog = new Dialog(m, android.R.style.Theme_Material_NoActionBar);
+    FrameLayout host = new FrameLayout(m);
+    host.setOnClickListener(v -> sheet.cancel());
+    ScrollView scroll = new ScrollView(m);
+    LinearLayout box = m.col();
+    m.pad(box, 18, 16);
+    scroll.addView(box);
+    LinearLayout header = m.add(box, m.row());
+    m.put(header, m.label("Sort by", 21, m.fg, true), 0, WRAP, 1);
+    m.button(header, ic_close, "Close", sheet::cancel);
+    m.gap(box, 8);
+    SearchControls.sortOptions(
+        m,
+        box,
+        sort,
+        sheet::dismiss,
+        next -> {
+          sort = next;
+          m.prefs.edit().putInt("cloudSort", sort).apply();
+          sortButton.setStateDescription(SORT[sort]);
+          sortAndFilter();
+          grid.setSelection(0);
+        });
+    if (SideSheet.landscape(m)) SideSheet.attach(m, host, scroll, m.panel);
+    else {
+      scroll.setBackground(m.shape(m.panel, 26));
+      scroll.setClickable(true);
+      FrameLayout.LayoutParams lp =
+          new FrameLayout.LayoutParams(
+              Math.min(m.dp(500), m.getResources().getDisplayMetrics().widthPixels - m.dp(24)),
+              WRAP,
+              Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+      lp.setMargins(0, m.dp(12), 0, m.dp(12));
+      host.addView(scroll, lp);
+      host.setOnApplyWindowInsetsListener(
+          (v, insets) -> {
+            android.graphics.Insets bars =
+                insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+          });
+      Motion.enter(scroll, 0, m.dp(24));
+    }
+    sheet.setContentView(host);
+    Window w = sheet.getWindow();
+    w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+    w.setDecorFitsSystemWindows(false);
+    w.setWindowAnimations(0);
+    w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+    w.setDimAmount(.42f);
+    sheet.setOnDismissListener(x -> sortDialog = null);
+    sheet.show();
+    m.systemBars(w);
+  }
+
   void sortAndFilter() {
     Comparator<Doc> name = Comparator.comparing(x -> x.name, String.CASE_INSENSITIVE_ORDER);
-    Comparator<Doc> order =
-        sort == 0
-            ? name
-            : Comparator.comparingLong((Doc x) -> sort == 1 ? x.time : x.size).reversed();
+    int field = sort % 4;
+    Comparator<Doc> order = name;
+    if (field == 1) order = Comparator.comparingLong((Doc x) -> x.time).reversed();
+    if (field == 2) order = Comparator.comparingLong((Doc x) -> x.size).reversed();
+    if (field == 3) order = Comparator.comparing(Doc::extension);
+    if (sort >= 4) order = order.reversed();
     entries.sort(
         Comparator.comparingInt((Doc d) -> d.folder() ? 0 : 1)
+            .thenComparingInt(d -> (field == 1 && d.time <= 0 || field == 2 && d.size < 0) ? 1 : 0)
             .thenComparing(order)
             .thenComparing(name));
     filter();
@@ -485,9 +552,9 @@ final class CloudFolder extends BaseAdapter {
     status.setText(
         (visible.isEmpty()
                 ? (q.isEmpty() ? "Empty folder" : "No matches")
-                : visible.size() + " items")
+                : visible.size() == 1 ? "1 item" : visible.size() + " items")
             + "  ·  "
-            + new String[] {"Name A–Z", "Newest first", "Largest first"}[sort]);
+            + SORT[sort]);
     notifyDataSetChanged();
   }
 
