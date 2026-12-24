@@ -2703,6 +2703,12 @@ public class Main extends Activity {
       option(l, ic_file_save, "Save a copy to…", () -> providers.export(f));
       option(l, ic_code, "Hex viewer", () -> viewers.hex(f, 0));
       option(l, ic_fingerprint, "Checksums", () -> tools.hash(f));
+      if (Disk.ext(f).equals("pdf") && Modules.installed(this, Modules.PDF))
+        option(l, ic_article_fill, "PDF Toolbox", () -> PdfTools.open(this, f));
+      if (Disk.kind(f) == 0 && Modules.installed(this, Modules.MEDIA))
+        option(l, ic_image_fill, "Image tools", () -> MediaStudio.imageTools(this, f));
+      if (Modules.installed(this, Modules.SEARCH))
+        option(l, ic_fingerprint, "Detect true file type", () -> SmartSearch.detectType(this, f));
       if (Disk.ext(f).equals("zip"))
         option(l, ic_folder_zip, "Browse archive", () -> viewers.archive(f, ""));
       if (TarArchive.isTar(f))

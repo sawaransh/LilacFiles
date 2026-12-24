@@ -249,7 +249,12 @@ final class SidePanel {
     item(ic_lock_fill, "Secure", local && m.page == 6, () -> m.go(6));
     item(ic_delete, "Bin", local && m.page == 3, () -> m.go(3));
     section("Tools");
-    item(ic_wifi, "Wireless sharing", false, () -> new WifiShare(m).open(m.page == 1 ? m.dir : m.root));
+    if (Modules.installed(m, Modules.CONNECT))
+      item(ic_wifi, "Wireless sharing", false, () -> new WifiShare(m).open(m.page == 1 ? m.dir : m.root));
+    if (Modules.installed(m, Modules.SEARCH))
+      item(ic_search, "Smart Search", false, () -> new SmartSearch(m).open(m.page == 1 ? m.dir : m.root));
+    if (Modules.installed(m, Modules.APPS))
+      item(ic_android, "App Manager", false, () -> new AppManager(m).open(false));
     item(ic_storage, "Storage cleaner", false, m.tools::insights);
     item(ic_tag_outline, "File tags", false, m.organize::library);
     item(ic_settings, "Settings", settings, settings ? m.settingsUi::back : m::settings);

@@ -361,7 +361,7 @@ final class Preferences {
       link(ic_apps, "Default apps", 0, 19);
       link(ic_download, "Background activity", 0, 20);
       link(ic_tune, "Behaviour", 0, 10);
-      link(ic_storage, "Memory & Storage", 2, 6);
+      link(ic_storage, "Memory & Storage", 0, 6);
       link(ic_tune, "Advanced", 2, 24);
       group(Updates.STORE ? "About" : "About & Updates");
       link(ic_info, Updates.STORE ? "About" : "About & GitHub updates", 3, 7);

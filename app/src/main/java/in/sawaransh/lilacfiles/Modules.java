@@ -61,33 +61,40 @@ final class Modules {
               SEARCH,
               "Smart Search",
               "Custom date ranges, magic-byte file type detection, and document content search.",
-              "Coming next",
+              "Built-in · ~15 KB",
               ic_search,
-              false),
+              true),
           new Module(
               PDF,
               "PDF Toolbox",
               "Merge, split, reorder, images to PDF, PDF to images, watermarks, and signatures.",
-              "Coming next",
+              "Built-in · ~20 KB",
               ic_article_fill,
-              false),
+              true),
           new Module(
               MEDIA,
               "Media Studio",
-              "Sleep timer, audio equalizer, video picture-in-picture, and image conversion.",
-              "Coming next",
+              "Sleep timer, audio equalizer, and image format conversion, rotation, flip, and resize.",
+              "Built-in · ~15 KB",
               ic_image_fill,
-              false),
+              true),
           new Module(
               APPS,
               "App Manager",
-              "Explore installed applications, inspect permissions, and extract APKs.",
-              "Coming next",
+              "Explore installed applications, inspect permissions, and extract APKs (including splits).",
+              "Built-in · ~10 KB",
               ic_android,
-              false));
+              true));
 
   static boolean installed(Main m, String id) {
-    return m.prefs.getBoolean("mod_" + id, id.equals(CONNECT) || id.equals(ARCHIVES));
+    return m.prefs.getBoolean(
+        "mod_" + id,
+        id.equals(CONNECT)
+            || id.equals(ARCHIVES)
+            || id.equals(SEARCH)
+            || id.equals(PDF)
+            || id.equals(MEDIA)
+            || id.equals(APPS));
   }
 
   static void setInstalled(Main m, String id, boolean enable) {
@@ -104,10 +111,17 @@ final class Modules {
         p.box,
         "Install only the capabilities you need so Lilac Files stays fast and lightweight."
             + " Built-in modules work offline with zero extra libraries.");
-    for (Module mod : ALL) {
+    for (int i = 0; i < ALL.size(); i++) {
+      Module mod = ALL.get(i);
       boolean on = mod.ready && installed(m, mod.id);
       LinearLayout card = m.add(p.box, m.col());
-      m.pad(card, 14, 12);
+      float t = m.dp(i == 0 ? 24 : 8);
+      float b = m.dp(i == ALL.size() - 1 ? 24 : 8);
+      android.graphics.drawable.GradientDrawable bg =
+          m.shape(m.blend(m.bg, m.fg, m.dark ? .105f : .067f), 0);
+      bg.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
+      card.setBackground(bg);
+      m.pad(card, 16, 14);
       LinearLayout head = m.add(card, m.row());
       m.put(head, m.icon(mod.icon, on ? m.accent : m.sub), 24, 24, 0);
       m.gap(head, 12);
@@ -141,6 +155,28 @@ final class Modules {
       }
       m.gap(card, 6);
       m.add(card, m.label(mod.summary, 13, m.sub, false));
+      if (on && SEARCH.equals(mod.id)) {
+        m.gap(card, 6);
+        m.add(
+            card,
+            m.pill(
+                ic_search,
+                "Open Smart Search",
+                m.chip,
+                m.onChip,
+                () -> new SmartSearch(m).open(m.page == 1 ? m.dir : m.root)));
+      }
+      if (on && APPS.equals(mod.id)) {
+        m.gap(card, 8);
+        m.add(
+            card,
+            m.pill(
+                ic_android,
+                "Open App Manager",
+                m.chip,
+                m.onChip,
+                () -> new AppManager(m).open(false)));
+      }
       if (on && CONNECT.equals(mod.id)) {
         m.gap(card, 6);
         LinearLayout actions = m.add(card, m.row());
@@ -168,7 +204,7 @@ final class Modules {
             Main.WRAP,
             0);
       }
-      m.gap(p.box, 10);
+      m.gap(p.box, 4);
     }
 
     p.group("External add-on protocols");

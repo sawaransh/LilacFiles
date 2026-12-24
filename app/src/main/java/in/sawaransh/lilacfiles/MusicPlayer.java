@@ -461,6 +461,10 @@ final class MusicPlayer {
             }
           });
       choice(b, ic_share, "Share", () -> m.external(s.song.file, true));
+      if (Modules.installed(m, Modules.MEDIA)) {
+        choice(b, ic_schedule, "Sleep timer", () -> MediaStudio.sleepTimerSheet(m, s));
+        choice(b, ic_tune, "Equalizer", () -> MediaStudio.equalizerSheet(m, s));
+      }
       choice(
           b,
           ic_open_in_new,

@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.4.7](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.7) · 2026-12-24
+
+### Smart Search, PDF Toolbox, Media Studio and App Manager
+
+- **Smart Search:** On-device content search across text, code, and Office documents (`.docx`/`.xlsx`/`.pptx`) with snippets, custom `YYYY-MM-DD` date ranges, and magic-byte **Detect true file type**.
+- **PDF Toolbox:** Images to PDF, PDF to PNG images, merge PDFs, split or reorder pages, diagonal watermarks & page numbers, and handwritten signature stamping.
+- **Media Studio:** Music sleep timer, built-in `Equalizer` with presets & band sliders, and image format conversion (PNG / JPEG / WebP), rotate, flip, and resize.
+- **App Manager:** Installed apps explorer (user & system), package details, APK extraction (including split APKs into `Downloads/Lilac APKs/`), launch, and Android app info.
+- **Settings → Advanced:** Fixed grouped corner rounding on **Memory & Storage** / **Advanced** and aligned module cards with Lilac's Material surface schema.
+
 ## [2.4.6](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.6) · 2026-12-24
 
 ### Modular Advanced features, wireless sharing and TAR archives

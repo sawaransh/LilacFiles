@@ -148,6 +148,16 @@ final class Tools {
     }
     m.option(l, ic_folder_zip_fill, "Compress to ZIP", () -> m.compress(files));
     m.option(l, ic_compress, "Compress to TAR.GZ", () -> m.compressTarGz(files));
+    if (Modules.installed(m, Modules.PDF)) {
+      boolean allImages = true, allPdfs = true;
+      for (File f : files) {
+        if (!f.isFile() || Disk.kind(f) != 0) allImages = false;
+        if (!f.isFile() || !Disk.ext(f).equals("pdf")) allPdfs = false;
+      }
+      if (allImages) m.option(l, ic_article_fill, "Images to PDF", () -> PdfTools.imagesToPdf(m, files));
+      if (allPdfs && files.size() >= 2)
+        m.option(l, ic_article_fill, "Merge PDFs", () -> PdfTools.mergePdfs(m, files));
+    }
     m.option(l, ic_edit, "Batch rename", () -> rename(files, "File"));
     m.option(l, ic_tag_outline, "Tags", () -> m.organize.edit(files));
     m.option(l, ic_content_copy, "Copy path", () -> copyPaths(files));

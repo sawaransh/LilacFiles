@@ -463,6 +463,8 @@ public class MusicService extends Service {
   public void onDestroy() {
     if (current == this) current = null;
     closing = true;
+    MediaStudio.releaseEqualizer();
+    MediaStudio.cancelSleep(this);
     if (player != null) player.release();
     player = null;
     ready = playing = false;
