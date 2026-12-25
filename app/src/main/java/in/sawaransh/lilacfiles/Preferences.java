@@ -204,11 +204,45 @@ final class Preferences {
   }
 
   void showInfoPopup(String title, String info) {
-    new AlertDialog.Builder(m)
-        .setTitle(title)
-        .setMessage(info)
-        .setPositiveButton("OK", null)
-        .show();
+    Dialog d = new Dialog(m, android.R.style.Theme_Material_Light_NoActionBar);
+    Window w = d.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(0x66000000));
+      w.setGravity(Gravity.CENTER);
+    }
+    FrameLayout root = new FrameLayout(m);
+    root.setOnClickListener(v -> d.dismiss());
+
+    LinearLayout card = m.col();
+    card.setBackground(m.shape(m.panel, 28));
+    card.setElevation(m.dp(10));
+    card.setClickable(true);
+    m.pad(card, 22, 20);
+
+    LinearLayout head = m.add(card, m.row());
+    head.setGravity(Gravity.CENTER_VERTICAL);
+    m.put(head, m.icon(ic_info, m.accent), 22, 22, 0);
+    m.gap(head, 10);
+    m.put(head, m.one(title, 18, m.fg, true), 0, WRAP, 1);
+
+    m.gap(card, 12);
+    TextView body = m.add(card, m.label(info, 14, m.sub, false));
+    body.setLineSpacing(m.dp(3), 1f);
+
+    m.gap(card, 18);
+    LinearLayout actions = m.add(card, m.row());
+    actions.setGravity(Gravity.END);
+    m.put(actions, m.pill(0, "Got it", m.accent, m.onAccent, d::dismiss), WRAP, WRAP, 0);
+
+    FrameLayout.LayoutParams lp =
+        new FrameLayout.LayoutParams(
+            Math.min(m.dp(340), m.getResources().getDisplayMetrics().widthPixels - m.dp(48)),
+            WRAP,
+            Gravity.CENTER);
+    root.addView(card, lp);
+    d.setContentView(root);
+    d.show();
+    if (Motion.enabled()) Motion.enter(card, 0, m.dp(12));
   }
 
   LinearLayout item(int symbol, String name, int position, Runnable run) {

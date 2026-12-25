@@ -22,6 +22,7 @@ final class FileCell extends LinearLayout {
   final ImageView image, mark;
   final TextView name, detail;
   private final GradientDrawable surface;
+  private final View iconGap;
   private ValueAnimator highlight;
   private java.util.concurrent.Future<?> thumbnail;
   private int fill;
@@ -68,8 +69,14 @@ final class FileCell extends LinearLayout {
       badge.setMarginEnd(m.dp(6));
       top.addView(mark, badge);
       mark.setBackground(m.shape(m.panel, 13));
-    } else m.put(this, image, 48, 48, 0);
-    m.gap(this, gallery ? 4 : tile ? 8 : 13);
+    } else m.put(this, image, 44, 44, 0);
+    iconGap =
+        m.put(
+            this,
+            new View(m),
+            tile ? 0 : 11,
+            tile ? (gallery ? 4 : 4) : 0,
+            0);
     LinearLayout desc = tile ? m.add(this, m.col()) : m.put(this, m.col(), 0, WRAP, 1);
     name = m.add(desc, m.one("", tile ? 13 : 16, m.fg, true));
     name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
@@ -179,12 +186,23 @@ final class FileCell extends LinearLayout {
     previewKind = k >= 0 && k <= 2 && m.page != 3 ? k : -1;
     previewModified = modified;
     previewLength = length;
-    if (tile) PreviewFrame.fit(image, previewKind >= 0, m.dp(70));
-    else {
-      int width = m.dp(previewKind >= 0 ? 64 : 48);
-      if (image.getLayoutParams().width != width) {
-        image.getLayoutParams().width = width;
+    boolean unboxedFolder =
+        folder && m.prefs.getInt("style:" + f, 0) % Organize.ICONS.length == 0;
+    if (tile) {
+      PreviewFrame.fit(image, previewKind >= 0, unboxedFolder, m.dp(unboxedFolder ? 72 : 68));
+    } else {
+      int width = m.dp(previewKind >= 0 ? 64 : 44);
+      int height = m.dp(previewKind >= 0 ? 48 : 44);
+      ViewGroup.LayoutParams lp = image.getLayoutParams();
+      if (lp.width != width || lp.height != height) {
+        lp.width = width;
+        lp.height = height;
         image.requestLayout();
+      }
+      int gapW = m.dp(unboxedFolder ? 8 : 11);
+      if (iconGap.getLayoutParams().width != gapW) {
+        iconGap.getLayoutParams().width = gapW;
+        iconGap.requestLayout();
       }
     }
     image.setBackground(
@@ -192,8 +210,8 @@ final class FileCell extends LinearLayout {
             ? m.shape(m.pastels[k], 0)
             : folder
                 ? null
-                : m.shape(m.pastels[k], tile ? 22 : 16));
-    int inset = folder ? 3 : tile ? 16 : 11;
+                : m.shape(m.pastels[k], tile ? 22 : 14));
+    int inset = folder ? 2 : tile ? 15 : 10;
     m.pad(image, inset, inset);
     updateMetadata();
     if (previewKind >= 0 && (image.getWidth() > 0 || k == 2)) requestPreview();
@@ -211,7 +229,20 @@ final class FileCell extends LinearLayout {
 
   void updateMetadata() {
     metadataRevision = m.organize.revision;
-    if (folder) m.organize.styleImage(image, m.prefs.getInt("style:" + file, 0), tile);
+    if (folder) {
+      int style = m.prefs.getInt("style:" + file, 0);
+      m.organize.styleImage(image, style, tile);
+      boolean unboxed = style % Organize.ICONS.length == 0;
+      if (tile) {
+        PreviewFrame.fit(image, false, unboxed, m.dp(unboxed ? 72 : 68));
+      } else {
+        int gapW = m.dp(unboxed ? 8 : 11);
+        if (iconGap.getLayoutParams().width != gapW) {
+          iconGap.getLayoutParams().width = gapW;
+          iconGap.requestLayout();
+        }
+      }
+    }
     java.util.Set<String> tags = m.organize.tags(file);
     detail.setVisibility(tags.isEmpty() && tile && m.gallery() ? GONE : VISIBLE);
     detail.setText(

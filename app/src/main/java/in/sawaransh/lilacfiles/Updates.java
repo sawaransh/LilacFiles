@@ -1,8 +1,10 @@
 package in.sawaransh.lilacfiles;
 
+import android.app.*;
 import android.content.*;
 import android.content.pm.*;
 import android.net.Uri;
+import android.os.Build;
 import android.widget.*;
 import java.io.*;
 import java.net.URL;
@@ -138,14 +140,52 @@ final class Updates {
     m.ui.postDelayed(launch, 2500);
   }
 
-  String prompted = "";
+  private static final int UPDATE_NOTIFY_ID = 9002;
+  private static final String UPDATE_CHANNEL = "updates";
+  String prompted = "", notified = "";
   long retryAfter;
 
+  private void notifyUpdate(String version, boolean ready) {
+    if (m.isDestroyed() || m.isFinishing() || version == null || version.isEmpty()) return;
+    String key = version + ":" + ready;
+    if (key.equals(notified)) return;
+    notified = key;
+    try {
+      NotificationManager nm = m.getSystemService(NotificationManager.class);
+      if (nm == null) return;
+      if (Build.VERSION.SDK_INT >= 26) {
+        NotificationChannel ch =
+            new NotificationChannel(
+                UPDATE_CHANNEL, "App updates", NotificationManager.IMPORTANCE_DEFAULT);
+        ch.setDescription("Notifies when a new Lilac Files update is available or ready to install.");
+        nm.createNotificationChannel(ch);
+      }
+      Intent open = new Intent(m, Main.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+      int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+      PendingIntent pi = PendingIntent.getActivity(m, UPDATE_NOTIFY_ID, open, flags);
+      String title = ready ? "Update ready · " + version : "Update available · " + version;
+      String text =
+          ready
+              ? "Tap to open Lilac Files and install the verified update."
+              : "A new version of Lilac Files is available on GitHub.";
+      Notification.Builder nb =
+          Build.VERSION.SDK_INT >= 26
+              ? new Notification.Builder(m, UPDATE_CHANNEL)
+              : new Notification.Builder(m);
+      nb.setSmallIcon(R.drawable.ic_download)
+          .setContentTitle(title)
+          .setContentText(text)
+          .setAutoCancel(true)
+          .setContentIntent(pi);
+      nm.notify(UPDATE_NOTIFY_ID, nb.build());
+    } catch (Exception ignored) {
+    }
+  }
+
   void prompt() {
-    if (asset == null
-        || !prompts()
-        || prompted.equals(tag)
-        || m.isDestroyed()
+    if (asset == null || !prompts() || prompted.equals(tag)) return;
+    notifyUpdate(tag, verified != null);
+    if (m.isDestroyed()
         || m.isFinishing()
         || m.paused
         || m.dialog != null
@@ -159,10 +199,15 @@ final class Updates {
         verified == null
             ? "A new version is available · " + m.size(asset.optLong("size"))
             : "Your update is verified and ready to install.");
+    if (verified != null) {
+      m.option(b, R.drawable.ic_download, "Install " + tag, this::install);
+    } else {
+      m.option(b, R.drawable.ic_download, "Download update", () -> download(false));
+    }
     m.option(
         b,
-        R.drawable.ic_download,
-        "Review update",
+        R.drawable.ic_settings,
+        "Review in Settings",
         () -> {
           m.settingsUi.open();
           m.settingsUi.show(7);
@@ -187,7 +232,7 @@ final class Updates {
     if (!manual) {
       if ((!automatic() && !prompts()) || now < retryAfter) return;
       long elapsed = now - m.prefs.getLong("lastCheck", 0);
-      if (elapsed >= 0 && elapsed < 86400000L) {
+      if (elapsed >= 0 && elapsed < 21600000L) {
         if (asset == null) {
           try {
             String last = m.prefs.getString("lastRelease", "");

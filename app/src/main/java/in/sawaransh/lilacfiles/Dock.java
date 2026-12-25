@@ -33,7 +33,8 @@ final class Dock extends LinearLayout {
     ic_close,
     ic_sync,
     ic_history,
-    ic_delete_forever
+    ic_delete_forever,
+    ic_check_box
   };
   static final String[] labels = {
     "Home",
@@ -55,14 +56,16 @@ final class Dock extends LinearLayout {
     "Cancel selection",
     "Invert",
     "Restore",
-    "Delete permanently"
+    "Delete permanently",
+    "Select files"
   };
   static final int[] fileActions = {13, 15, 7, 4, 14};
   static final int[] binActions = {16, 7, 17, 18, 19};
-  static final int[] browse = {0, 13, 10, 6, 7, 14, 4};
+  static final int[] browse = {0, 13, 10, 6, 14, 4};
+  static final int MAX_TOOLS = 7;
   static final String TOOL_KEY = "browseSlot";
 
-  static final int[] allTools = {0, 13, 10, 6, 7, 14, 4, 5, 9, 11, 12};
+  static final int[] allTools = {0, 13, 20, 10, 6, 14, 4, 7, 5, 9, 11, 12};
 
   static String key(boolean tools) {
     return tools ? "browseLayout" : "mainLayout";
@@ -71,13 +74,18 @@ final class Dock extends LinearLayout {
   static int[] order(Main m, boolean tools) {
     int[] defaults = tools ? browse : new int[] {0, 1, 2, 3, 4};
     String saved = m.prefs.getString(key(tools), null);
-    if (tools && "0,13,6,7,4,14".equals(saved)) return browse.clone();
+    if (tools
+        && ("0,13,6,7,4,14".equals(saved) || "0,13,10,6,7,14,4".equals(saved)))
+      return browse.clone();
     if (saved == null) {
       if (tools && !m.prefs.contains(TOOL_KEY + 0)) return browse.clone();
       int[] previous = tools ? new int[] {0, 13, 6, 7, 4, 14} : defaults.clone();
       for (int i = 0; i < previous.length; i++)
         previous[i] = m.prefs.getInt((tools ? TOOL_KEY : "dest") + i, previous[i]);
-      if (tools && Arrays.equals(previous, new int[] {0, 13, 6, 7, 4, 14})) return browse.clone();
+      if (tools
+          && (Arrays.equals(previous, new int[] {0, 13, 6, 7, 4, 14})
+              || Arrays.equals(previous, new int[] {0, 13, 10, 6, 7, 14, 4})))
+        return browse.clone();
       if (!contains(previous, 8)) return previous;
       int[] kept = Arrays.stream(previous).filter(id -> id != 8).toArray();
       return kept.length == 0 ? defaults.clone() : kept;
@@ -89,7 +97,8 @@ final class Dock extends LinearLayout {
               .filter(id -> id != 8)
               .distinct()
               .toArray();
-      if (result.length < (tools ? 1 : 2) || result.length > defaults.length)
+      if (result.length < (tools ? 1 : 2)
+          || result.length > (tools ? MAX_TOOLS : defaults.length))
         return defaults.clone();
       for (int id : result)
         if (tools ? !contains(allTools, id) : id < 0 || id >= pages.length) return defaults.clone();
@@ -465,7 +474,7 @@ final class Dock extends LinearLayout {
     boolean empty = m.selected.isEmpty();
     for (int i = 0; i < ids.length; i++) {
       View item = getChildAt(i);
-      boolean enabled = !(m.selecting && empty && ids[i] == 13);
+      boolean enabled = !(m.selecting && empty && ids[i] == 13) && !(m.selecting && ids[i] == 20);
       if (item.isEnabled() != enabled) {
         item.setEnabled(enabled);
         invalidate();
@@ -535,6 +544,10 @@ final class Dock extends LinearLayout {
       case 13:
         if (!m.selected.isEmpty()) m.chooseDestination(new ArrayList<>(m.selected), false);
         else m.beginCopy();
+        break;
+      case 20:
+        if (m.selecting) m.clearSelection();
+        else m.beginSelect();
         break;
       case 14:
         if (!m.selected.isEmpty()) m.selectionOptions();

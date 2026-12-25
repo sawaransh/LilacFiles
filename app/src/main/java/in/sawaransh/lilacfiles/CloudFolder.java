@@ -805,7 +805,7 @@ final class CloudFolder extends BaseAdapter {
     boolean folder = doc.folder();
     File file = new File(doc.name);
     int icon = folder ? ic_folder_fill : FileIcons.symbol(file, m.symbols[Disk.fileKind(file)]);
-    int size = folder ? (tiles ? 70 : 48) : (tiles ? 60 : 40);
+    int size = folder ? (tiles ? 72 : 44) : (tiles ? 64 : 42);
     boolean preview =
         !folder && (doc.flags & FLAG_SUPPORTS_THUMBNAIL) != 0;
     ImageView image = m.icon(icon, m.accent);
@@ -813,6 +813,7 @@ final class CloudFolder extends BaseAdapter {
       PreviewFrame header = m.add(row, new PreviewFrame(m, false));
       int edge = preview ? MATCH : m.dp(size);
       header.addView(image, new FrameLayout.LayoutParams(edge, edge, Gravity.CENTER));
+      PreviewFrame.fit(image, preview, folder, m.dp(size));
     } else m.put(row, image, preview ? 64 : size, preview ? 48 : size, 0);
     if (folder) {
       m.organize.styleImage(image, 0, tiles);
@@ -848,7 +849,7 @@ final class CloudFolder extends BaseAdapter {
                 });
           });
     }
-    m.gap(row, 10);
+    m.gap(row, tiles ? 4 : folder ? 8 : 11);
     LinearLayout text = m.put(row, m.col(), tiles ? MATCH : 0, WRAP, tiles ? 0 : 1);
     if (tiles) text.setPadding(m.dp(6), 0, m.dp(6), m.dp(8));
     TextView label = m.add(text, m.one(doc.name, 15, m.fg, true));

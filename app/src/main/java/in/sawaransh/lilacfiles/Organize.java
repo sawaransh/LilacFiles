@@ -337,11 +337,11 @@ final class Organize {
     icon.setImageResource(ICONS[index]);
     icon.setColorFilter(color == 0 ? m.accent : m.tints[color - 1]);
     if (index != 0) {
-      icon.setBackground(m.shape(color == 0 ? m.chip : m.pastels[color - 1], tile ? 22 : 16));
+      icon.setBackground(m.shape(color == 0 ? m.chip : m.pastels[color - 1], tile ? 22 : 14));
       m.pad(icon, tile ? 15 : 10, tile ? 15 : 10);
     } else {
       icon.setBackground(null);
-      m.pad(icon, 3, 3);
+      m.pad(icon, 2, 2);
     }
   }
 

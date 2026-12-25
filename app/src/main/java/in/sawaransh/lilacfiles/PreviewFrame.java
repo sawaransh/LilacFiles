@@ -27,10 +27,16 @@ final class PreviewFrame extends FrameLayout {
   }
 
   static void fit(ImageView image, boolean fill, int iconSize) {
+    fit(image, fill, false, iconSize);
+  }
+
+  static void fit(ImageView image, boolean fill, boolean unboxedFolder, int iconSize) {
     FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) image.getLayoutParams();
     int size = fill ? Main.MATCH : iconSize;
-    if (params.width != size || params.height != size) {
+    int topOffset = fill ? 0 : Math.round(iconSize * (unboxedFolder ? 0.11f : 0.05f));
+    if (params.width != size || params.height != size || params.topMargin != topOffset) {
       params.width = params.height = size;
+      params.topMargin = topOffset;
       image.setLayoutParams(params);
     }
   }

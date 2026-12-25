@@ -1412,8 +1412,10 @@ public class Main extends Activity {
     selectionCount =
         put(selectionBar, one("", page == 0 ? 15 : 21, page == 0 ? onChip : fg, true), 0, WRAP, 1);
     selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    if (side.shortWindow() && page != 0 && page != 5)
-      button(selectionBar, ic_select_all, "Invert", tools::invert);
+    if ((side.shortWindow() || page == 5) && page != 0) {
+      button(selectionBar, ic_select_all, "Select all", this::selectAll);
+      button(selectionBar, ic_sync, "Invert", tools::invert);
+    }
     if (page != 3)
       button(selectionBar, ic_star, "Star selection", () -> star(new ArrayList<>(selected)));
     if (page == 1) {
@@ -1469,8 +1471,10 @@ public class Main extends Activity {
   void showSelectionHeader() {
     if (page != 0) header.setVisibility(selecting ? View.GONE : View.VISIBLE);
     selectionBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
-    if (selectionPill != null) selectionPill.setVisibility(selecting ? View.VISIBLE : View.GONE);
-    if (selecting) selectionCount.setText(selected.size() + " selected");
+    if (selectionPill != null)
+      selectionPill.setVisibility(selecting && !selected.isEmpty() ? View.VISIBLE : View.GONE);
+    if (selecting)
+      selectionCount.setText(selected.isEmpty() ? "Select files" : selected.size() + " selected");
   }
 
   void explorerContent(LinearLayout h) {
@@ -1680,10 +1684,17 @@ public class Main extends Activity {
       rangeRow = add(frame, row());
       pad(rangeRow, 16, 1);
       rangeRow.setMinimumHeight(dp(58));
-      put(rangeRow, one("Hold and drag to select", 13, sub, false), 0, WRAP, 1);
+      put(rangeRow, one("Swipe across to select", 13, sub, false), 0, WRAP, 1);
       put(
           rangeRow,
-          pill(ic_select_all, "Invert", raised, onChip, this.tools::invert),
+          pill(ic_select_all, "Select all", raised, onChip, this::selectAll),
+          WRAP,
+          WRAP,
+          0);
+      gap(rangeRow, 8);
+      put(
+          rangeRow,
+          pill(ic_sync, "Invert", raised, onChip, this.tools::invert),
           WRAP,
           WRAP,
           0);
@@ -2306,11 +2317,23 @@ public class Main extends Activity {
     selectionChanged();
   }
 
+  boolean selectCopyMode;
+
+  void beginSelect() {
+    if (listView == null || listView.getCount() == 0) {
+      toast("No items to select");
+      return;
+    }
+    selectCopyMode = false;
+    selectionChanged(true);
+  }
+
   void beginCopy() {
     if (listView == null || listView.getCount() == 0) {
       toast("No items to copy");
       return;
     }
+    selectCopyMode = true;
     selectionChanged(true);
   }
 
@@ -2341,8 +2364,12 @@ public class Main extends Activity {
         rangeRow.setVisibility(active ? View.VISIBLE : View.GONE);
         Motion.fade(active ? rangeRow : sortRow);
       }
+      if (!active) selectCopyMode = false;
       if (page == 5 || dock == null || (busy && deletion == null)) updateFooter(true);
       else if (page != 1) dock.selectionState();
+    }
+    if (selectionPill != null) {
+      selectionPill.setVisibility(active && !selected.isEmpty() ? View.VISIBLE : View.GONE);
     }
     if (page == 1 && dock != null) {
       dock.selectionState();
@@ -2351,9 +2378,12 @@ public class Main extends Activity {
     if (active) {
       boolean empty = selected.isEmpty();
       selectionCount.setText(
-          empty && rangeDrag.grid == null ? "Select items to copy" : selected.size() + " selected");
+          empty && rangeDrag.grid == null
+              ? (selectCopyMode ? "Select items to copy" : "Select files")
+              : selected.size() + " selected");
       if (page == 1) {
-        for (int i = 2; i < selectionBar.getChildCount(); i++)
+        int keepVisible = side.shortWindow() ? 4 : 2;
+        for (int i = keepVisible; i < selectionBar.getChildCount(); i++)
           selectionBar.getChildAt(i).setVisibility(empty ? View.GONE : View.VISIBLE);
       }
     }
@@ -2784,6 +2814,8 @@ public class Main extends Activity {
       return;
     }
     LinearLayout l = sheet("Options");
+    if (!selecting && listView != null && listView.getCount() > 0)
+      option(l, ic_check_box, "Select files", this::beginSelect);
     if (side.shortWindow()) {
       option(l, ic_refresh, "Refresh", this::refreshFiles);
       if (page == 1 && !navx.pref("pullHidden", true))

@@ -5,14 +5,19 @@ import android.widget.GridView;
 import java.io.File;
 import java.util.*;
 
-/** Long press, then scrub a contiguous interval. Reversing restores earlier selections. */
+/**
+ * Scrub a contiguous interval to select or deselect items.
+ * Long press starts a range drag anywhere; once selection mode is enabled, a horizontal swipe
+ * starts range drag immediately (and can seamlessly continue vertically) while direct vertical
+ * swipes remain free for normal scrolling.
+ */
 final class RangeDrag {
   final Main m;
   final int[] origin = new int[2];
   final Set<File> prior = new HashSet<>();
-  GridView grid;
+  GridView grid, pendingGrid;
   boolean down, dragging, add;
-  int anchor, last, step;
+  int anchor, last, step, pendingAnchor = -1;
   float startX, startY, liveRawX, liveRawY, x, y;
 
   RangeDrag(Main m) {
@@ -26,6 +31,13 @@ final class RangeDrag {
     if (position < 0
         || position >= parent.getCount()
         || !cell.file.equals(parent.getItemAtPosition(position))) return false;
+    pendingGrid = null;
+    pendingAnchor = -1;
+    startRange(parent, position, cell.file, false);
+    return true;
+  }
+
+  private void startRange(GridView parent, int position, File anchorFile, boolean directDrag) {
     grid = parent;
     parent.requestDisallowInterceptTouchEvent(true);
     startX = liveRawX;
@@ -33,13 +45,69 @@ final class RangeDrag {
     anchor = last = position;
     prior.clear();
     prior.addAll(m.selected);
-    add = !prior.contains(cell.file);
+    add = !prior.contains(anchorFile);
     m.sectionSwipe = false;
     if (m.navx.tracking) m.navx.releaseGesture();
-    if (add) m.selected.add(cell.file);
-    else m.selected.remove(cell.file);
+    if (add) m.selected.add(anchorFile);
+    else m.selected.remove(anchorFile);
+    if (directDrag) {
+      dragging = true;
+      m.frame.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    }
     m.selectionChanged(true);
-    return true;
+  }
+
+  private void capturePendingGrid() {
+    pendingGrid = null;
+    pendingAnchor = -1;
+    if (!m.selecting || m.dialog != null || m.page == 0 || m.fastDragging != null) return;
+    if (m.footer != null) {
+      m.footer.getLocationOnScreen(origin);
+      if (liveRawY >= origin[1]) return;
+    }
+    if (m.selectionPill != null && m.selectionPill.getVisibility() == View.VISIBLE) {
+      m.selectionPill.getLocationOnScreen(origin);
+      if (liveRawX >= origin[0]
+          && liveRawX < origin[0] + m.selectionPill.getWidth()
+          && liveRawY >= origin[1]
+          && liveRawY < origin[1] + m.selectionPill.getHeight()) return;
+    }
+    GridView candidate = hitGrid(m.listView);
+    if (candidate == null && m.navx.dual()) candidate = hitGrid(m.navx.second);
+    if (candidate == null) return;
+    candidate.getLocationOnScreen(origin);
+    int lx = (int) (liveRawX - origin[0]);
+    int ly = (int) (liveRawY - origin[1]);
+    int pos = candidate.pointToPosition(lx, ly);
+    if (pos < 0) {
+      float best = Float.MAX_VALUE;
+      for (int i = 0; i < candidate.getChildCount(); i++) {
+        View child = candidate.getChildAt(i);
+        float dx = child.getLeft() + child.getWidth() / 2f - lx;
+        float dy = child.getTop() + child.getHeight() / 2f - ly;
+        float dist = dx * dx + dy * dy;
+        if (dist < best) {
+          best = dist;
+          pos = candidate.getFirstVisiblePosition() + i;
+        }
+      }
+    }
+    if (pos >= 0 && pos < candidate.getCount()) {
+      pendingGrid = candidate;
+      pendingAnchor = pos;
+    }
+  }
+
+  private GridView hitGrid(GridView candidate) {
+    if (candidate == null || !candidate.isShown() || candidate.getCount() == 0) return null;
+    candidate.getLocationOnScreen(origin);
+    if (liveRawX >= origin[0]
+        && liveRawX < origin[0] + candidate.getWidth()
+        && liveRawY >= origin[1]
+        && liveRawY < origin[1] + candidate.getHeight()) {
+      return candidate;
+    }
+    return null;
   }
 
   boolean handle(MotionEvent e) {
@@ -51,6 +119,7 @@ final class RangeDrag {
       down = true;
       startX = liveRawX;
       startY = liveRawY;
+      capturePendingGrid();
       return false;
     }
     if (action == MotionEvent.ACTION_CANCEL || e.getPointerCount() > 1) {
@@ -58,7 +127,35 @@ final class RangeDrag {
       stop();
       return consumed;
     }
-    if (action == MotionEvent.ACTION_UP) down = false;
+    if (action == MotionEvent.ACTION_UP) {
+      down = false;
+      pendingGrid = null;
+      pendingAnchor = -1;
+    }
+    if (grid == null && action == MotionEvent.ACTION_MOVE && pendingGrid != null) {
+      if (!m.selecting || m.dialog != null || m.fastDragging != null) {
+        pendingGrid = null;
+        pendingAnchor = -1;
+      } else {
+        float dx = liveRawX - startX;
+        float dy = liveRawY - startY;
+        float slop = Math.max(ViewConfiguration.get(m).getScaledTouchSlop(), m.dp(8));
+        if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
+          // Direct vertical gesture: disarm swipe-select so normal scrolling proceeds cleanly.
+          pendingGrid = null;
+          pendingAnchor = -1;
+        } else if (Math.abs(dx) > slop && Math.abs(dx) >= Math.abs(dy) * 1.15f) {
+          // Horizontal swipe in select mode: enter swipe-select immediately without long-press.
+          GridView target = pendingGrid;
+          int pos = pendingAnchor;
+          pendingGrid = null;
+          pendingAnchor = -1;
+          if (pos >= 0 && pos < target.getCount()) {
+            startRange(target, pos, (File) target.getItemAtPosition(pos), true);
+          }
+        }
+      }
+    }
     if (grid == null) return false;
     if (action == MotionEvent.ACTION_MOVE) {
       if (!dragging && Math.hypot(liveRawX - startX, liveRawY - startY) < m.dp(3)) return false;
@@ -131,6 +228,8 @@ final class RangeDrag {
   void stop() {
     down = false;
     dragging = false;
+    pendingGrid = null;
+    pendingAnchor = -1;
     prior.clear();
     if (grid == null) return;
     grid.removeCallbacks(autoscroll);

@@ -81,7 +81,8 @@ final class BarEditor {
     line.setOnClickListener(v -> toggle.performClick());
     toggle.setOnClickListener(
         v -> {
-          if (on && enabled.size() == 1 || !on && enabled.size() == Dock.browse.length) {
+          if (on && enabled.size() == 1
+              || !on && enabled.size() == (tools ? Dock.MAX_TOOLS : 5)) {
             toggle.setChecked(on);
             m.toast(on ? "Keep at least one tool" : "Turn off a tool before adding another");
             return;
