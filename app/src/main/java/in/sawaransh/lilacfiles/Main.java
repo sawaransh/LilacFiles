@@ -74,6 +74,9 @@ public class Main extends Activity {
   int slideDirection;
   GridView listView;
   String query = "";
+  boolean smartSearchMode;
+  int smartDateMode; // 0 = Any date, 1 = Last 7 days, 2 = Last 30 days, 3 = Custom
+  String smartFromText = "", smartToText = "";
   Future<?> loading;
   Dialog dialog;
   int resumeAt;
@@ -1490,8 +1493,10 @@ public class Main extends Activity {
             hideKeyboard();
             return true;
           });
+      String normalHint =
+          "Search " + (prev == 1 && tools.preset == 0 && !dir.equals(root) ? title(dir) : "files");
       input.setHint(
-          "Search " + (prev == 1 && tools.preset == 0 && !dir.equals(root) ? title(dir) : "files"));
+          smartSearchMode ? "Find words inside text, code or documents" : normalHint);
       ImageView clear =
           button(
               h,
@@ -1504,11 +1509,32 @@ public class Main extends Activity {
               });
       clear.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
       if (Modules.installed(this, Modules.SEARCH)) {
-        button(
-            h,
-            ic_find_in_page,
-            "Smart search",
-            () -> new SmartSearch(this).open(prev == 1 ? dir : root, query));
+        ImageView smartBtn =
+            button(
+                h,
+                ic_find_in_page,
+                "Smart search",
+                () -> {});
+        Runnable styleSmart =
+            () -> {
+              smartBtn.setBackground(smartSearchMode ? shape(accent, 20) : shape(0, 20));
+              smartBtn.setColorFilter(smartSearchMode ? onAccent : fg);
+              input.setHint(
+                  smartSearchMode ? "Find words inside text, code or documents" : normalHint);
+            };
+        styleSmart.run();
+        smartBtn.setOnClickListener(
+            v -> {
+              smartSearchMode = !smartSearchMode;
+              styleSmart.run();
+              if (Motion.enabled()) {
+                v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).withEndAction(
+                    () -> v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()).start();
+                body.setAlpha(0.35f);
+                body.animate().alpha(1f).setDuration(180).setInterpolator(Motion.EASE).start();
+              }
+              load();
+            });
       }
       ImageView filters = tonalButton(h, ic_tune, "Search filters", () -> searchChoices.filters(), true);
       searchChoices = new SearchControls(this, filters);
@@ -1806,6 +1832,107 @@ public class Main extends Activity {
     if (tree.list != null) tree.refreshBranches();
   }
 
+  private void loadInlineSmartSearch(int id, File scope, String q, boolean recursive) {
+    LinearLayout controls = add(body, col());
+    pad(controls, 14, 4);
+    LinearLayout chips = add(controls, row());
+    String[] labels = {"Any date", "7 days", "30 days", "Custom"};
+    for (int i = 0; i < labels.length; i++) {
+      final int mode = i;
+      boolean active = smartDateMode == mode;
+      LinearLayout chipBtn = pill(0, labels[i], active ? accent : panel, active ? onAccent : fg, () -> {
+        smartDateMode = mode;
+        load();
+      });
+      put(chips, chipBtn, WRAP, WRAP, 0);
+      if (i < labels.length - 1) gap(chips, 8);
+    }
+    if (smartDateMode == 3) {
+      gap(controls, 8);
+      LinearLayout dates = add(controls, row());
+      EditText fromIn = organize.input(dates, "From YYYY-MM-DD", smartFromText);
+      gap(dates, 8);
+      EditText toIn = organize.input(dates, "To YYYY-MM-DD", smartToText);
+      TextWatcher tw =
+          new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+            public void afterTextChanged(Editable e) {
+              smartFromText = fromIn.getText().toString();
+              smartToText = toIn.getText().toString();
+              int nextId = ++epoch;
+              if (loading != null) loading.cancel(true);
+              ui.postDelayed(
+                  () -> {
+                    if (epoch == nextId && smartSearchMode && page == 5) load();
+                  },
+                  280);
+            }
+          };
+      fromIn.addTextChangedListener(tw);
+      toIn.addTextChangedListener(tw);
+    }
+    gap(controls, 8);
+    long fromMs = 0, toMs = 0;
+    if (smartDateMode == 1) fromMs = System.currentTimeMillis() - 7L * 86400000L;
+    else if (smartDateMode == 2) fromMs = System.currentTimeMillis() - 30L * 86400000L;
+    else if (smartDateMode == 3) {
+      fromMs = ContentSearch.parseDate(smartFromText, false);
+      toMs = ContentSearch.parseDate(smartToText, true);
+      if (fromMs == -1 || toMs == -1) {
+        hint(controls, "Enter dates as YYYY-MM-DD (or DD/MM/YYYY).");
+        return;
+      }
+    }
+    if (q.isEmpty() && fromMs == 0 && toMs == 0) {
+      hint(
+          controls,
+          "Searching inside .txt, code, .md, .json, .docx, .xlsx, and .pptx files in "
+              + title(scope)
+              + ".\nType words above or pick a date range.");
+      return;
+    }
+    TextView status = add(controls, one("Scanning files in " + title(scope) + "…", 13, sub, false));
+    gap(controls, 6);
+    ScrollView sc = put(body, new ScrollView(this), MATCH, 0, 1);
+    LinearLayout results = col();
+    sc.addView(results);
+    pad(results, 14, 0);
+    final long fMs = fromMs, tMs = toMs;
+    loading =
+        scan.submit(
+            () -> {
+              List<ContentSearch.Hit> found =
+                  ContentSearch.search(scope, q, fMs, tMs, recursive);
+              ui.post(
+                  () -> {
+                    if (id != epoch || !smartSearchMode || page != 5 || isDestroyed()) return;
+                    status.setText(
+                        found.isEmpty()
+                            ? "No matching files found."
+                            : found.size()
+                                + (found.size() >= ContentSearch.MAX_MATCHES
+                                    ? "+ matches"
+                                    : found.size() == 1 ? " match" : " matches"));
+                    results.removeAllViews();
+                    for (ContentSearch.Hit hit : found) {
+                      LinearLayout card = add(results, col());
+                      pad(card, 14, 11);
+                      LinearLayout head = add(card, row());
+                      put(head, icon(ic_description_fill, accent), 20, 20, 0);
+                      gap(head, 10);
+                      put(head, one(hit.file.getName(), 15, fg, true), 0, WRAP, 1);
+                      gap(card, 3);
+                      add(card, label(hit.snippet, 13, sub, false));
+                      touch(card, panel, 18, () -> open(hit.file));
+                      gap(results, 8);
+                    }
+                  });
+            });
+  }
+
   void load() {
     if (page == 5 && loading != null) loading.cancel(true);
     load(false);
@@ -1837,6 +1964,10 @@ public class Main extends Activity {
     if (!keepList) {
       body.removeAllViews();
       listView = null;
+    }
+    if (p == 5 && smartSearchMode) {
+      loadInlineSmartSearch(id, scope, q, recursive);
+      return;
     }
     if (p == 5
         && preset == 0

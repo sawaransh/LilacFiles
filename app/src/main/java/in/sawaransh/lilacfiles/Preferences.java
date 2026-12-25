@@ -351,15 +351,20 @@ final class Preferences {
           inline ? WRAP : 0,
           WRAP,
           inline ? 0 : 1);
-      if (inline) m.gap(wordmark, 10);
+      if (inline) m.gap(wordmark, 6);
+      ImageView searchBtn = m.button(wordmark, ic_search, m.getString(R.string.search_settings), () -> {});
       m.button(wordmark, ic_close, "Close", owner::cancel);
 
-      m.gap(box, 14);
+      // Seamless expanding search bar (collapsed by default, opens from search icon)
       LinearLayout searchWrap = m.put(box, m.row(), MATCH, 48, 0);
-      searchWrap.setBackground(m.shape(m.panel, 24));
-      m.pad(searchWrap, 14, 0);
-      m.put(searchWrap, m.icon(ic_search, m.sub), 20, 20, 0);
-      m.gap(searchWrap, 10);
+      searchWrap.setBackground(m.shape(m.panel, 28));
+      searchWrap.setElevation(m.dp(4));
+      searchWrap.setVisibility(View.GONE);
+      ((LinearLayout.LayoutParams) searchWrap.getLayoutParams()).topMargin = m.dp(8);
+      m.pad(searchWrap, 6, 0);
+      ImageView collapseBtn = m.put(searchWrap, m.icon(ic_arrow_back, m.fg), 36, 36, 0);
+      m.pad(collapseBtn, 8, 8);
+      m.gap(searchWrap, 4);
       EditText searchInput = m.put(searchWrap, new EditText(m), 0, 48, 1);
       searchInput.setSingleLine(true);
       searchInput.setHint(m.getString(R.string.search_settings));
@@ -375,6 +380,61 @@ final class Preferences {
       LinearLayout searchResults = m.add(box, m.col());
       searchResults.setVisibility(View.GONE);
       LinearLayout sectionsBox = m.add(box, m.col());
+
+      searchBtn.setOnClickListener(
+          v -> {
+            if (searchWrap.getVisibility() == View.VISIBLE) {
+              searchInput.requestFocus();
+              return;
+            }
+            searchWrap.setVisibility(View.VISIBLE);
+            searchWrap.setPivotX(searchWrap.getWidth() > 0 ? searchWrap.getWidth() : m.dp(240));
+            searchWrap.setPivotY(m.dp(24));
+            if (Motion.enabled()) {
+              searchWrap.setScaleX(0.25f);
+              searchWrap.setAlpha(0f);
+              searchWrap
+                  .animate()
+                  .scaleX(1f)
+                  .alpha(1f)
+                  .setDuration(220)
+                  .setInterpolator(Motion.EASE)
+                  .start();
+            }
+            searchInput.requestFocus();
+            android.view.inputmethod.InputMethodManager imm =
+                m.getSystemService(android.view.inputmethod.InputMethodManager.class);
+            if (imm != null) imm.showSoftInput(searchInput, 0);
+          });
+      m.touch(
+          collapseBtn,
+          0,
+          18,
+          () -> {
+            searchInput.setText("");
+            android.view.inputmethod.InputMethodManager imm =
+                m.getSystemService(android.view.inputmethod.InputMethodManager.class);
+            if (imm != null) imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+            if (Motion.enabled()) {
+              searchWrap
+                  .animate()
+                  .scaleX(0.25f)
+                  .alpha(0f)
+                  .setDuration(160)
+                  .setInterpolator(Motion.EASE)
+                  .withEndAction(
+                      () -> {
+                        searchWrap.setVisibility(View.GONE);
+                        searchWrap.setScaleX(1f);
+                        searchWrap.setAlpha(1f);
+                      })
+                  .start();
+            } else {
+              searchWrap.setVisibility(View.GONE);
+            }
+            searchResults.setVisibility(View.GONE);
+            sectionsBox.setVisibility(View.VISIBLE);
+          });
 
       LinearLayout prevBox = box;
       box = sectionsBox;
@@ -512,22 +572,12 @@ final class Preferences {
           Locales.picker(this);
           break;
         case 2:
+          group("Preferences");
           link(ic_open_in_browser, m.getString(R.string.language), 2, 25);
-          m.hint(box, Locales.label(m, Locales.savedTag(m)));
           link(ic_apps, m.getString(R.string.default_apps), 0, 19);
-          group("File picker");
+          group("System file picker");
           filePickerToggle(box);
-          m.hint(
-              box,
-              "Let apps use Lilac Files to pick files when they open a file chooser"
-                  + " (ACTION_GET_CONTENT / ACTION_PICK). Android's system DocumentsUI picker"
-                  + " cannot be replaced without root.");
           group("Opening files");
-          m.hint(
-              box,
-              "Open an attachment in another app and choose Lilac Files. Tap Always if Android"
-                  + " offers it. If another viewer opens automatically, clear its defaults in"
-                  + " Android app settings.");
           item(
               ic_open_in_new,
               "Manage Android apps",
@@ -540,6 +590,12 @@ final class Preferences {
                   m.toast("Open Apps in Android settings");
                 }
               });
+          m.hint(
+              box,
+              "Language: "
+                  + Locales.label(m, Locales.savedTag(m))
+                  + ". To make Lilac Files your default viewer, open an attachment in another app"
+                  + " and tap Always.");
           break;
         case 3:
           link(ic_lock_fill, "Secure Folder", 1, 13);
@@ -900,10 +956,19 @@ final class Preferences {
         state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             || state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
     LinearLayout row = m.add(host, m.row());
+    row.setBackground(m.shape(m.panel, 22));
+    m.pad(row, 16, 13);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    m.put(row, m.one("Use as system file picker", 15, m.fg, false), 0, WRAP, 1);
+    m.put(row, m.icon(ic_folder_open, m.accent), 24, 24, 0);
+    m.gap(row, 14);
+    LinearLayout texts = m.put(row, m.col(), 0, WRAP, 1);
+    m.add(texts, m.one("Use as system file picker", 15, m.fg, true));
+    m.add(texts, m.one("Offer Lilac in file choosers", 12, m.sub, false));
     Switch sw = new Switch(m);
     sw.setChecked(enabled);
+    int[][] states = {{android.R.attr.state_checked}, {}};
+    sw.setTrackTintList(new android.content.res.ColorStateList(states, new int[] {m.accent, m.line}));
+    sw.setThumbTintList(new android.content.res.ColorStateList(states, new int[] {m.onAccent, m.sub}));
     sw.setOnCheckedChangeListener(
         (b, on) -> {
           pm.setComponentEnabledSetting(
@@ -916,6 +981,7 @@ final class Preferences {
           m.toast(on ? "Enabled as file picker" : "Disabled as file picker");
         });
     m.put(row, sw, WRAP, WRAP, 0);
+    m.touch(row, m.panel, 22, () -> sw.setChecked(!sw.isChecked()));
   }
 
   void tint(View v, Map<Integer, Integer> colors) {

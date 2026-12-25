@@ -216,15 +216,6 @@ final class SmartSearch extends BaseAdapter {
   }
 
   private static long parseDate(String s, boolean endOfDay) {
-    if (s.isEmpty()) return 0;
-    try {
-      SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
-      fmt.setLenient(false);
-      Date d = fmt.parse(s);
-      if (d == null) return -1;
-      return endOfDay ? d.getTime() + 86400000L - 1 : d.getTime();
-    } catch (Exception e) {
-      return -1;
-    }
+    return ContentSearch.parseDate(s, endOfDay);
   }
 }
