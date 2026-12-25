@@ -85,6 +85,7 @@ public class Main extends Activity {
   final Organize organize = new Organize(this);
   final Secure secure = new Secure(this);
   final Toolbox toolbox = new Toolbox(this);
+  final BrowseFab browseFab = new BrowseFab(this);
   final Preferences settingsUi = new Preferences(this);
   float sectionX, sectionY;
   boolean sectionSwipe, sectionDragging;
@@ -844,7 +845,9 @@ public class Main extends Activity {
   }
 
   void back() {
-    if (selecting) {
+    if (browseFab.isOpen()) {
+      browseFab.close(true);
+    } else if (selecting) {
       clearSelection();
     } else if (page == 0 && previewHome) finishPreview(true);
     else if (page == 5) go(prev);
@@ -925,6 +928,7 @@ public class Main extends Activity {
     footer = add(frame, col());
     footer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> positionFeedback());
     updateFooter(false);
+    browseFab.attachIfNeeded();
     pageMotion.after();
   }
 
@@ -1594,49 +1598,6 @@ public class Main extends Activity {
       else button(actions, ic_more_vert, "More options", this::options);
     }
     boolean showTabs = page == 1 && !navx.dual() && !side.shortWindow() && navx.pref("tabs", true);
-    if (showTabs && tabs.size() > 1) navx.bars();
-    if (page == 1
-        && !volumes.atRoot(dir)
-        && !side.shortWindow()
-        && !navx.dual()
-        && navx.pref("crumbs", true)) {
-      LinearLayout pathRow = add(frame, row());
-      HorizontalScrollView sc = put(pathRow, new HorizontalScrollView(this), 0, WRAP, 1);
-      if (showTabs && tabs.size() == 1) {
-        tonalButton(pathRow, ic_add, "New tab", () -> navx.newTab(root), false);
-        gap(pathRow, 10);
-      }
-      sc.setHorizontalScrollBarEnabled(false);
-      LinearLayout crumbs = row();
-      sc.addView(crumbs);
-      pad(crumbs, 8, 0);
-      ArrayDeque<File> path = new ArrayDeque<>();
-      for (File f = dir; f != null; f = f.getParentFile()) {
-        path.push(f);
-        if (volumes.atRoot(f)) break;
-      }
-      for (File f : path) {
-        if (crumbs.getChildCount() > 0) put(crumbs, icon(ic_chevron_right, sub), 16, 16, 0);
-        TextView crumb =
-            put(
-                crumbs,
-                one(title(f), 13, f.equals(dir) ? accent : sub, f.equals(dir)),
-                WRAP,
-                40,
-                0);
-        pad(crumb, 12, 0);
-        crumb.setMaxWidth(dp(200));
-        touch(
-            crumb,
-            0,
-            22,
-            () -> {
-              if (f.equals(dir)) navx.path();
-              else openDir(f);
-            });
-      }
-      sc.post(() -> sc.fullScroll(View.FOCUS_RIGHT));
-    }
     if (page == 5) {
       add(frame, searchChoices);
       frame.requestApplyInsets();
@@ -1647,19 +1608,9 @@ public class Main extends Activity {
       pad(rangeRow, 16, 1);
       rangeRow.setMinimumHeight(dp(58));
       put(rangeRow, one("Swipe across to select", 13, sub, false), 0, WRAP, 1);
-      put(
-          rangeRow,
-          pill(ic_select_all, "Select all", raised, onChip, this::selectAll),
-          WRAP,
-          WRAP,
-          0);
+      tonalButton(rangeRow, ic_select_all, "Select all", this::selectAll, true);
       gap(rangeRow, 8);
-      put(
-          rangeRow,
-          pill(ic_sync, "Invert", raised, onChip, this.tools::invert),
-          WRAP,
-          WRAP,
-          0);
+      tonalButton(rangeRow, ic_sync, "Invert selection", this.tools::invert, true);
       tools.setVisibility(selecting ? View.GONE : View.VISIBLE);
       rangeRow.setVisibility(selecting ? View.VISIBLE : View.GONE);
       pad(tools, 12, 5);
@@ -1702,6 +1653,49 @@ public class Main extends Activity {
         reveal.setColorFilter(hidden ? accent : fg);
       }
       button(views, ic_refresh, "Refresh", this::refreshFiles);
+    }
+    if (showTabs && tabs.size() > 1) navx.bars();
+    if (page == 1
+        && !volumes.atRoot(dir)
+        && !side.shortWindow()
+        && !navx.dual()
+        && navx.pref("crumbs", true)) {
+      LinearLayout pathRow = add(frame, row());
+      HorizontalScrollView sc = put(pathRow, new HorizontalScrollView(this), 0, WRAP, 1);
+      if (showTabs && tabs.size() == 1) {
+        tonalButton(pathRow, ic_add, "New tab", () -> navx.newTab(root), false);
+        gap(pathRow, 10);
+      }
+      sc.setHorizontalScrollBarEnabled(false);
+      LinearLayout crumbs = row();
+      sc.addView(crumbs);
+      pad(crumbs, 8, 0);
+      ArrayDeque<File> path = new ArrayDeque<>();
+      for (File f = dir; f != null; f = f.getParentFile()) {
+        path.push(f);
+        if (volumes.atRoot(f)) break;
+      }
+      for (File f : path) {
+        if (crumbs.getChildCount() > 0) put(crumbs, icon(ic_chevron_right, sub), 16, 16, 0);
+        TextView crumb =
+            put(
+                crumbs,
+                one(title(f), 13, f.equals(dir) ? accent : sub, f.equals(dir)),
+                WRAP,
+                40,
+                0);
+        pad(crumb, 12, 0);
+        crumb.setMaxWidth(dp(200));
+        touch(
+            crumb,
+            0,
+            22,
+            () -> {
+              if (f.equals(dir)) navx.path();
+              else openDir(f);
+            });
+      }
+      sc.post(() -> sc.fullScroll(View.FOCUS_RIGHT));
     }
     if (page == 3 && prefs.getBoolean(BinCleanup.ENABLED, true)) {
       TextView policy =
@@ -2327,6 +2321,7 @@ public class Main extends Activity {
         Motion.fade(active ? rangeRow : sortRow);
       }
       if (!active) selectCopyMode = false;
+      browseFab.attachIfNeeded();
       if (page == 5 || dock == null || (busy && deletion == null)) updateFooter(true);
       else dock.selectionState();
     }
@@ -3569,6 +3564,7 @@ public class Main extends Activity {
     int inset = frame.getPaddingBottom();
     int gap = dock == null || dockMotion.fixed == 1 ? dp(8) : Math.max(0, inset + dp(14) - dp(7));
     noticeText.setTranslationY(-inset - footer.getHeight() - gap);
+    browseFab.syncPosition();
   }
 
   void positionBanner(View overlay) {

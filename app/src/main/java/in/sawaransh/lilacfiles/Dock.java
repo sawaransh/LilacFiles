@@ -431,12 +431,8 @@ final class Dock extends LinearLayout {
     slide =
         Math.max(
             0, Math.min(destinations.length - 1, active + Math.max(-1, Math.min(1, distance))));
-    int next = active + (distance > 0 ? 1 : -1);
-    swipePage = tools && next >= 0 && next < destinations.length ? next : active;
-    float t = Math.min(1, Math.abs(distance));
-    t = t * t * (3 - 2 * t);
-    toolMix =
-        tools ? 1 - t : next >= 0 && next < destinations.length && destinations[next] == 1 ? t : 0;
+    swipePage = -1;
+    toolMix = 0;
     invalidate();
   }
 

@@ -782,8 +782,7 @@ final class Preferences {
           m.navx.toggle(box, "dockLabels", "Label the current page", true);
           m.navx.toggle(box, "dockSwipe", "Slide between sections", true);
           group("Arrange buttons");
-          link(ic_home, "Main navigation", 1, 8);
-          link(ic_folder_open, "Browse tools", 2, 9);
+          link(ic_home, "Main navigation", 3, 8);
           group("Folder navigation");
           m.navx.toggle(box, "tabs", "Show tab bar", true);
           m.navx.toggle(box, "closeTab", "Show tab close buttons", true);

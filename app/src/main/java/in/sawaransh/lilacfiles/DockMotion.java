@@ -195,5 +195,6 @@ final class DockMotion {
           .setInterpolator(Motion.EASE)
           .start();
     else bar.setTranslationY(target);
+    m.browseFab.onDockHidden(hide);
   }
 }
