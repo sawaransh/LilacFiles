@@ -1,0 +1,1 @@
+Added multilingual support (English, Hindi, Spanish, French, German) with an in-app language selector, polished the App Manager layout, and improved video picture-in-picture.

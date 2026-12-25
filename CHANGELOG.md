@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.5.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.5.1) · 2026-12-25
+
+### Languages, App Manager polish and picture-in-picture
+
+- **Multilingual support:** Lilac Files follows your phone language by default, with an optional in-app selector under **Settings → General → Language**. English, Hindi, Spanish, French and German are included, with locale-aware dates and numbers.
+- **App Manager:** Aligned spacing, grouped rows, typography, empty state and detail layout with the rest of Lilac.
+- **Picture-in-picture:** Improved video picture-in-picture handling.
+
 ## [2.5.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.5.0) · 2026-12-25
 
 ### Cohesive workspaces, searchable Settings, accent themes and bug fixes
