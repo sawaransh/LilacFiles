@@ -73,7 +73,7 @@ final class BrowseFab {
       fab.setImageResource(ic_add);
       fab.setContentDescription("Quick actions");
       fab.setTooltipText("Quick actions");
-      fab.setElevation(m.dp(7));
+      fab.setElevation(m.dp(10));
       int size = m.dp(56);
       FrameLayout.LayoutParams lp =
           new FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.END);
@@ -126,8 +126,13 @@ final class BrowseFab {
     float baseOffset = -inset - footerH - gap;
     float targetY = dockHidden && !open ? m.dp(80) : baseOffset;
     fab.setTranslationY(targetY);
-    if (menuCol != null) {
-      menuCol.setTranslationY(baseOffset - m.dp(66));
+    if (menuCol != null && menuCol.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+      FrameLayout.LayoutParams mlp = (FrameLayout.LayoutParams) menuCol.getLayoutParams();
+      int bottom = inset + footerH + gap + m.dp(64);
+      if (mlp.bottomMargin != bottom) {
+        mlp.bottomMargin = bottom;
+        menuCol.setLayoutParams(mlp);
+      }
     }
   }
 
@@ -185,15 +190,24 @@ final class BrowseFab {
 
     scrim = new FrameLayout(m);
     scrim.setBackgroundColor(m.dark ? 0x72000000 : 0x48000000);
-    scrim.setElevation(m.dp(6));
+    scrim.setElevation(m.dp(8));
+    scrim.setClipChildren(false);
+    scrim.setClipToPadding(false);
     scrim.setClickable(true);
     scrim.setOnClickListener(v -> close(true));
 
     menuCol = m.col();
     menuCol.setGravity(Gravity.END);
+    menuCol.setClipChildren(false);
+    menuCol.setClipToPadding(false);
+    m.pad(menuCol, 8, 8);
+    int inset = m.frame != null ? m.frame.getPaddingBottom() : 0;
+    int footerH = m.footer != null ? Math.max(m.dp(68), m.footer.getHeight()) : m.dp(68);
+    int gap = m.dock == null || m.dockMotion.fixed == 1 ? m.dp(14) : m.dp(8);
     FrameLayout.LayoutParams mlp =
         new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.END);
-    mlp.setMarginEnd(m.dp(18));
+    mlp.setMarginEnd(m.dp(10));
+    mlp.bottomMargin = inset + footerH + gap + m.dp(64);
     scrim.addView(menuCol, mlp);
 
     File targetDir = m.valid(m.dir) && m.dir.isDirectory() ? m.dir : m.root;
@@ -201,8 +215,10 @@ final class BrowseFab {
     for (int i = 0; i < actions.size(); i++) {
       ActionItem item = actions.get(i);
       LinearLayout pill = buildSpeedDialItem(item);
-      menuCol.addView(pill);
-      if (i < actions.size() - 1) m.gap(menuCol, 10);
+      LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(WRAP, WRAP);
+      itemLp.gravity = Gravity.END;
+      if (i < actions.size() - 1) itemLp.bottomMargin = m.dp(10);
+      menuCol.addView(pill, itemLp);
 
       if (Motion.enabled()) {
         int delay = (actions.size() - 1 - i) * 28;
@@ -274,15 +290,17 @@ final class BrowseFab {
   private LinearLayout buildSpeedDialItem(ActionItem item) {
     LinearLayout row = m.row();
     row.setGravity(Gravity.CENTER_VERTICAL);
-    GradientDrawable bg = m.shape(m.raised, 24);
+    GradientDrawable bg = m.shape(m.panel, 24);
+    bg.setStroke(m.dp(1), m.line);
     row.setBackground(
         new RippleDrawable(
             ColorStateList.valueOf(m.dark ? 0x26ffffff : 0x16000000), bg, m.shape(Color.WHITE, 24)));
-    row.setElevation(m.dp(4));
-    m.pad(row, 16, 11);
+    row.setElevation(m.dp(5));
+    m.pad(row, 16, 10);
 
-    TextView label = m.put(row, m.one(item.label, 14, m.fg, true), WRAP, WRAP, 0);
-    label.setMaxWidth(m.dp(210));
+    TextView label = m.label(item.label, 14, m.fg, true);
+    label.setMaxLines(1);
+    m.put(row, label, WRAP, WRAP, 0);
     m.gap(row, 12);
     ImageView icon = m.put(row, m.icon(item.icon, item.primary ? m.onAccent : m.accent), 34, 34, 0);
     icon.setBackground(m.shape(item.primary ? m.accent : m.chip, 17));
