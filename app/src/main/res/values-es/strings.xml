@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lilac Files</string>
+    <string name="settings">Ajustes</string>
+    <string name="search_settings">Buscar ajustes…</string>
+    <string name="language">Idioma</string>
+    <string name="language_system">Predeterminado del sistema</string>
+    <string name="language_hint">Usa el idioma del teléfono de forma predeterminada. Al cambiar el idioma se recarga Lilac Files.</string>
+    <string name="general">General</string>
+    <string name="group_appearance">Apariencia y diseño</string>
+    <string name="group_files">Archivos y navegación</string>
+    <string name="group_privacy">Privacidad, sincronización y herramientas</string>
+    <string name="group_about">Acerca de</string>
+    <string name="look_and_feel">Tema y colores</string>
+    <string name="home_layout">Diseño de inicio</string>
+    <string name="navigation_bars">Barras de navegación</string>
+    <string name="behaviour">Comportamiento</string>
+    <string name="default_apps">Apps predeterminadas</string>
+    <string name="memory_storage">Memoria y almacenamiento</string>
+    <string name="privacy_security">Privacidad y seguridad</string>
+    <string name="background_activity">Actividad en segundo plano</string>
+    <string name="data_backup">Datos y copias</string>
+    <string name="advanced">Avanzado</string>
+    <string name="support">Apoyar</string>
+    <string name="feedback">Comentarios</string>
+    <string name="close">Cerrar</string>
+    <string name="back">Atrás</string>
+    <string name="cancel">Cancelar</string>
+    <string name="apply">Aplicar</string>
+    <string name="home">Inicio</string>
+    <string name="browse">Explorar</string>
+    <string name="starred">Destacados</string>
+    <string name="bin">Papelera</string>
+    <string name="secure">Seguro</string>
+    <string name="recent_files">Recientes</string>
+    <string name="internal_storage">Almacenamiento interno</string>
+    <string name="no_settings_match">No se encontraron ajustes coincidentes.</string>
+</resources>

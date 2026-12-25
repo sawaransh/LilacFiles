@@ -13,7 +13,7 @@ import java.util.*;
 final class Movie {
   final MediaStage s;
   final Main m;
-  final VideoView video;
+  final PipVideo video;
   final SeekBar timeline;
   final TextView time, end, speed, captions;
   final LinearLayout transport;
@@ -45,7 +45,7 @@ final class Movie {
     m = s.m;
     savedPosition = m.resumeAt;
     savedPlaying = m.autoplay;
-    video = new VideoView(m);
+    video = new PipVideo(m);
     s.root.addView(video, 0, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
     hide =
         () -> {
@@ -84,23 +84,13 @@ final class Movie {
               scheduleHide();
             });
     speed = chip(clock, "1.0×", this::speed);
-    chip(
-        clock,
-        "PiP",
-        () -> {
-          try {
-            int vw = player == null ? 16 : Math.max(1, player.getVideoWidth());
-            int vh = player == null ? 9 : Math.max(1, player.getVideoHeight());
-            float ratio = Math.max(0.45f, Math.min(2.35f, (float) vw / vh));
-            int num = Math.round(ratio * 100);
-            m.enterPictureInPictureMode(
-                new android.app.PictureInPictureParams.Builder()
-                    .setAspectRatio(new android.util.Rational(num, 100))
-                    .build());
-          } catch (RuntimeException e) {
-            s.notifyUser("Picture-in-picture unavailable");
-          }
-        });
+    if (video.supported)
+      chip(
+          clock,
+          "PiP",
+          () -> {
+            if (!video.enter()) s.notifyUser("Picture-in-picture unavailable");
+          });
     LinearLayout track = m.add(s.bottom, m.row());
     m.pad(track, 3, 0);
     time = chip(track, "00:00", () -> seek(0));
@@ -180,13 +170,16 @@ final class Movie {
     video.setOnCompletionListener(
         p -> {
           if (dead) return;
-          if (s.info.getVisibility() != View.VISIBLE) s.controls(true);
+          video.refresh();
+          if (!m.isInPictureInPictureMode() && s.info.getVisibility() != View.VISIBLE)
+            s.controls(true);
           sync();
         });
     video.setOnPreparedListener(
         p -> {
           if (dead) return;
           player = p;
+          video.prepared(p.getVideoWidth(), p.getVideoHeight());
           setRepeat(m.prefs.getBoolean("videoRepeat", false));
           p.setOnSeekCompleteListener(
               mp -> {
@@ -495,6 +488,7 @@ final class Movie {
     video.setOnPreparedListener(null);
     video.setOnCompletionListener(null);
     video.setOnInfoListener(null);
+    video.clearPip();
     video.suspend();
     player = null;
     if (!m.isChangingConfigurations() && !m.isFinishing())

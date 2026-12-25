@@ -23,6 +23,11 @@ import java.util.concurrent.*;
 import org.json.JSONArray;
 
 public class Main extends Activity {
+  @Override
+  protected void attachBaseContext(Context base) {
+    super.attachBaseContext(Locales.apply(base));
+  }
+
   static final int MATCH = -1, WRAP = -2;
   final String[] kinds = {"Images", "Videos", "Audio", "Documents", "Archives", "Apps", "Other"};
   final int[] symbols = {
@@ -210,8 +215,24 @@ public class Main extends Activity {
   }
 
   @Override
+  public void onPictureInPictureModeChanged(
+      boolean pinned, android.content.res.Configuration config) {
+    super.onPictureInPictureModeChanged(pinned, config);
+    if (dialog instanceof MediaStage) ((MediaStage) dialog).pipMode(pinned);
+  }
+
+  @Override
+  public void onConfigurationChanged(android.content.res.Configuration config) {
+    super.onConfigurationChanged(config);
+    // The browser normally rebuilds its responsive panes; keep the live video surface on resize.
+    if (!(dialog instanceof MediaStage) || ((MediaStage) dialog).movie == null) recreate();
+  }
+
+  @Override
   protected void onStop() {
     super.onStop();
+    if (dialog instanceof MediaStage && ((MediaStage) dialog).movie != null)
+      ((MediaStage) dialog).movie.video.pause();
     if (isChangingConfigurations()) return;
     for (Background.Task t : new ArrayList<>(Background.tasks))
       if (t.owner == this) t.visibility(true);
@@ -226,10 +247,7 @@ public class Main extends Activity {
     if (secure.unlocked) secure.lock();
     if (dialog instanceof MediaStage && !isInPictureInPictureMode()) {
       Movie movie = ((MediaStage) dialog).movie;
-      if (movie != null) {
-        movie.capturePlayback();
-        movie.video.pause();
-      }
+      if (movie != null) movie.capturePlayback();
     }
     music.pause();
     super.onPause();

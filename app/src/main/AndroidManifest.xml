@@ -23,11 +23,12 @@
    <data android:scheme="content" android:mimeType="video/*"/>
   </intent>
  </queries>
- <application android:label="Lilac Files" android:theme="@style/App" android:allowBackup="false" android:icon="@mipmap/lilac" android:roundIcon="@mipmap/lilac" android:supportsRtl="true" android:enableOnBackInvokedCallback="true">
-  <activity android:name=".Main" android:launchMode="singleTop" android:exported="true" android:windowSoftInputMode="adjustResize" android:supportsPictureInPicture="true">
+ <application android:label="@string/app_name" android:theme="@style/App" android:allowBackup="false" android:icon="@mipmap/lilac" android:roundIcon="@mipmap/lilac" android:supportsRtl="true" android:enableOnBackInvokedCallback="true" android:localeConfig="@xml/locales_config">
+  <receiver android:name=".PipVideo$Transport" android:exported="false"/>
+  <activity android:name=".Main" android:launchMode="singleTop" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:supportsPictureInPicture="true">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
-  <activity android:name=".DocumentActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:autoRemoveFromRecents="true"/>
+  <activity android:name=".DocumentActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:autoRemoveFromRecents="true"/>
   <activity android:name=".AttachmentPlayer" android:exported="true"
       android:launchMode="singleTask" android:taskAffinity="in.sawaransh.lilacfiles.attachment"
       android:autoRemoveFromRecents="true">

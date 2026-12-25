@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lilac Files</string>
+    <string name="settings">Einstellungen</string>
+    <string name="search_settings">Einstellungen durchsuchen…</string>
+    <string name="language">Sprache</string>
+    <string name="language_system">Systemstandard</string>
+    <string name="language_hint">Folgt standardmäßig der Gerätesprache. Beim Ändern wird Lilac Files neu geladen.</string>
+    <string name="general">Allgemein</string>
+    <string name="group_appearance">Design &amp; Layout</string>
+    <string name="group_files">Dateien &amp; Navigation</string>
+    <string name="group_privacy">Datenschutz, Sync &amp; Tools</string>
+    <string name="group_about">Über</string>
+    <string name="look_and_feel">Design &amp; Farben</string>
+    <string name="home_layout">Startseite</string>
+    <string name="navigation_bars">Navigationsleisten</string>
+    <string name="behaviour">Verhalten</string>
+    <string name="default_apps">Standard-Apps</string>
+    <string name="memory_storage">Speicher &amp; Cache</string>
+    <string name="privacy_security">Datenschutz &amp; Sicherheit</string>
+    <string name="background_activity">Hintergrundaktivität</string>
+    <string name="data_backup">Daten &amp; Backup</string>
+    <string name="advanced">Erweitert</string>
+    <string name="support">Unterstützen</string>
+    <string name="feedback">Feedback</string>
+    <string name="close">Schließen</string>
+    <string name="back">Zurück</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="apply">Übernehmen</string>
+    <string name="home">Start</string>
+    <string name="browse">Dateien</string>
+    <string name="starred">Favoriten</string>
+    <string name="bin">Papierkorb</string>
+    <string name="secure">Tresor</string>
+    <string name="recent_files">Zuletzt</string>
+    <string name="internal_storage">Interner Speicher</string>
+    <string name="no_settings_match">Keine passenden Einstellungen gefunden.</string>
+</resources>

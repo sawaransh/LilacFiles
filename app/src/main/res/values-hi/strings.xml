@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lilac Files</string>
+    <string name="settings">सेटिंग्स</string>
+    <string name="search_settings">सेटिंग्स खोजें…</string>
+    <string name="language">भाषा</string>
+    <string name="language_system">सिस्टम डिफ़ॉल्ट</string>
+    <string name="language_hint">डिफ़ॉल्ट रूप से आपके फ़ोन की भाषा का पालन करता है। भाषा बदलने पर Lilac Files फिर से लोड होगा।</string>
+    <string name="general">सामान्य</string>
+    <string name="group_appearance">दिखावट और लेआउट</string>
+    <string name="group_files">फ़ाइलें और ब्राउज़िंग</string>
+    <string name="group_privacy">गोपनीयता, सिंक और टूल</string>
+    <string name="group_about">परिचय</string>
+    <string name="look_and_feel">रूप और रंग</string>
+    <string name="home_layout">होम लेआउट</string>
+    <string name="navigation_bars">नेविगेशन बार</string>
+    <string name="behaviour">व्यवहार</string>
+    <string name="default_apps">डिफ़ॉल्ट ऐप्स</string>
+    <string name="memory_storage">मेमोरी और स्टोरेज</string>
+    <string name="privacy_security">गोपनीयता और सुरक्षा</string>
+    <string name="background_activity">बैकग्राउंड गतिविधि</string>
+    <string name="data_backup">डेटा और बैकअप</string>
+    <string name="advanced">उन्नत</string>
+    <string name="support">सहायता</string>
+    <string name="feedback">प्रतिक्रिया</string>
+    <string name="close">बंद करें</string>
+    <string name="back">पीछे</string>
+    <string name="cancel">रद्द करें</string>
+    <string name="apply">लागू करें</string>
+    <string name="home">होम</string>
+    <string name="browse">ब्राउज़</string>
+    <string name="starred">तारांकित</string>
+    <string name="bin">बिन</string>
+    <string name="secure">सुरक्षित</string>
+    <string name="recent_files">हाल की फ़ाइलें</string>
+    <string name="internal_storage">आंतरिक स्टोरेज</string>
+    <string name="no_settings_match">कोई मेल खाने वाली सेटिंग नहीं मिली।</string>
+</resources>

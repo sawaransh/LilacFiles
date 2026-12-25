@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lilac Files</string>
+    <string name="settings">Paramètres</string>
+    <string name="search_settings">Rechercher dans les paramètres…</string>
+    <string name="language">Langue</string>
+    <string name="language_system">Langue du système</string>
+    <string name="language_hint">Suit la langue du téléphone par défaut. Le changement de langue recharge Lilac Files.</string>
+    <string name="general">Général</string>
+    <string name="group_appearance">Apparence et disposition</string>
+    <string name="group_files">Fichiers et navigation</string>
+    <string name="group_privacy">Confidentialité, synchro et outils</string>
+    <string name="group_about">À propos</string>
+    <string name="look_and_feel">Thème et couleurs</string>
+    <string name="home_layout">Disposition de l’accueil</string>
+    <string name="navigation_bars">Barres de navigation</string>
+    <string name="behaviour">Comportement</string>
+    <string name="default_apps">Applications par défaut</string>
+    <string name="memory_storage">Mémoire et stockage</string>
+    <string name="privacy_security">Confidentialité et sécurité</string>
+    <string name="background_activity">Activité en arrière-plan</string>
+    <string name="data_backup">Données et sauvegarde</string>
+    <string name="advanced">Avancé</string>
+    <string name="support">Soutenir</string>
+    <string name="feedback">Commentaires</string>
+    <string name="close">Fermer</string>
+    <string name="back">Retour</string>
+    <string name="cancel">Annuler</string>
+    <string name="apply">Appliquer</string>
+    <string name="home">Accueil</string>
+    <string name="browse">Parcourir</string>
+    <string name="starred">Favoris</string>
+    <string name="bin">Corbeille</string>
+    <string name="secure">Sécurisé</string>
+    <string name="recent_files">Fichiers récents</string>
+    <string name="internal_storage">Stockage interne</string>
+    <string name="no_settings_match">Aucun paramètre correspondant.</string>
+</resources>

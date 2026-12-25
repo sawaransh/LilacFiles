@@ -491,7 +491,28 @@ final class MediaStage extends Dialog {
     else controls(!visible);
   }
 
+  private final java.util.Map<View, Integer> pipChrome = new java.util.HashMap<>();
+
+  void pipMode(boolean pinned) {
+    if (movie == null) return;
+    movie.video.mode(pinned);
+    if (pinned) {
+      root.removeCallbacks(movie.hide);
+      for (int i = 0; i < root.getChildCount(); i++) {
+        View child = root.getChildAt(i);
+        if (child == movie.video) continue;
+        pipChrome.put(child, child.getVisibility());
+        child.setVisibility(View.GONE);
+      }
+    } else {
+      pipChrome.forEach(View::setVisibility);
+      pipChrome.clear();
+      controls(visible);
+    }
+  }
+
   void controls(boolean show) {
+    if (m.isInPictureInPictureMode()) return;
     visible = show;
     WindowInsetsController bars = getWindow().getInsetsController();
     if (show) bars.show(WindowInsets.Type.systemBars());

@@ -19,6 +19,11 @@ import java.util.concurrent.*;
 
 /** Private screen. Only Main supplies local paths. Incoming attachments always use read grants. */
 public final class DocumentActivity extends Activity {
+  @Override
+  protected void attachBaseContext(Context base) {
+    super.attachBaseContext(Locales.apply(base));
+  }
+
   static final int LIMIT = 2 * 1024 * 1024;
   static final int MATCH = -1, WRAP = -2;
   final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -644,9 +649,20 @@ public final class DocumentActivity extends Activity {
   }
 
   @Override
-  protected void onPause() {
+  public void onPictureInPictureModeChanged(
+      boolean pinned, android.content.res.Configuration config) {
+    super.onPictureInPictureModeChanged(pinned, config);
+    if (preview == null || preview.video == null) return;
+    if (pinned) preview.controls.hide();
+    header.setVisibility(pinned ? View.GONE : View.VISIBLE);
+    preview.video.mode(pinned);
+    root.requestApplyInsets();
+  }
+
+  @Override
+  protected void onStop() {
     if (preview != null) preview.pause();
-    super.onPause();
+    super.onStop();
   }
 
   @Override

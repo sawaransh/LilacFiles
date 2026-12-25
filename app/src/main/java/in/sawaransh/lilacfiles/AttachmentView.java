@@ -14,7 +14,8 @@ import java.util.zip.*;
 
 final class AttachmentView {
   final DocumentActivity a;
-  VideoView video;
+  PipVideo video;
+  MediaController controls;
   ImageView image;
   PdfRenderer pdf;
   TextView counter;
@@ -30,12 +31,19 @@ final class AttachmentView {
       if (MusicService.current != null) MusicService.current.pause();
       FrameLayout frame = a.add(a.root, new FrameLayout(a), MATCH, 0, 1);
       frame.setBackgroundColor(Color.BLACK);
-      video = new VideoView(a);
+      video = new PipVideo(a);
       frame.addView(video, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
-      MediaController controls = new MediaController(a);
+      controls = new MediaController(a);
       video.setMediaController(controls);
+      video.setOnPreparedListener(
+          p -> {
+            video.prepared(p.getVideoWidth(), p.getVideoHeight());
+            video.post(video::refresh); // VideoView applies its pending start after this listener.
+          });
+      video.setOnCompletionListener(p -> video.refresh());
       video.setOnErrorListener(
           (v, x, y) -> {
+            video.clearPip();
             error();
             return true;
           });
@@ -378,7 +386,10 @@ final class AttachmentView {
   }
 
   void close() {
-    if (video != null) video.stopPlayback();
+    if (video != null) {
+      video.clearPip();
+      video.stopPlayback();
+    }
     if (image != null && image.getDrawable() instanceof Animatable)
       ((Animatable) image.getDrawable()).stop();
     a.io.execute(

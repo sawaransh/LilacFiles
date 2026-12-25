@@ -19,7 +19,7 @@ final class Preferences {
   Dialog owner;
   int screen = -1;
   boolean refreshOnClose;
-  final int[] scrollPositions = new int[25];
+  final int[] scrollPositions = new int[26];
   int viewerType;
 
   final Feedback feedback;
@@ -167,15 +167,17 @@ final class Preferences {
     if (screen == 0) owner.cancel();
     else
       show(
-          screen == 23
-              ? 22
-              : screen == 22
-                  ? 2
-                  : screen == 21
-                      ? 19
-                      : screen >= 15 && screen <= 18
-                          ? 14
-                          : screen == 13 ? 3 : screen == 8 || screen == 9 ? 5 : 0);
+          screen == 25
+              ? 2
+              : screen == 23
+                  ? 22
+                  : screen == 22
+                      ? 2
+                      : screen == 21
+                          ? 19
+                          : screen >= 15 && screen <= 18
+                              ? 14
+                              : screen == 13 ? 3 : screen == 8 || screen == 9 ? 5 : 0);
   }
 
   void group(String title) {
@@ -359,7 +361,7 @@ final class Preferences {
       m.gap(searchWrap, 10);
       EditText searchInput = m.put(searchWrap, new EditText(m), 0, 48, 1);
       searchInput.setSingleLine(true);
-      searchInput.setHint("Search settings…");
+      searchInput.setHint(m.getString(R.string.search_settings));
       searchInput.setTextColor(m.fg);
       searchInput.setHintTextColor(m.sub);
       searchInput.setTextSize(15);
@@ -375,25 +377,25 @@ final class Preferences {
 
       LinearLayout prevBox = box;
       box = sectionsBox;
-      group("Appearance & Layout");
-      link(ic_palette, "Look & Feel", 1, 4);
-      link(ic_grid_view, "Home layout", 0, 14);
-      link(ic_swipe, "Navigation bars", 2, 5);
+      group(m.getString(R.string.group_appearance));
+      link(ic_palette, m.getString(R.string.look_and_feel), 1, 4);
+      link(ic_grid_view, m.getString(R.string.home_layout), 0, 14);
+      link(ic_swipe, m.getString(R.string.navigation_bars), 2, 5);
 
-      group("Files & Browsing");
-      link(ic_settings, "General", 1, 2);
-      link(ic_tune, "Behaviour", 0, 10);
-      link(ic_apps, "Default apps", 0, 19);
-      link(ic_storage, "Memory & Storage", 2, 6);
+      group(m.getString(R.string.group_files));
+      link(ic_settings, m.getString(R.string.general), 1, 2);
+      link(ic_tune, m.getString(R.string.behaviour), 0, 10);
+      link(ic_apps, m.getString(R.string.default_apps), 0, 19);
+      link(ic_storage, m.getString(R.string.memory_storage), 2, 6);
 
-      group("Privacy, Sync & Tools");
-      link(ic_fingerprint, "Privacy & Security", 1, 3);
-      link(ic_download, "Background activity", 0, 20);
-      link(ic_folder_data, "Data & Backup", 0, 1);
-      link(ic_tune, "Advanced", 2, 24);
+      group(m.getString(R.string.group_privacy));
+      link(ic_fingerprint, m.getString(R.string.privacy_security), 1, 3);
+      link(ic_download, m.getString(R.string.background_activity), 0, 20);
+      link(ic_folder_data, m.getString(R.string.data_backup), 0, 1);
+      link(ic_tune, m.getString(R.string.advanced), 2, 24);
 
-      group(Updates.STORE ? "About" : "About & Updates");
-      link(ic_info, Updates.STORE ? "About" : "About & GitHub updates", 3, 7);
+      group(Updates.STORE ? m.getString(R.string.group_about) : "About & Updates");
+      link(ic_info, Updates.STORE ? m.getString(R.string.group_about) : "About & GitHub updates", 3, 7);
       box = prevBox;
 
       searchInput.addTextChangedListener(
@@ -446,7 +448,8 @@ final class Preferences {
                     Viewers.names[viewerType],
                     "Start page",
                     "Choose start folder",
-                    "Advanced"
+                    m.getString(R.string.advanced),
+                    m.getString(R.string.language)
                   }
                   [page],
               20,
@@ -505,9 +508,13 @@ final class Preferences {
         case 24:
           Modules.settings(this);
           break;
+        case 25:
+          Locales.picker(this);
+          break;
         case 2:
-          link(ic_home, "Start page", 3, 22);
-          m.hint(box, StartPage.description(m));
+          link(ic_home, "Start page", 1, 22);
+          link(ic_open_in_browser, m.getString(R.string.language), 2, 25);
+          m.hint(box, Locales.label(m, Locales.savedTag(m)) + "  ·  " + StartPage.description(m));
           group("Opening files");
           m.hint(
               box,
@@ -768,6 +775,7 @@ final class Preferences {
           new SearchEntry(ic_tune, "Arrange navigation & browse buttons", "Navigation bars", "customize dock toolbar", 5),
           new SearchEntry(ic_tab, "Tabs & breadcrumbs", "Navigation bars", "folder path close tab bar", 5),
           new SearchEntry(ic_home, "Start page", "General", "default launch folder category", 22),
+          new SearchEntry(ic_open_in_browser, "Language & locale", "General", "translation english hindi spanish french german system", 25),
           new SearchEntry(ic_open_in_new, "Opening files & Android defaults", "General", "manage system apps", 2),
           new SearchEntry(ic_tune, "Fast scroll, sorting & thumbnails", "Behaviour", "remember sort per folder rounded extensions wrap long names", 10),
           new SearchEntry(ic_vertical_split, "Landscape folder tree & dual panel", "Behaviour", "split screen wide tablet", 10),
@@ -804,7 +812,7 @@ final class Preferences {
       matches.add(entry);
     }
     if (matches.isEmpty()) {
-      m.hint(holder, "No matching settings found.");
+      m.hint(holder, m.getString(R.string.no_settings_match));
       return;
     }
     for (int i = 0; i < matches.size(); i++) {

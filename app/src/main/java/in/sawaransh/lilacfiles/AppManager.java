@@ -5,8 +5,8 @@ import static in.sawaransh.lilacfiles.R.drawable.*;
 
 import android.content.Intent;
 import android.content.pm.*;
-import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.Drawable;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.*;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.Settings;
@@ -18,7 +18,7 @@ import java.util.*;
 
 /**
  * Full-screen App Manager workspace with instant search, User/System filter tabs,
- * Name/Size sorting, virtualized ListView with async app icons, and in-page detail view.
+ * Name/Size sorting, grouped Material/Lilac list rows, and in-page detail view.
  */
 final class AppManager extends BaseAdapter {
   static final class AppEntry {
@@ -45,8 +45,9 @@ final class AppManager extends BaseAdapter {
   final Map<String, Drawable> icons = new HashMap<>();
   WorkspaceScreen screen;
   FastScroll.List listView;
-  LinearLayout listPage, detailPage;
+  LinearLayout listPage, detailPage, emptyState;
   TextView countLabel;
+  ImageView sortBtn;
   String query = "";
   int filterMode = 0; // 0 = User, 1 = System, 2 = All
   boolean sortBySize = false;
@@ -60,17 +61,20 @@ final class AppManager extends BaseAdapter {
 
   void open(boolean includeSystem) {
     filterMode = includeSystem ? 2 : 0;
+    activeDetail = null;
     screen = new WorkspaceScreen(m, "App Manager", this::handleBack);
-    ImageView sortBtn =
+    sortBtn =
         screen.addHeaderAction(
             ic_sort,
             "Sort apps",
             () -> {
               if (activeDetail != null) return;
               sortBySize = !sortBySize;
+              sortBtn.setColorFilter(sortBySize ? m.accent : m.fg);
               m.toast(sortBySize ? "Sorted by largest APK" : "Sorted by name");
               applyFilter();
             });
+    sortBtn.setColorFilter(sortBySize ? m.accent : m.fg);
     sortBtn.setTooltipText("Toggle sort by name or size");
     buildListPage();
     if (!loaded) loadApps();
@@ -81,6 +85,7 @@ final class AppManager extends BaseAdapter {
     if (activeDetail != null) {
       activeDetail = null;
       screen.setTitle("App Manager");
+      screen.actions.setVisibility(View.VISIBLE);
       detailPage.setVisibility(View.GONE);
       listPage.setVisibility(View.VISIBLE);
       if (listView != null) listView.setSelectionFromTop(savedPos, savedTop);
@@ -96,7 +101,7 @@ final class AppManager extends BaseAdapter {
     detailPage.setVisibility(View.GONE);
 
     LinearLayout controls = m.add(listPage, m.col());
-    m.pad(controls, 16, 4);
+    controls.setPadding(m.dp(16), m.dp(6), m.dp(16), m.dp(2));
     screen.searchBar(
         controls,
         "Search installed apps…",
@@ -104,16 +109,32 @@ final class AppManager extends BaseAdapter {
           query = q.trim().toLowerCase(Locale.ROOT);
           applyFilter();
         });
-    m.gap(controls, 8);
+    m.gap(controls, 10);
     LinearLayout tabHolder = m.add(controls, m.col());
     rebuildTabs(tabHolder);
-    countLabel = m.add(controls, m.one("Loading applications…", 13, m.sub, false));
-    m.pad(countLabel, 6, 8);
+    m.gap(controls, 10);
+    countLabel = m.add(controls, m.one("Loading applications…", 13, m.sub, true));
+    m.pad(countLabel, 6, 4);
+    m.gap(controls, 4);
+
+    emptyState = m.put(listPage, m.col(), MATCH, 0, 1);
+    emptyState.setGravity(Gravity.CENTER);
+    m.pad(emptyState, 24, 24);
+    ImageView emptyIcon = m.put(emptyState, m.icon(ic_search, m.accent), 56, 56, 0);
+    emptyIcon.setBackground(m.shape(m.chip, 22));
+    m.pad(emptyIcon, 14, 14);
+    m.gap(emptyState, 14);
+    m.add(emptyState, m.label("No matching apps", 17, m.fg, true)).setGravity(Gravity.CENTER);
+    m.gap(emptyState, 4);
+    m.add(emptyState, m.label("Try a different name, package, or tab.", 14, m.sub, false))
+        .setGravity(Gravity.CENTER);
+    emptyState.setVisibility(View.GONE);
 
     listView = m.put(listPage, new FastScroll.List(m), MATCH, 0, 1);
-    listView.setDivider(null);
+    listView.setDivider(new ColorDrawable(0));
+    listView.setDividerHeight(m.dp(4));
     listView.setSelector(new ColorDrawable(0));
-    listView.setPadding(m.dp(14), 0, m.dp(14), m.dp(16));
+    listView.setPadding(m.dp(16), m.dp(2), m.dp(16), m.dp(20));
     listView.setClipToPadding(false);
     listView.setAdapter(this);
   }
@@ -178,9 +199,12 @@ final class AppManager extends BaseAdapter {
       visible.sort(Comparator.comparing(a -> a.label, String.CASE_INSENSITIVE_ORDER));
     }
     countLabel.setText(
-        visible.size()
+        Locales.formatNumber(m, visible.size())
             + (visible.size() == 1 ? " app" : " apps")
             + (sortBySize ? "  ·  Largest first" : "  ·  A–Z"));
+    boolean empty = visible.isEmpty();
+    emptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
+    listView.setVisibility(empty ? View.GONE : View.VISIBLE);
     notifyDataSetChanged();
   }
 
@@ -199,6 +223,15 @@ final class AppManager extends BaseAdapter {
     return position;
   }
 
+  private Drawable groupedCardBg(int position, int count) {
+    float top = m.dp(position == 0 ? 24 : 8);
+    float bottom = m.dp(position == count - 1 ? 24 : 8);
+    GradientDrawable bg = m.shape(m.blend(m.bg, m.fg, m.dark ? .105f : .067f), 0);
+    bg.setCornerRadii(new float[] {top, top, top, top, bottom, bottom, bottom, bottom});
+    int ripple = m.amoled() ? 0x24ffffff : 0x307e79bd;
+    return new RippleDrawable(ColorStateList.valueOf(ripple), bg, null);
+  }
+
   @Override
   public View getView(int position, View convertView, ViewGroup parent) {
     RowHolder h;
@@ -208,17 +241,21 @@ final class AppManager extends BaseAdapter {
       h = (RowHolder) row.getTag();
     } else {
       row = m.row();
-      m.pad(row, 14, 11);
-      ImageView icon = m.put(row, new ImageView(m), 42, 42, 0);
+      row.setMinimumHeight(m.dp(66));
+      m.pad(row, 15, 10);
+      ImageView icon = m.put(row, new ImageView(m), 40, 40, 0);
       icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
       m.gap(row, 14);
       LinearLayout text = m.put(row, m.col(), 0, WRAP, 1);
       TextView title = m.add(text, m.one("", 15, m.fg, true));
-      m.gap(text, 2);
+      m.gap(text, 3);
       TextView sub = m.add(text, m.one("", 12, m.sub, false));
+      m.gap(row, 10);
       ImageView chev = m.put(row, m.icon(ic_chevron_right, m.sub), 18, 18, 0);
+      Motion.press(row, .98f);
       h = new RowHolder(icon, title, sub, chev);
       row.setTag(h);
+      row.setLayoutParams(new AbsListView.LayoutParams(MATCH, WRAP));
     }
 
     AppEntry entry = getItem(position);
@@ -233,10 +270,12 @@ final class AppManager extends BaseAdapter {
     Drawable cached = icons.get(entry.pkg);
     if (cached != null) {
       h.icon.clearColorFilter();
+      h.icon.setPadding(0, 0, 0, 0);
       h.icon.setImageDrawable(cached);
     } else {
       h.icon.setImageResource(ic_android);
       h.icon.setColorFilter(m.accent);
+      m.pad(h.icon, 6, 6);
       final RowHolder target = h;
       m.thumbs.execute(
           () -> {
@@ -247,6 +286,7 @@ final class AppManager extends BaseAdapter {
                     icons.put(entry.pkg, d);
                     if (entry.pkg.equals(target.pkg)) {
                       target.icon.clearColorFilter();
+                      target.icon.setPadding(0, 0, 0, 0);
                       target.icon.setImageDrawable(d);
                     }
                   });
@@ -255,30 +295,45 @@ final class AppManager extends BaseAdapter {
           });
     }
 
-    LinearLayout container = new LinearLayout(m);
-    container.setOrientation(LinearLayout.VERTICAL);
-    if (convertView instanceof LinearLayout && !(convertView.getTag() instanceof RowHolder)) {
-      // Unused branch.
-    }
-    m.touch(
-        row,
-        m.panel,
-        20,
-        () -> {
+    row.setBackground(groupedCardBg(position, visible.size()));
+    row.setOnClickListener(
+        v -> {
           if (listView != null) {
             savedPos = listView.getFirstVisiblePosition();
             savedTop = listView.getChildCount() > 0 ? listView.getChildAt(0).getTop() : 0;
           }
           showDetail(entry);
         });
-    AbsListView.LayoutParams lp = new AbsListView.LayoutParams(MATCH, WRAP);
-    row.setLayoutParams(lp);
     return row;
+  }
+
+  private void sectionHeader(LinearLayout parent, String title) {
+    m.gap(parent, 16);
+    TextView tv = m.add(parent, m.label(title, 16, m.accent, true));
+    m.pad(tv, 10, 4);
+    m.gap(parent, 6);
+  }
+
+  private void detailRow(LinearLayout card, String key, String value, boolean first, boolean last) {
+    LinearLayout row = m.add(card, m.row());
+    row.setMinimumHeight(m.dp(46));
+    m.pad(row, 16, 10);
+    m.put(row, m.one(key, 14, m.sub, false), 0, WRAP, 1);
+    m.gap(row, 12);
+    TextView val = m.put(row, m.one(value, 14, m.fg, true), WRAP, WRAP, 0);
+    val.setGravity(Gravity.END);
+    float top = m.dp(first ? 24 : 8);
+    float bottom = m.dp(last ? 24 : 8);
+    GradientDrawable bg = m.shape(m.blend(m.bg, m.fg, m.dark ? .105f : .067f), 0);
+    bg.setCornerRadii(new float[] {top, top, top, top, bottom, bottom, bottom, bottom});
+    row.setBackground(bg);
+    if (!last) m.gap(card, 4);
   }
 
   private void showDetail(AppEntry entry) {
     activeDetail = entry;
     screen.setTitle(entry.label);
+    screen.actions.setVisibility(View.GONE);
     listPage.setVisibility(View.GONE);
     detailPage.removeAllViews();
     detailPage.setVisibility(View.VISIBLE);
@@ -286,22 +341,27 @@ final class AppManager extends BaseAdapter {
     ScrollView sc = m.put(detailPage, new ScrollView(m), MATCH, 0, 1);
     sc.setVerticalScrollBarEnabled(false);
     LinearLayout body = m.col();
-    m.pad(body, 16, 10);
+    body.setPadding(m.dp(16), m.dp(8), m.dp(16), m.dp(24));
     sc.addView(body);
 
     // Hero card
-    LinearLayout hero = screen.card(body);
+    LinearLayout hero = m.add(body, m.col());
+    hero.setBackground(m.shape(m.blend(m.bg, m.fg, m.dark ? .105f : .067f), 24));
+    m.pad(hero, 18, 18);
+
     LinearLayout top = m.add(hero, m.row());
-    ImageView icon = m.put(top, new ImageView(m), 56, 56, 0);
+    ImageView icon = m.put(top, new ImageView(m), 52, 52, 0);
+    icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
     Drawable d = icons.get(entry.pkg);
     if (d != null) icon.setImageDrawable(d);
     else {
       icon.setImageResource(ic_android);
       icon.setColorFilter(m.accent);
+      m.pad(icon, 8, 8);
     }
     m.gap(top, 14);
     LinearLayout titles = m.put(top, m.col(), 0, WRAP, 1);
-    m.add(titles, m.label(entry.label, 19, m.fg, true));
+    m.add(titles, m.label(entry.label, 18, m.fg, true));
     m.gap(titles, 3);
     TextView pkgView = m.add(titles, m.label(entry.pkg, 13, m.sub, false));
     pkgView.setTextIsSelectable(true);
@@ -314,31 +374,27 @@ final class AppManager extends BaseAdapter {
     }
     final String verName = pi != null && pi.versionName != null ? pi.versionName : "1.0";
 
-    m.gap(hero, 14);
-    LinearLayout primaryActions = m.add(hero, m.row());
-    m.put(
-        primaryActions,
+    m.gap(hero, 16);
+    m.add(
+        hero,
         m.pill(
             ic_download,
             entry.splits > 0 ? "Extract APK bundle" : "Extract APK",
             m.accent,
             m.onAccent,
-            () -> extract(entry.info, entry.label, verName)),
-        0,
-        WRAP,
-        1);
+            () -> extract(entry.info, entry.label, verName)));
 
     Intent launch = pm.getLaunchIntentForPackage(entry.pkg);
-    m.gap(body, 8);
-    LinearLayout secActions = m.add(body, m.row());
+    m.gap(hero, 8);
+    LinearLayout secActions = m.add(hero, m.row());
     if (launch != null) {
       m.put(
           secActions,
           m.pill(
               ic_open_in_new,
               "Open app",
-              m.panel,
-              m.fg,
+              m.chip,
+              m.onChip,
               () -> {
                 try {
                   m.startActivity(launch);
@@ -356,8 +412,8 @@ final class AppManager extends BaseAdapter {
         m.pill(
             ic_settings,
             "System info",
-            m.panel,
-            m.fg,
+            m.chip,
+            m.onChip,
             () -> {
               try {
                 m.startActivity(
@@ -371,49 +427,56 @@ final class AppManager extends BaseAdapter {
         WRAP,
         1);
 
-    // Metadata card
-    m.gap(body, 14);
-    LinearLayout meta = screen.card(body);
-    m.add(meta, m.one("Package details", 15, m.accent, true));
-    m.gap(meta, 8);
-    DateFormat df = DateFormat.getDateInstance(DateFormat.MEDIUM);
-    StringBuilder info = new StringBuilder();
-    info.append("Version: ").append(verName);
-    if (pi != null) info.append(" (").append(pi.getLongVersionCode()).append(")");
-    info.append("\nTotal APK size: ").append(m.size(entry.size));
-    if (entry.splits > 0) info.append(" (base + ").append(entry.splits).append(" split APKs)");
-    info.append("\nType: ").append(entry.system ? "System application" : "User-installed application");
-    info.append("\nTarget SDK: ").append(entry.info.targetSdkVersion)
-        .append("  ·  Min SDK: ").append(entry.info.minSdkVersion);
+    // Structured package details matching Preferences grouped schema
+    sectionHeader(body, "Package details");
+    List<String[]> rows = new ArrayList<>();
+    rows.add(
+        new String[] {
+          "Version",
+          pi != null ? verName + " (" + pi.getLongVersionCode() + ")" : verName
+        });
+    rows.add(
+        new String[] {
+          "APK size",
+          entry.splits > 0
+              ? m.size(entry.size) + " · " + (entry.splits + 1) + " files"
+              : m.size(entry.size)
+        });
+    rows.add(new String[] {"Type", entry.system ? "System app" : "User app"});
+    rows.add(
+        new String[] {
+          "SDK", "Min " + entry.info.minSdkVersion + " · Target " + entry.info.targetSdkVersion
+        });
     if (pi != null && pi.firstInstallTime > 0) {
-      info.append("\nInstalled: ").append(df.format(new Date(pi.firstInstallTime)));
+      rows.add(new String[] {"Installed", Locales.formatDate(m, pi.firstInstallTime)});
       if (pi.lastUpdateTime > pi.firstInstallTime) {
-        info.append("  ·  Updated: ").append(df.format(new Date(pi.lastUpdateTime)));
+        rows.add(new String[] {"Updated", Locales.formatDate(m, pi.lastUpdateTime)});
       }
     }
-    TextView metaText = m.add(meta, m.label(info.toString(), 14, m.sub, false));
-    metaText.setLineSpacing(m.dp(4), 1);
+    for (int i = 0; i < rows.size(); i++) {
+      detailRow(body, rows.get(i)[0], rows.get(i)[1], i == 0, i == rows.size() - 1);
+    }
 
+    // Permissions card
     if (pi != null && pi.requestedPermissions != null && pi.requestedPermissions.length > 0) {
-      m.gap(body, 12);
-      LinearLayout permCard = screen.card(body);
-      m.add(
-          permCard,
-          m.one("Permissions (" + pi.requestedPermissions.length + ")", 15, m.accent, true));
-      m.gap(permCard, 8);
-      StringBuilder perms = new StringBuilder();
+      sectionHeader(body, "Permissions (" + pi.requestedPermissions.length + ")");
+      LinearLayout permCard = m.add(body, m.col());
+      permCard.setBackground(m.shape(m.blend(m.bg, m.fg, m.dark ? .105f : .067f), 24));
+      m.pad(permCard, 16, 14);
       int cap = Math.min(pi.requestedPermissions.length, 40);
       for (int i = 0; i < cap; i++) {
         String p = pi.requestedPermissions[i];
         if (p.startsWith("android.permission.")) p = p.substring("android.permission.".length());
-        if (i > 0) perms.append('\n');
-        perms.append("• ").append(p);
+        TextView tv = m.add(permCard, m.one(p, 13, m.sub, false));
+        tv.setPadding(0, m.dp(3), 0, m.dp(3));
       }
       if (pi.requestedPermissions.length > cap) {
-        perms.append("\n… and ").append(pi.requestedPermissions.length - cap).append(" more");
+        m.gap(permCard, 4);
+        m.add(
+            permCard,
+            m.one(
+                "… and " + (pi.requestedPermissions.length - cap) + " more", 13, m.accent, true));
       }
-      TextView pt = m.add(permCard, m.label(perms.toString(), 13, m.sub, false));
-      pt.setLineSpacing(m.dp(3), 1);
     }
     Motion.fade(body);
   }
