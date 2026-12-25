@@ -29,6 +29,19 @@
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
   <activity android:name=".DocumentActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:autoRemoveFromRecents="true"/>
+  <activity android:name=".FilePickerActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
+   <intent-filter>
+    <action android:name="android.intent.action.GET_CONTENT"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <category android:name="android.intent.category.OPENABLE"/>
+    <data android:mimeType="*/*"/>
+   </intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.PICK"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <data android:mimeType="*/*"/>
+   </intent-filter>
+  </activity>
   <activity android:name=".AttachmentPlayer" android:exported="true"
       android:launchMode="singleTask" android:taskAffinity="in.sawaransh.lilacfiles.attachment"
       android:autoRemoveFromRecents="true">

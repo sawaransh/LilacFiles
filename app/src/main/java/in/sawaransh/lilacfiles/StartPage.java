@@ -13,7 +13,7 @@ import java.io.File;
 /** Resolve a launch choice only on a fresh launcher start. */
 final class StartPage {
   static String key(Main m) {
-    return m.prefs.getString("startPage", m.prefs.getBoolean("start", false) ? "last" : "home");
+    return "home";
   }
 
   static boolean readable(Main m, File f) {

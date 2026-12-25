@@ -5,6 +5,7 @@ import static in.sawaransh.lilacfiles.R.drawable.*;
 
 import android.app.*;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.net.Uri;
@@ -385,7 +386,6 @@ final class Preferences {
       group(m.getString(R.string.group_files));
       link(ic_settings, m.getString(R.string.general), 1, 2);
       link(ic_tune, m.getString(R.string.behaviour), 0, 10);
-      link(ic_apps, m.getString(R.string.default_apps), 0, 19);
       link(ic_storage, m.getString(R.string.memory_storage), 2, 6);
 
       group(m.getString(R.string.group_privacy));
@@ -512,9 +512,16 @@ final class Preferences {
           Locales.picker(this);
           break;
         case 2:
-          link(ic_home, "Start page", 1, 22);
           link(ic_open_in_browser, m.getString(R.string.language), 2, 25);
-          m.hint(box, Locales.label(m, Locales.savedTag(m)) + "  ·  " + StartPage.description(m));
+          m.hint(box, Locales.label(m, Locales.savedTag(m)));
+          link(ic_apps, m.getString(R.string.default_apps), 0, 19);
+          group("File picker");
+          filePickerToggle(box);
+          m.hint(
+              box,
+              "Let apps use Lilac Files to pick files when they open a file chooser"
+                  + " (ACTION_GET_CONTENT / ACTION_PICK). Android's system DocumentsUI picker"
+                  + " cannot be replaced without root.");
           group("Opening files");
           m.hint(
               box,
@@ -721,6 +728,8 @@ final class Preferences {
         case 10:
           m.navx.toggle(box, "fastScroll", "Fast scroll handle", true);
           m.navx.preferences(box);
+          group("Lilac Videos");
+          VideoSettings.draw(m, box, box);
           break;
         default:
           configure(page == 9);
@@ -774,13 +783,14 @@ final class Preferences {
           new SearchEntry(ic_swipe, "Floating navigation bar & dock", "Navigation bars", "bottom bar fixed labels slide between sections", 5),
           new SearchEntry(ic_tune, "Arrange navigation & browse buttons", "Navigation bars", "customize dock toolbar", 5),
           new SearchEntry(ic_tab, "Tabs & breadcrumbs", "Navigation bars", "folder path close tab bar", 5),
-          new SearchEntry(ic_home, "Start page", "General", "default launch folder category", 22),
           new SearchEntry(ic_open_in_browser, "Language & locale", "General", "translation english hindi spanish french german system", 25),
+          new SearchEntry(ic_apps, "Default apps & built-in viewers", "General", "pdf reader music video player text editor", 19),
+          new SearchEntry(ic_folder_open, "System file picker", "General", "default file selector chooser get content pick", 2),
           new SearchEntry(ic_open_in_new, "Opening files & Android defaults", "General", "manage system apps", 2),
           new SearchEntry(ic_tune, "Fast scroll, sorting & thumbnails", "Behaviour", "remember sort per folder rounded extensions wrap long names", 10),
           new SearchEntry(ic_vertical_split, "Landscape folder tree & dual panel", "Behaviour", "split screen wide tablet", 10),
           new SearchEntry(ic_grid_on, "Pinch to resize grids & pull down", "Behaviour", "gestures hidden files", 10),
-          new SearchEntry(ic_apps, "Default apps & built-in viewers", "Default apps", "pdf reader music video player text editor", 19),
+          new SearchEntry(ic_movie_fill, "Lilac Videos settings", "Behaviour", "gestures brightness volume skip double tap", 10),
           new SearchEntry(ic_storage, "Storage permission & memory cache", "Memory & Storage", "all files access clear thumbnails", 6),
           new SearchEntry(ic_delete, "Auto-delete Bin after 30 days", "Memory & Storage", "trash cleanup recycle", 6),
           new SearchEntry(ic_delete_forever, "Permanent delete (skip Bin)", "Memory & Storage", "erase forever toggle", 6),
@@ -880,6 +890,32 @@ final class Preferences {
     m.frame.setBackgroundColor(m.bg);
     m.updateFooter(false);
     show(4);
+  }
+
+  private void filePickerToggle(LinearLayout host) {
+    ComponentName comp = new ComponentName(m, FilePickerActivity.class);
+    PackageManager pm = m.getPackageManager();
+    int state = pm.getComponentEnabledSetting(comp);
+    boolean enabled =
+        state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            || state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;
+    LinearLayout row = m.add(host, m.row());
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    m.put(row, m.one("Use as system file picker", 15, m.fg, false), 0, WRAP, 1);
+    Switch sw = new Switch(m);
+    sw.setChecked(enabled);
+    sw.setOnCheckedChangeListener(
+        (b, on) -> {
+          pm.setComponentEnabledSetting(
+              comp,
+              on
+                  ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                  : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+              PackageManager.DONT_KILL_APP);
+          m.prefs.edit().putBoolean("systemFilePicker", on).apply();
+          m.toast(on ? "Enabled as file picker" : "Disabled as file picker");
+        });
+    m.put(row, sw, WRAP, WRAP, 0);
   }
 
   void tint(View v, Map<Integer, Integer> colors) {
