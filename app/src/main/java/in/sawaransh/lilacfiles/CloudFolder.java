@@ -807,7 +807,7 @@ final class CloudFolder extends BaseAdapter {
     int icon = folder ? ic_folder_fill : FileIcons.symbol(file, m.symbols[Disk.fileKind(file)]);
     int size = folder ? (tiles ? 70 : 48) : (tiles ? 60 : 40);
     boolean preview =
-        !folder && (doc.flags & FLAG_SUPPORTS_THUMBNAIL) != 0 && m.navx.pref("thumb", true);
+        !folder && (doc.flags & FLAG_SUPPORTS_THUMBNAIL) != 0;
     ImageView image = m.icon(icon, m.accent);
     if (tiles) {
       PreviewFrame header = m.add(row, new PreviewFrame(m, false));

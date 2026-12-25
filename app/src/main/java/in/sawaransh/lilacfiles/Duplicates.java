@@ -974,7 +974,7 @@ final class Duplicates extends BaseAdapter {
     LinearLayout row = m.row();
     m.pad(row, similar ? 7 : 12, similar ? 7 : 12);
     int kind = Disk.fileKind(c.file);
-    boolean preview = kind <= 2 && m.navx.pref("thumb", true);
+    boolean preview = kind <= 2;
     ImageView image =
         m.put(
             row,
@@ -985,7 +985,7 @@ final class Duplicates extends BaseAdapter {
     image.setBackground(m.shape(m.raised, 14));
     m.pad(image, exactPhotos ? 5 : 10, exactPhotos ? 5 : 10);
     if (preview) m.thumb(image, c.file, kind, c.time, c.size);
-    if (kind == 5 && m.navx.pref("thumb", true)) FileIcons.apk(m, image, c.file, c.time, c.size);
+    if (kind == 5) FileIcons.apk(m, image, c.file, c.time, c.size);
     if (similar) {
       image.setContentDescription("Preview " + c.file.getName());
       image.setOnClickListener(v -> preview(c));

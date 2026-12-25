@@ -182,10 +182,33 @@ final class Preferences {
   }
 
   void group(String title) {
+    group(title, null);
+  }
+
+  void group(String title, String info) {
     m.gap(box, 16);
-    TextView text = m.add(box, m.label(title, 16, m.accent, true));
-    m.pad(text, 10, 5);
+    if (info == null || info.isEmpty()) {
+      TextView text = m.add(box, m.label(title, 16, m.accent, true));
+      m.pad(text, 10, 5);
+    } else {
+      LinearLayout row = m.add(box, m.row());
+      row.setGravity(Gravity.CENTER_VERTICAL);
+      TextView text = m.put(row, m.label(title, 16, m.accent, true), 0, WRAP, 1);
+      m.pad(text, 10, 5);
+      ImageView infoBtn = m.put(row, m.icon(ic_info, m.sub), 34, 34, 0);
+      m.pad(infoBtn, 7, 7);
+      infoBtn.setContentDescription("About " + title);
+      m.touch(infoBtn, 0, 17, () -> showInfoPopup(title, info));
+    }
     m.gap(box, 7);
+  }
+
+  void showInfoPopup(String title, String info) {
+    new AlertDialog.Builder(m)
+        .setTitle(title)
+        .setMessage(info)
+        .setPositiveButton("OK", null)
+        .show();
   }
 
   LinearLayout item(int symbol, String name, int position, Runnable run) {
@@ -327,7 +350,9 @@ final class Preferences {
     sc.setBackgroundColor(m.bg);
     if (page == 0) {
       LinearLayout brand = m.add(box, m.col());
-      LinearLayout wordmark = m.add(brand, m.row());
+      FrameLayout headerStack = m.put(brand, new FrameLayout(m), MATCH, WRAP, 0);
+      LinearLayout wordmark = m.row();
+      headerStack.addView(wordmark, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER_VERTICAL));
       boolean inline =
           panel != null
               && m.getResources().getConfiguration().screenWidthDp >= 800
@@ -355,31 +380,28 @@ final class Preferences {
       ImageView searchBtn = m.button(wordmark, ic_search, m.getString(R.string.search_settings), () -> {});
       m.button(wordmark, ic_close, "Close", owner::cancel);
 
-      // Seamless expanding search bar (collapsed by default, opens from search icon)
-      LinearLayout searchWrap = m.put(box, m.row(), MATCH, 48, 0);
-      searchWrap.setBackground(m.shape(m.panel, 28));
-      searchWrap.setElevation(m.dp(4));
+      // Exact same SearchBar morph-reveal animation as the Home search bar
+      SearchBar searchWrap = new SearchBar(m);
       searchWrap.setVisibility(View.GONE);
-      ((LinearLayout.LayoutParams) searchWrap.getLayoutParams()).topMargin = m.dp(8);
-      m.pad(searchWrap, 6, 0);
-      ImageView collapseBtn = m.put(searchWrap, m.icon(ic_arrow_back, m.fg), 36, 36, 0);
-      m.pad(collapseBtn, 8, 8);
-      m.gap(searchWrap, 4);
+      headerStack.addView(
+          searchWrap, new FrameLayout.LayoutParams(MATCH, m.dp(50), Gravity.CENTER_VERTICAL));
+      ImageView collapseBtn = m.button(searchWrap, ic_arrow_back, "Back", () -> {});
       EditText searchInput = m.put(searchWrap, new EditText(m), 0, 48, 1);
       searchInput.setSingleLine(true);
       searchInput.setHint(m.getString(R.string.search_settings));
       searchInput.setTextColor(m.fg);
       searchInput.setHintTextColor(m.sub);
-      searchInput.setTextSize(15);
+      searchInput.setTextSize(16);
       searchInput.setBackground(null);
-      ImageView clearBtn = m.put(searchWrap, m.icon(ic_close, m.sub), 34, 34, 0);
-      m.pad(clearBtn, 7, 7);
+      ImageView clearBtn = m.button(searchWrap, ic_close, "Clear search", () -> searchInput.setText(""));
       clearBtn.setVisibility(View.GONE);
-      m.touch(clearBtn, 0, 17, () -> searchInput.setText(""));
 
       LinearLayout searchResults = m.add(box, m.col());
       searchResults.setVisibility(View.GONE);
       LinearLayout sectionsBox = m.add(box, m.col());
+
+      final float[] anchor = {0f, 0f};
+      final android.animation.ValueAnimator[] activeAnim = {null};
 
       searchBtn.setOnClickListener(
           v -> {
@@ -387,53 +409,86 @@ final class Preferences {
               searchInput.requestFocus();
               return;
             }
+            if (activeAnim[0] != null) activeAnim[0].cancel();
+            int[] at = new int[2], base = new int[2];
+            searchBtn.getLocationInWindow(at);
+            headerStack.getLocationInWindow(base);
+            anchor[0] = at[0] - base[0] + searchBtn.getWidth() / 2f;
+            anchor[1] = at[1] - base[1] + searchBtn.getHeight() / 2f;
+
             searchWrap.setVisibility(View.VISIBLE);
-            searchWrap.setPivotX(searchWrap.getWidth() > 0 ? searchWrap.getWidth() : m.dp(240));
-            searchWrap.setPivotY(m.dp(24));
             if (Motion.enabled()) {
-              searchWrap.setScaleX(0.25f);
-              searchWrap.setAlpha(0f);
-              searchWrap
-                  .animate()
-                  .scaleX(1f)
-                  .alpha(1f)
-                  .setDuration(220)
-                  .setInterpolator(Motion.EASE)
-                  .start();
+              searchBtn.setAlpha(0f);
+              searchWrap.reveal(0f, anchor[0], anchor[1]);
+              android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+              activeAnim[0] = anim;
+              anim.setDuration(300);
+              anim.setInterpolator(Motion.EASE);
+              anim.addUpdateListener(
+                  a -> {
+                    float t = (float) a.getAnimatedValue();
+                    searchWrap.reveal(t, anchor[0], anchor[1]);
+                    wordmark.setAlpha(Math.max(0f, 1f - t * 1.95f));
+                  });
+              anim.addListener(
+                  new android.animation.AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(android.animation.Animator animation) {
+                      wordmark.setVisibility(View.INVISIBLE);
+                      wordmark.setAlpha(1f);
+                      searchBtn.setAlpha(1f);
+                      activeAnim[0] = null;
+                    }
+                  });
+              anim.start();
+            } else {
+              wordmark.setVisibility(View.INVISIBLE);
+              searchWrap.reveal(1f, anchor[0], anchor[1]);
             }
             searchInput.requestFocus();
             android.view.inputmethod.InputMethodManager imm =
                 m.getSystemService(android.view.inputmethod.InputMethodManager.class);
             if (imm != null) imm.showSoftInput(searchInput, 0);
           });
-      m.touch(
-          collapseBtn,
-          0,
-          18,
-          () -> {
+      collapseBtn.setOnClickListener(
+          v -> {
+            if (activeAnim[0] != null) activeAnim[0].cancel();
             searchInput.setText("");
             android.view.inputmethod.InputMethodManager imm =
                 m.getSystemService(android.view.inputmethod.InputMethodManager.class);
             if (imm != null) imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
-            if (Motion.enabled()) {
-              searchWrap
-                  .animate()
-                  .scaleX(0.25f)
-                  .alpha(0f)
-                  .setDuration(160)
-                  .setInterpolator(Motion.EASE)
-                  .withEndAction(
-                      () -> {
-                        searchWrap.setVisibility(View.GONE);
-                        searchWrap.setScaleX(1f);
-                        searchWrap.setAlpha(1f);
-                      })
-                  .start();
-            } else {
-              searchWrap.setVisibility(View.GONE);
-            }
             searchResults.setVisibility(View.GONE);
             sectionsBox.setVisibility(View.VISIBLE);
+            wordmark.setVisibility(View.VISIBLE);
+            if (Motion.enabled()) {
+              searchBtn.setAlpha(0f);
+              wordmark.setAlpha(0f);
+              android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+              activeAnim[0] = anim;
+              anim.setDuration(300);
+              anim.setInterpolator(Motion.EASE);
+              anim.addUpdateListener(
+                  a -> {
+                    float t = (float) a.getAnimatedValue();
+                    searchWrap.reveal(1f - t, anchor[0], anchor[1]);
+                    wordmark.setAlpha(Math.max(0f, (t - 0.23f) / 0.77f));
+                  });
+              anim.addListener(
+                  new android.animation.AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(android.animation.Animator animation) {
+                      searchWrap.setVisibility(View.GONE);
+                      searchWrap.reveal(1f, anchor[0], anchor[1]);
+                      wordmark.setAlpha(1f);
+                      searchBtn.setAlpha(1f);
+                      activeAnim[0] = null;
+                    }
+                  });
+              anim.start();
+            } else {
+              searchWrap.setVisibility(View.GONE);
+              wordmark.setAlpha(1f);
+            }
           });
 
       LinearLayout prevBox = box;
@@ -524,9 +579,8 @@ final class Preferences {
       m.gap(box, 12);
       switch (page) {
         case 1:
-          group("Google Drive");
-          m.hint(
-              box,
+          group(
+              "Google Drive",
               "Choose Drive and your account in the Android file picker. If Drive is missing,"
                   + " install it and sign in first.");
           item(ic_cloud, "Back up a folder", 1, () -> done(() -> m.drive.choose(true)));
@@ -552,12 +606,11 @@ final class Preferences {
                   oldFiles ? 2 : 3,
                   () -> done(() -> Folders.recoverBin(m)));
           }
-          group("Other providers");
-          item(ic_cloud, "Other storage & cloud", 3, m.providers::locations);
-          m.hint(
-              box,
+          group(
+              "Other providers",
               "To back up a file, choose Save a copy to… from its menu. Export important files"
                   + " before uninstalling Lilac.");
+          item(ic_cloud, "Other storage & cloud", 3, m.providers::locations);
           break;
         case 22:
           StartPage.choices(this);
@@ -573,11 +626,20 @@ final class Preferences {
           break;
         case 2:
           group("Preferences");
-          link(ic_open_in_browser, m.getString(R.string.language), 2, 25);
-          link(ic_apps, m.getString(R.string.default_apps), 0, 19);
-          group("System file picker");
+          link(ic_open_in_browser, m.getString(R.string.language), 1, 25);
+          link(ic_apps, m.getString(R.string.default_apps), 2, 19);
+          group(
+              "System file picker",
+              "Lets other apps offer Lilac Files when picking a file (ACTION_GET_CONTENT /"
+                  + " ACTION_PICK). Android's system DocumentsUI picker cannot be replaced without"
+                  + " root.");
           filePickerToggle(box);
-          group("Opening files");
+          group(
+              "Opening files",
+              "Language: "
+                  + Locales.label(m, Locales.savedTag(m))
+                  + ". To make Lilac Files your default viewer, open an attachment in another app"
+                  + " and tap Always.");
           item(
               ic_open_in_new,
               "Manage Android apps",
@@ -590,12 +652,6 @@ final class Preferences {
                   m.toast("Open Apps in Android settings");
                 }
               });
-          m.hint(
-              box,
-              "Language: "
-                  + Locales.label(m, Locales.savedTag(m))
-                  + ". To make Lilac Files your default viewer, open an attachment in another app"
-                  + " and tap Always.");
           break;
         case 3:
           link(ic_lock_fill, "Secure Folder", 1, 13);
@@ -690,7 +746,6 @@ final class Preferences {
         case 5:
           group("Bottom bar");
           m.navx.toggle(box, "floatingDock", "Floating navigation bar", true);
-          m.hint(box, "Turn off to keep the bar fixed at the bottom.");
           m.navx.toggle(box, "dockLabels", "Label the current page", true);
           m.navx.toggle(box, "dockSwipe", "Slide between sections", true);
           group("Arrange buttons");
@@ -720,12 +775,11 @@ final class Preferences {
               1,
               () -> done(() -> m.openDir(m.root)));
           item(ic_tune, "Manage storage permission", 2, () -> done(m::permission));
-          group("Bin");
-          m.navx.toggle(box, BinCleanup.ENABLED, "Auto-delete Bin items after 30 days", true);
-          m.hint(
-              box,
-              "Each item has its own 30 days from when it was moved. Turning this back on"
+          group(
+              "Bin",
+              "Each item has its own 30 days from when it was moved. Turning auto-delete back on"
                   + " permanently deletes overdue items.");
+          m.navx.toggle(box, BinCleanup.ENABLED, "Auto-delete Bin items after 30 days", true);
           m.navx.toggle(
               box, "permanentDeleteDefault", "Default to permanent delete (skip Bin)", false);
           group("Thumbnails");
@@ -751,13 +805,12 @@ final class Preferences {
           if (Updates.STORE) {
             m.hint(box, "Manage updates through F-Droid.");
           } else {
-            group("GitHub updates");
-            updateSwitch("githubCheck", "Update prompts", true);
-            updateSwitch("autoUpdate", "Auto-update", false);
-            m.hint(
-                box,
+            group(
+                "GitHub updates",
                 "Either switch enables a daily check when you open Lilac. Auto-update downloads"
                     + " releases using your current connection. Android asks before installation.");
+            updateSwitch("githubCheck", "Update prompts", true);
+            updateSwitch("autoUpdate", "Auto-update", false);
             m.updates.controls(this);
             item(ic_open_in_new, "View release on GitHub", 2, m.updates::releases);
           }
@@ -782,7 +835,6 @@ final class Preferences {
           Viewers.options(this);
           break;
         case 10:
-          m.navx.toggle(box, "fastScroll", "Fast scroll handle", true);
           m.navx.preferences(box);
           group("Lilac Videos");
           VideoSettings.draw(m, box, box);

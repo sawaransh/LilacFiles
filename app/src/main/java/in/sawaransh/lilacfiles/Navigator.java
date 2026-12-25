@@ -107,29 +107,99 @@ final class Navigator {
   }
 
   float sx, sy;
-  boolean tracking, atTop, pulling;
+  boolean tracking, atTop, pulling, pullArmed;
   ImageView pullIcon;
 
   void releaseGesture() {
+    releaseGesture(false);
+  }
+
+  void releaseGesture(boolean triggered) {
     tracking = pulling = false;
-    if (pullIcon != null) {
-      m.body.getOverlay().remove(pullIcon);
-      pullIcon = null;
+    boolean wasArmed = pullArmed;
+    pullArmed = false;
+    ImageView icon = pullIcon;
+    pullIcon = null;
+    if (icon == null) return;
+    if (!Motion.enabled()) {
+      m.body.getOverlay().remove(icon);
+      return;
+    }
+    icon.animate().cancel();
+    if (triggered && wasArmed) {
+      icon.animate()
+          .scaleX(1.28f)
+          .scaleY(1.28f)
+          .alpha(0f)
+          .setDuration(220)
+          .setInterpolator(new android.view.animation.OvershootInterpolator(2f))
+          .withEndAction(() -> m.body.getOverlay().remove(icon))
+          .start();
+    } else {
+      icon.animate()
+          .translationY(-m.dp(48))
+          .scaleX(0.55f)
+          .scaleY(0.55f)
+          .alpha(0f)
+          .setDuration(200)
+          .setInterpolator(Motion.EASE)
+          .withEndAction(() -> m.body.getOverlay().remove(icon))
+          .start();
     }
   }
 
   void pull(float dy) {
+    boolean useHidden = pref("pullHidden", true);
     if (pullIcon == null) {
-      pullIcon = m.icon(pref("pullHidden", false) ? ic_visibility : ic_refresh, m.onChip);
-      pullIcon.setBackground(m.shape(m.chip, 22));
-      m.pad(pullIcon, 10, 10);
-      int x = (m.body.getWidth() - m.dp(44)) / 2;
-      pullIcon.layout(x, 0, x + m.dp(44), m.dp(44));
+      pullIcon = m.icon(useHidden ? (m.hidden ? ic_visibility_off : ic_visibility) : ic_refresh, m.onChip);
+      pullIcon.setBackground(m.shape(m.chip, 24));
+      m.pad(pullIcon, 11, 11);
+      int size = m.dp(48);
+      int x = (m.body.getWidth() - size) / 2;
+      pullIcon.layout(x, 0, x + size, size);
+      pullIcon.setPivotX(size / 2f);
+      pullIcon.setPivotY(size / 2f);
       m.body.getOverlay().add(pullIcon);
     }
-    float amount = Math.max(0, Math.min(1, dy / m.dp(108)));
-    pullIcon.setTranslationY(m.dp(56 * amount - 44));
-    pullIcon.setRotation((amount - 1) * 180);
+    float threshold = m.dp(88);
+    float progress = (float) Math.tanh(dy / m.dp(105));
+    boolean armed = dy >= threshold;
+    if (armed != pullArmed) {
+      pullArmed = armed;
+      if (armed) m.body.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+      pullIcon.setBackground(m.shape(armed ? m.accent : m.chip, 24));
+      pullIcon.setColorFilter(armed ? m.onAccent : m.onChip);
+      if (useHidden) {
+        pullIcon.setImageResource(
+            armed
+                ? (m.hidden ? ic_visibility_off : ic_visibility)
+                : (m.hidden ? ic_visibility : ic_visibility_off));
+      }
+      if (Motion.enabled()) {
+        pullIcon
+            .animate()
+            .scaleX(armed ? 1.14f : 0.96f)
+            .scaleY(armed ? 1.14f : 0.96f)
+            .setDuration(170)
+            .setInterpolator(new android.view.animation.OvershootInterpolator(2.4f))
+            .start();
+      }
+    }
+    pullIcon.setTranslationY(m.dp(66 * progress - 40));
+    pullIcon.setAlpha(Math.min(1f, 0.25f + progress * 0.95f));
+    if (!armed) {
+      float s = 0.62f + 0.36f * progress;
+      pullIcon.setScaleX(s);
+      pullIcon.setScaleY(s);
+    }
+    if (!useHidden) pullIcon.setRotation((progress - 1f) * 180f);
+    else pullIcon.setRotation(0f);
+  }
+
+  private boolean isListAtTop() {
+    if (m.listView == null || m.listView.getChildCount() == 0) return true;
+    if (m.listView.getFirstVisiblePosition() > 0) return false;
+    return m.listView.getChildAt(0).getTop() >= m.listView.getPaddingTop() - 2;
   }
 
   boolean gesture(MotionEvent e) {
@@ -140,7 +210,7 @@ final class Navigator {
         || m.body == null
         || e.getPointerCount() > 1
         || action == MotionEvent.ACTION_CANCEL) {
-      if (tracking) releaseGesture();
+      if (tracking || pullIcon != null) releaseGesture(false);
       return false;
     }
     if (action == MotionEvent.ACTION_DOWN) {
@@ -149,25 +219,26 @@ final class Navigator {
       int[] a = new int[2];
       m.body.getLocationOnScreen(a);
       tracking = sy >= a[1] && sy < a[1] + m.body.getHeight() && !dual();
-      atTop = m.listView == null || !m.listView.canScrollVertically(-1);
+      atTop = isListAtTop();
       return false;
     }
     if (!tracking) return false;
     float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
-    if (!pulling && Math.max(Math.abs(dx), Math.abs(dy)) > m.dp(12)) {
-      pulling = atTop && dy > Math.abs(dx) * 2;
+    if (!pulling && Math.max(Math.abs(dx), Math.abs(dy)) > m.dp(10)) {
+      pulling = atTop && dy > Math.abs(dx) * 1.35f;
       if (!pulling) tracking = false;
     }
     boolean consumed = pulling;
-    if (action == MotionEvent.ACTION_MOVE && pulling && Motion.enabled()) pull(dy);
+    if (action == MotionEvent.ACTION_MOVE && pulling) pull(dy);
     if (action == MotionEvent.ACTION_UP) {
-      if (pulling && dy > m.dp(108))
+      boolean trigger = pulling && dy >= m.dp(88);
+      if (trigger)
         m.frame.post(
             () -> {
-              if (pref("pullHidden", false)) hidden();
+              if (pref("pullHidden", true)) hidden();
               else m.refreshFiles();
             });
-      releaseGesture();
+      releaseGesture(trigger);
     }
     return consumed;
   }
@@ -232,18 +303,15 @@ final class Navigator {
             m.sort = m.prefs.getInt("sort", 0);
           }
           if (Arrays.asList(
-                  "fastScroll",
                   "autoDual",
                   "splitTree",
                   "tabs",
                   "closeTab",
                   "crumbs",
                   "iconSelect",
-                  "thumb",
-                  "round",
                   "fullName",
                   "extension",
-                  "folderView")
+                  "pullHidden")
               .contains(key)) m.settingsUi.refreshOnClose = true;
         });
   }
@@ -251,19 +319,21 @@ final class Navigator {
   void preferences(LinearLayout b) {
     m.settingsUi.group("Folders");
     toggle(b, "lastFolder", "Back visits previous folder", false);
-    toggle(b, "folderView", "Remember sort order per folder", false);
-    m.settingsUi.group("Landscape");
+    m.settingsUi.group(
+        "Landscape",
+        "Split folder tree shows a folder tree beside your files when browsing one folder in"
+            + " landscape.");
     toggle(b, "splitTree", "Split folder tree", true);
-    m.hint(b, "Show a folder tree beside your files when browsing one folder in landscape.");
     toggle(b, "autoDual", "Dual panel in wide landscape windows", true);
-    m.settingsUi.group("File names & thumbnails");
+    m.settingsUi.group("File names");
     toggle(b, "extension", "Show file extensions", true);
     toggle(b, "fullName", "Wrap long names", false);
-    toggle(b, "thumb", "Show thumbnails", true);
-    toggle(b, "round", "Rounded thumbnails", true);
-    m.settingsUi.group("Gestures");
+    m.settingsUi.group(
+        "Gestures",
+        "When pull down to toggle hidden files is enabled, the duplicate eye button is hidden from"
+            + " the top toolbar.");
     toggle(b, "pinchGrid", "Pinch to resize grids", true);
-    toggle(b, "pullHidden", "Pull down to toggle hidden files", false);
+    toggle(b, "pullHidden", "Pull down to toggle hidden files", true);
   }
 
   void drawer() {
@@ -329,7 +399,7 @@ final class Navigator {
   }
 
   String sortKey() {
-    return pref("folderView", false) && m.page == 1 ? "sort:" + m.dir : "sort";
+    return m.page == 1 ? "sort:" + m.dir : "sort";
   }
 
   boolean denyAuto;

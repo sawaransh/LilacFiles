@@ -176,7 +176,7 @@ final class FileCell extends LinearLayout {
     image.setScaleType(ImageView.ScaleType.FIT_CENTER);
     image.setImageResource(folder ? ic_folder_fill : FileIcons.symbol(f, m.symbols[k]));
     image.setColorFilter(folder ? m.accent : m.tints[k]);
-    previewKind = m.navx.pref("thumb", true) && k >= 0 && k <= 2 && m.page != 3 ? k : -1;
+    previewKind = k >= 0 && k <= 2 && m.page != 3 ? k : -1;
     previewModified = modified;
     previewLength = length;
     if (tile) PreviewFrame.fit(image, previewKind >= 0, m.dp(70));
@@ -192,12 +192,12 @@ final class FileCell extends LinearLayout {
             ? m.shape(m.pastels[k], 0)
             : folder
                 ? null
-                : m.shape(m.pastels[k], m.navx.pref("round", true) ? (tile ? 22 : 16) : 1));
+                : m.shape(m.pastels[k], tile ? 22 : 16));
     int inset = folder ? 3 : tile ? 16 : 11;
     m.pad(image, inset, inset);
     updateMetadata();
     if (previewKind >= 0 && (image.getWidth() > 0 || k == 2)) requestPreview();
-    if (k == 5 && m.navx.pref("thumb", true) && m.page != 3)
+    if (k == 5 && m.page != 3)
       thumbnail = FileIcons.apk(m, image, f, modified, length);
     if (selectable && m.page == 1) {
       if (!tile || m.navx.dual()) m.navx.drag(image, f);

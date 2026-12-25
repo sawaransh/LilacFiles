@@ -7,11 +7,13 @@ import android.content.res.ColorStateList;
 import android.graphics.drawable.*;
 import android.view.*;
 import android.widget.*;
+import java.io.File;
 import java.util.StringJoiner;
 
 /** Search has its own order. File type choices stay on screen and combine as a union. */
 final class SearchControls extends LinearLayout {
   private static final String[] FIELDS = {"Name", "Modified", "Size", "Type"};
+  static final String[] GROUPS = {"None", "Type", "Date", "Size"};
   private static final int[] DAYS = {0, 1, 7, 30, 90, 365};
   private static final String[] DATES = {
     "Any time", "24 hours", "7 days", "30 days", "90 days", "1 year"
@@ -41,6 +43,32 @@ final class SearchControls extends LinearLayout {
 
   static int sortMode(Main m) {
     return m.prefs.getInt(sortKey(m), m.tools.preset == 1 ? 2 : 0);
+  }
+
+  static int groupMode(Main m) {
+    return m.prefs.getInt("groupBy", 0);
+  }
+
+  static int groupBucket(File f, boolean isDir, int groupBy, long now) {
+    if (groupBy == 1) return isDir ? -1 : Disk.kind(f);
+    if (groupBy == 2) {
+      long age = Math.max(0L, now - f.lastModified());
+      if (age < 86400000L) return 0; // Today
+      if (age < 2L * 86400000L) return 1; // Yesterday
+      if (age < 7L * 86400000L) return 2; // This week
+      if (age < 30L * 86400000L) return 3; // This month
+      if (age < 365L * 86400000L) return 4; // This year
+      return 5; // Older
+    }
+    if (groupBy == 3) {
+      if (isDir) return 0;
+      long len = f.length();
+      if (len < 102400L) return 1; // < 100 KB
+      if (len < 10L * 1024 * 1024) return 2; // < 10 MB
+      if (len < 100L * 1024 * 1024) return 3; // < 100 MB
+      return 4; // >= 100 MB
+    }
+    return isDir ? 0 : 1;
   }
 
   SearchControls(Main activity, ImageView filter) {
@@ -208,7 +236,7 @@ final class SearchControls extends LinearLayout {
   private void sorting() {
     m.hideKeyboard();
     int current = sortMode(m);
-    LinearLayout box = m.sheet("Sort by");
+    LinearLayout box = m.sheet("Sort & group");
     sortOptions(
         m,
         box,
@@ -222,23 +250,28 @@ final class SearchControls extends LinearLayout {
 
   static void sortOptions(
       Main m, LinearLayout box, int current, Runnable close, java.util.function.IntConsumer apply) {
+    int prevGroup = groupMode(m);
     Choices field = new Choices(m, box, FIELDS, 2, current % 4);
     m.section(box, "Order");
     Choices direction =
         new Choices(
             m, box, new String[] {"Ascending", "Descending"}, 2, descending(current) ? 1 : 0);
+    m.section(box, "Group by");
+    Choices group = new Choices(m, box, GROUPS, 2, prevGroup);
     m.gap(box, 18);
     m.add(
         box,
         m.pill(
             ic_check,
-            "Apply sort",
+            "Apply",
             m.accent,
             m.onAccent,
             () -> {
               close.run();
               int next = mode(field.selected, direction.selected == 1);
-              if (current != next) apply.accept(next);
+              int nextGroup = group.selected;
+              if (nextGroup != prevGroup) m.prefs.edit().putInt("groupBy", nextGroup).apply();
+              if (current != next || nextGroup != prevGroup) apply.accept(next);
             }));
   }
 

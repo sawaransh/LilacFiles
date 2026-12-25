@@ -106,7 +106,7 @@ final class FastScroll {
   FastScroll(Main m, AbsListView v) {
     this.m = m;
     view = v;
-    enabled = m.navx.pref("fastScroll", true);
+    enabled = true;
     if (!enabled) return;
     v.setVerticalScrollBarEnabled(false);
     ink.setTextSize(m.dp(14));

@@ -897,7 +897,7 @@ public class Main extends Activity {
     if (gallery()) {
       grid = prefs.getBoolean("mediaGrid", true);
       sort = prefs.getInt("mediaSort", 1);
-    } else if (leavingGallery || navx.pref("folderView", false)) {
+    } else if (leavingGallery || page == 1) {
       grid = prefs.getBoolean("grid", false);
       sort = prefs.getInt(navx.sortKey(), prefs.getInt("sort", 0));
     }
@@ -1114,10 +1114,10 @@ public class Main extends Activity {
             side.contentWidth(),
             layout.key(),
             previewHome,
-            navx.pref("thumb", true),
+            true,
             navx.pref("extension", true),
             navx.pref("fullName", false),
-            navx.pref("round", true));
+            true);
     int theme = homePalette();
     homeIndex.request(this);
     if (sameScope && homeScroll != null && homeTheme == theme && homeOptions == options) {
@@ -1690,8 +1690,13 @@ public class Main extends Activity {
       tools.setVisibility(selecting ? View.GONE : View.VISIBLE);
       rangeRow.setVisibility(selecting ? View.VISIBLE : View.GONE);
       pad(tools, 12, 5);
+      int groupBy = SearchControls.groupMode(this);
       String txt =
-          page == 3 ? "Empty bin" : page == 4 && category < 0 ? "Newest first" : SORT[sort];
+          page == 3
+              ? "Empty bin"
+              : page == 4 && category < 0
+                  ? "Newest first"
+                  : SORT[sort] + (groupBy > 0 ? " · " + SearchControls.GROUPS[groupBy] : "");
       LinearLayout sortSlot = put(tools, row(), 0, WRAP, 1);
       gap(tools, 6);
       LinearLayout sortButton =
@@ -1717,7 +1722,7 @@ public class Main extends Activity {
               grid ? ic_view_list : ic_grid_view,
               grid ? "List view" : "Grid view",
               this::changeLayout);
-      if (page == 1) {
+      if (page == 1 && !navx.pref("pullHidden", true)) {
         ImageView reveal =
             button(views, hidden ? ic_visibility : ic_visibility_off, "Hidden files", navx::hidden);
         reveal.setSelected(hidden);
@@ -2083,6 +2088,8 @@ public class Main extends Activity {
                                       f.getParentFile().lastModified())
                                   : f.lastModified());
                   }
+                int groupBy = SearchControls.groupMode(this);
+                long nowMs = System.currentTimeMillis();
                 Comparator<File> name =
                     Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER);
                 Comparator<File> order =
@@ -2093,7 +2100,8 @@ public class Main extends Activity {
                             : Comparator.<File>comparingLong(meta::get).reversed();
                 if (mode >= 4) order = order.reversed();
                 data.sort(
-                    Comparator.<File>comparingInt(f -> dirs.contains(f) ? 0 : 1)
+                    Comparator.<File>comparingInt(
+                            f -> SearchControls.groupBucket(f, dirs.contains(f), groupBy, nowMs))
                         .thenComparing(order)
                         .thenComparing(name)
                         .thenComparing(File::getPath));
@@ -2757,19 +2765,17 @@ public class Main extends Activity {
       toast("Recent files are always sorted by date");
       return;
     }
-    LinearLayout l = sheet("Sort by");
-    for (int i = 0; i < SORT.length; i++) {
-      int n = i;
-      option(
-          l,
-          n == sort ? ic_check_circle_fill : ic_radio_button_unchecked,
-          SORT[i],
-          () -> {
-            sort = n;
-            prefs.edit().putInt(gallery() ? "mediaSort" : navx.sortKey(), sort).apply();
-            render();
-          });
-    }
+    LinearLayout l = sheet("Sort & group");
+    SearchControls.sortOptions(
+        this,
+        l,
+        sort,
+        this::close,
+        next -> {
+          sort = next;
+          prefs.edit().putInt(gallery() ? "mediaSort" : navx.sortKey(), sort).apply();
+          render();
+        });
   }
 
   void options() {
@@ -2780,7 +2786,7 @@ public class Main extends Activity {
     LinearLayout l = sheet("Options");
     if (side.shortWindow()) {
       option(l, ic_refresh, "Refresh", this::refreshFiles);
-      if (page == 1)
+      if (page == 1 && !navx.pref("pullHidden", true))
         option(
             l,
             hidden ? ic_visibility : ic_visibility_off,
@@ -2947,6 +2953,12 @@ public class Main extends Activity {
     hint(l, "Organize");
     option(l, ic_star, stars().contains(f.getPath()) ? "Remove star" : "Star", () -> star(one));
     option(l, ic_edit, "Rename", () -> renameFile(f));
+    boolean isHiddenFile = f.getName().startsWith(".");
+    option(
+        l,
+        isHiddenFile ? ic_visibility : ic_visibility_off,
+        isHiddenFile ? "Unhide" : "Hide",
+        () -> toggleHideFile(f));
     option(l, ic_content_copy, "Copy to…", () -> chooseDestination(one, false));
     option(l, ic_drive_file_move, "Move to…", () -> chooseDestination(one, true));
     if (dialog instanceof MediaStage) {
@@ -3058,6 +3070,27 @@ public class Main extends Activity {
             stage.confirmDelete();
           });
     } else option(l, ic_delete, "Move to bin", () -> remove(one, false));
+  }
+
+  void toggleHideFile(File f) {
+    File parent = f.getParentFile();
+    if (parent == null) return;
+    String name = f.getName();
+    boolean currentlyHidden = name.startsWith(".");
+    String targetName = currentlyHidden ? name.substring(1) : "." + name;
+    if (targetName.isEmpty()) return;
+    File dest = new File(parent, targetName);
+    if (dest.exists()) {
+      toast("A file named " + targetName + " already exists");
+      return;
+    }
+    if (f.renameTo(dest)) {
+      clearSelection();
+      refresh();
+      toast(currentlyHidden ? "Unhidden " + targetName : "Hidden " + name);
+    } else {
+      toast("Could not update visibility");
+    }
   }
 
   void star(List<File> files) {

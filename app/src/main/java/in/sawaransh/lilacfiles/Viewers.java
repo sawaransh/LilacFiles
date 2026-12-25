@@ -88,8 +88,6 @@ final class Viewers {
       m.put(row, label, Main.WRAP, Main.WRAP, 0);
       m.put(row, m.icon(ic_chevron_right, m.sub), 18, 18, 0);
     }
-    ui.group("Lilac Video");
-    VideoSettings.draw(m, ui.box, ui.box);
   }
 
   static void option(Preferences ui, String value, String name, int pos) {
