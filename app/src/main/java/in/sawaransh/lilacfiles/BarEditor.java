@@ -30,7 +30,7 @@ final class BarEditor {
             : "Drag the handles to reorder. Home and Browse stay available.");
     m.add(screen.box, list);
     for (int id : enabled) row(list, id, true);
-    int[] choices = tools ? Dock.allTools : new int[] {0, 1, 2, 3, 4};
+    int[] choices = tools ? Dock.allTools : Dock.mainDestinations;
     if (enabled.size() < choices.length) screen.group("Available");
     for (int id : choices) if (!enabled.contains(id)) row(screen.box, id, false);
     m.gap(screen.box, 12);
@@ -40,7 +40,7 @@ final class BarEditor {
         3,
         () -> {
           enabled.clear();
-          for (int id : tools ? Dock.browse : new int[] {0, 1, 2, 3, 4}) enabled.add(id);
+          for (int id : tools ? Dock.browse : Dock.mainDestinations) enabled.add(id);
           save();
         });
   }
@@ -82,7 +82,7 @@ final class BarEditor {
     toggle.setOnClickListener(
         v -> {
           if (on && enabled.size() == 1
-              || !on && enabled.size() == (tools ? Dock.MAX_TOOLS : 5)) {
+              || !on && enabled.size() == (tools ? Dock.MAX_TOOLS : Dock.mainDestinations.length)) {
             toggle.setChecked(on);
             m.toast(on ? "Keep at least one tool" : "Turn off a tool before adding another");
             return;

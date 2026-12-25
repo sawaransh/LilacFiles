@@ -940,6 +940,7 @@ final class Preferences {
           new SearchEntry(ic_visibility, "Show hidden files", "Privacy & Security", "dotfiles", 3),
           new SearchEntry(ic_download, "Background file transfers & notifications", "Background activity", "keep music playing photo scans", 20),
           new SearchEntry(ic_folder_data, "Google Drive backup & restore", "Data & Backup", "zip export import cloud connected folders", 1),
+          new SearchEntry(ic_toolbox, "Toolbox & optional modules", "Advanced", "enable disable audit manage tools features", 24),
           new SearchEntry(ic_wifi, "Network & sharing (Wi-Fi, QR, FTP, WebDAV)", "Advanced", "wireless browser share remote server", 24),
           new SearchEntry(ic_folder_zip, "Extended archives (TAR, TGZ, AES-256 .lzip)", "Advanced", "encrypted password archive", 24),
           new SearchEntry(ic_compare_arrows, "Folder comparison & text diff", "Advanced", "sync missing files sha256", 24),

@@ -207,10 +207,11 @@ final class FileCell extends LinearLayout {
     }
     image.setBackground(
         tile && previewKind >= 0
-            ? m.shape(m.pastels[k], 0)
+            ? m.shape(m.pastels[k], 18)
             : folder
                 ? null
                 : m.shape(m.pastels[k], tile ? 22 : 14));
+    if (tile && previewKind >= 0) image.setClipToOutline(true);
     int inset = folder ? 2 : tile ? 15 : 10;
     m.pad(image, inset, inset);
     updateMetadata();

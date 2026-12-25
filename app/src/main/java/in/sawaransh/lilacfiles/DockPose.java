@@ -8,7 +8,7 @@ final class DockPose {
       y = new float[x.length],
       alpha = new float[x.length];
   final int[] color = new int[x.length];
-  final float[] label = new float[Dock.pages.length], size = new float[label.length];
+  final float[] label = new float[Dock.icons.length], size = new float[label.length];
   float width, focus, radius, opacity;
   int centerAction = -1;
 

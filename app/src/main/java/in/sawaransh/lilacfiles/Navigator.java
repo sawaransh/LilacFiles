@@ -377,6 +377,7 @@ final class Navigator {
       }
     }
     m.hint(b, "Tools");
+    m.option(b, ic_toolbox, "Toolbox", () -> m.go(7));
     m.option(b, ic_storage, "Storage cleaner", m.tools::insights);
     if (Modules.installed(m, Modules.CONNECT))
       m.option(

@@ -84,6 +84,7 @@ public class Main extends Activity {
 
   final Organize organize = new Organize(this);
   final Secure secure = new Secure(this);
+  final Toolbox toolbox = new Toolbox(this);
   final Preferences settingsUi = new Preferences(this);
   float sectionX, sectionY;
   boolean sectionSwipe, sectionDragging;
@@ -885,7 +886,7 @@ public class Main extends Activity {
     dockMotion.reset();
     brand = null;
     if (page != 0 || !all) previewHome = false;
-    if (!all && page != 6) page = 0;
+    if (!all && page != 6 && page != 7) page = 0;
     if (navx.tracking) navx.releaseGesture();
     epoch++;
     if (loading != null) loading.cancel(true);
@@ -919,6 +920,7 @@ public class Main extends Activity {
     else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     side.bind();
     if (page == 6) secure.show();
+    else if (page == 7) toolbox.show();
     else if (page == 0) home();
     else explorer();
     browseExtras = null;

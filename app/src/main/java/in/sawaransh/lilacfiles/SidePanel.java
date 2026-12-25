@@ -264,6 +264,7 @@ final class SidePanel {
     item(ic_lock_fill, "Secure", local && m.page == 6, () -> m.go(6));
     item(ic_delete, "Bin", local && m.page == 3, () -> m.go(3));
     section("Tools");
+    item(ic_toolbox, "Toolbox", local && m.page == 7, () -> m.go(7));
     item(ic_storage, "Storage cleaner", false, m.tools::insights);
     if (Modules.installed(m, Modules.CONNECT))
       item(

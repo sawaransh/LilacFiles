@@ -13,6 +13,17 @@ import java.util.Arrays;
 /** A continuous page coordinate drives the indicator, label reveal and icon positions. */
 final class Dock extends LinearLayout {
   static final int[] pages = {0, 1, 6, 2, 3};
+  static final int[] mainDestinations = {0, 1, 21, 2, 3, 4};
+
+  static int destinationPage(int id) {
+    if (id == 21) return 7;
+    return id >= 0 && id < pages.length ? pages[id] : -1;
+  }
+
+  static boolean isDestination(int id) {
+    return destinationPage(id) >= 0;
+  }
+
   static final int[] icons = {
     ic_home_fill,
     ic_folder_open,
@@ -34,7 +45,8 @@ final class Dock extends LinearLayout {
     ic_sync,
     ic_history,
     ic_delete_forever,
-    ic_check_box
+    ic_check_box,
+    ic_toolbox
   };
   static final String[] labels = {
     "Home",
@@ -57,7 +69,8 @@ final class Dock extends LinearLayout {
     "Invert",
     "Restore",
     "Delete permanently",
-    "Select files"
+    "Select files",
+    "Toolbox"
   };
   static final int[] fileActions = {13, 15, 7, 4, 14};
   static final int[] binActions = {16, 7, 17, 18, 19};
@@ -65,27 +78,31 @@ final class Dock extends LinearLayout {
   static final int MAX_TOOLS = 7;
   static final String TOOL_KEY = "browseSlot";
 
-  static final int[] allTools = {0, 13, 20, 10, 6, 14, 4, 7, 5, 9, 11, 12};
+  static final int[] allTools = {0, 13, 20, 10, 6, 21, 14, 4, 7, 5, 9, 11, 12};
 
   static String key(boolean tools) {
     return tools ? "browseLayout" : "mainLayout";
   }
 
   static int[] order(Main m, boolean tools) {
-    int[] defaults = tools ? browse : new int[] {0, 1, 2, 3, 4};
+    int[] defaults = tools ? browse : mainDestinations;
     String saved = m.prefs.getString(key(tools), null);
     if (tools
         && ("0,13,6,7,4,14".equals(saved) || "0,13,10,6,7,14,4".equals(saved)))
       return browse.clone();
+    if (!tools && "0,1,2,3,4".equals(saved)) return mainDestinations.clone();
     if (saved == null) {
       if (tools && !m.prefs.contains(TOOL_KEY + 0)) return browse.clone();
-      int[] previous = tools ? new int[] {0, 13, 6, 7, 4, 14} : defaults.clone();
+      if (!tools && !m.prefs.contains("dest0")) return mainDestinations.clone();
+      int[] previous = tools ? new int[] {0, 13, 6, 7, 4, 14} : new int[] {0, 1, 2, 3, 4};
       for (int i = 0; i < previous.length; i++)
         previous[i] = m.prefs.getInt((tools ? TOOL_KEY : "dest") + i, previous[i]);
       if (tools
           && (Arrays.equals(previous, new int[] {0, 13, 6, 7, 4, 14})
               || Arrays.equals(previous, new int[] {0, 13, 10, 6, 7, 14, 4})))
         return browse.clone();
+      if (!tools && Arrays.equals(previous, new int[] {0, 1, 2, 3, 4}))
+        return mainDestinations.clone();
       if (!contains(previous, 8)) return previous;
       int[] kept = Arrays.stream(previous).filter(id -> id != 8).toArray();
       return kept.length == 0 ? defaults.clone() : kept;
@@ -98,10 +115,10 @@ final class Dock extends LinearLayout {
               .distinct()
               .toArray();
       if (result.length < (tools ? 1 : 2)
-          || result.length > (tools ? MAX_TOOLS : defaults.length))
+          || result.length > (tools ? MAX_TOOLS : mainDestinations.length))
         return defaults.clone();
       for (int id : result)
-        if (tools ? !contains(allTools, id) : id < 0 || id >= pages.length) return defaults.clone();
+        if (tools ? !contains(allTools, id) : !isDestination(id)) return defaults.clone();
       if (!tools && (!contains(result, 0) || !contains(result, 1))) return defaults.clone();
       return result;
     } catch (NumberFormatException e) {
@@ -116,14 +133,14 @@ final class Dock extends LinearLayout {
 
   static int position(Main m) {
     int[] order = order(m, false);
-    for (int i = 0; i < order.length; i++) if (pages[order[i]] == m.page) return i;
+    for (int i = 0; i < order.length; i++) if (destinationPage(order[i]) == m.page) return i;
     return 0;
   }
 
   static void navigate(Main m, int index) {
     int[] visible = order(m, false);
     if (index < 0 || index >= visible.length) return;
-    int page = pages[visible[index]];
+    int page = destinationPage(visible[index]);
     if (page == m.page) return;
     int direction = Integer.compare(index, position(m));
     m.navx.remember();
@@ -217,9 +234,10 @@ final class Dock extends LinearLayout {
   // width.
   @Override
   protected void onMeasure(int w, int h) {
+    int cap = m.dp(destinations.length >= 6 ? 376 : 360);
     super.onMeasure(
         MeasureSpec.makeMeasureSpec(
-            expand(Math.min(m.dp(360), MeasureSpec.getSize(w)), MeasureSpec.getSize(w)),
+            expand(Math.min(cap, MeasureSpec.getSize(w)), MeasureSpec.getSize(w)),
             MeasureSpec.EXACTLY),
         h);
   }
@@ -229,9 +247,11 @@ final class Dock extends LinearLayout {
   }
 
   float navWidth() {
+    int perItem = destinations.length >= 6 ? 45 : 50;
     return expand(
         Math.min(
-            getWidth(), m.dp(Math.max(260, 10 + 50 * destinations.length + (captions ? 58 : 0)))),
+            getWidth(),
+            m.dp(Math.max(260, 10 + perItem * destinations.length + (captions ? 58 : 0)))),
         Math.min(getWidth(), m.dp(640)));
   }
 
@@ -243,8 +263,9 @@ final class Dock extends LinearLayout {
   }
 
   float extra() {
+    int perItem = destinations.length >= 6 ? 43 : 48;
     return captions
-        ? Math.min(m.dp(58), Math.max(0, navWidth() - m.dp(10 + 48 * destinations.length)))
+        ? Math.min(m.dp(58), Math.max(0, navWidth() - m.dp(10 + perItem * destinations.length)))
         : 0;
   }
 
@@ -372,7 +393,7 @@ final class Dock extends LinearLayout {
       float alpha = current.alpha[id];
       if (alpha <= 0) continue;
       float cx = center + sign * current.x[id];
-      if (id < pages.length && current.label[id] > 0) {
+      if (isDestination(id) && current.label[id] > 0) {
         text.setTextSize(current.size[id]);
         text.setColor(m.dockMotion.onHighlight);
         text.setAlpha(Math.round(255 * current.label[id]));
@@ -548,6 +569,9 @@ final class Dock extends LinearLayout {
       case 20:
         if (m.selecting) m.clearSelection();
         else m.beginSelect();
+        break;
+      case 21:
+        m.go(7);
         break;
       case 14:
         if (!m.selected.isEmpty()) m.selectionOptions();
