@@ -44,6 +44,7 @@ final class Preferences {
     m.close();
     ScrollView content = new ScrollView(m);
     FrameLayout host = new FrameLayout(m);
+    host.setBackgroundColor(m.bg);
     host.addView(content, new FrameLayout.LayoutParams(MATCH, MATCH));
     if (landscape) {
       panel = new SidePanel(m);
@@ -99,7 +100,7 @@ final class Preferences {
     m.dialog = dialog;
     dialog.setContentView(host);
     Window window = dialog.getWindow();
-    window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+    window.setBackgroundDrawable(new ColorDrawable(m.bg));
     window.setLayout(MATCH, MATCH);
     window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
     window.setDecorFitsSystemWindows(false);
@@ -349,22 +350,71 @@ final class Preferences {
           inline ? 0 : 1);
       if (inline) m.gap(wordmark, 10);
       m.button(wordmark, ic_close, "Close", owner::cancel);
-      if (panel == null) group("Data & Backup");
-      else m.gap(box, 16);
-      link(ic_folder_data, "Data & Backup", 3, 1);
-      group(panel == null ? "Settings" : "Preferences");
-      link(ic_settings, "General", 1, 2);
+
+      m.gap(box, 14);
+      LinearLayout searchWrap = m.put(box, m.row(), MATCH, 48, 0);
+      searchWrap.setBackground(m.shape(m.panel, 24));
+      m.pad(searchWrap, 14, 0);
+      m.put(searchWrap, m.icon(ic_search, m.sub), 20, 20, 0);
+      m.gap(searchWrap, 10);
+      EditText searchInput = m.put(searchWrap, new EditText(m), 0, 48, 1);
+      searchInput.setSingleLine(true);
+      searchInput.setHint("Search settings…");
+      searchInput.setTextColor(m.fg);
+      searchInput.setHintTextColor(m.sub);
+      searchInput.setTextSize(15);
+      searchInput.setBackground(null);
+      ImageView clearBtn = m.put(searchWrap, m.icon(ic_close, m.sub), 34, 34, 0);
+      m.pad(clearBtn, 7, 7);
+      clearBtn.setVisibility(View.GONE);
+      m.touch(clearBtn, 0, 17, () -> searchInput.setText(""));
+
+      LinearLayout searchResults = m.add(box, m.col());
+      searchResults.setVisibility(View.GONE);
+      LinearLayout sectionsBox = m.add(box, m.col());
+
+      LinearLayout prevBox = box;
+      box = sectionsBox;
+      group("Appearance & Layout");
+      link(ic_palette, "Look & Feel", 1, 4);
       link(ic_grid_view, "Home layout", 0, 14);
-      link(ic_fingerprint, "Privacy & Security", 0, 3);
-      link(ic_palette, "Look & Feel", 0, 4);
-      link(ic_swipe, "Navigation bars", 0, 5);
-      link(ic_apps, "Default apps", 0, 19);
-      link(ic_download, "Background activity", 0, 20);
+      link(ic_swipe, "Navigation bars", 2, 5);
+
+      group("Files & Browsing");
+      link(ic_settings, "General", 1, 2);
       link(ic_tune, "Behaviour", 0, 10);
-      link(ic_storage, "Memory & Storage", 0, 6);
+      link(ic_apps, "Default apps", 0, 19);
+      link(ic_storage, "Memory & Storage", 2, 6);
+
+      group("Privacy, Sync & Tools");
+      link(ic_fingerprint, "Privacy & Security", 1, 3);
+      link(ic_download, "Background activity", 0, 20);
+      link(ic_folder_data, "Data & Backup", 0, 1);
       link(ic_tune, "Advanced", 2, 24);
+
       group(Updates.STORE ? "About" : "About & Updates");
       link(ic_info, Updates.STORE ? "About" : "About & GitHub updates", 3, 7);
+      box = prevBox;
+
+      searchInput.addTextChangedListener(
+          new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+            public void afterTextChanged(android.text.Editable e) {
+              String q = e.toString().trim().toLowerCase(Locale.ROOT);
+              clearBtn.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
+              if (q.isEmpty()) {
+                searchResults.setVisibility(View.GONE);
+                sectionsBox.setVisibility(View.VISIBLE);
+                return;
+              }
+              sectionsBox.setVisibility(View.GONE);
+              searchResults.setVisibility(View.VISIBLE);
+              renderSearchResults(searchResults, q);
+            }
+          });
     } else {
       LinearLayout h = m.add(box, m.row());
       m.button(h, ic_arrow_back, "Settings", this::back);
@@ -510,7 +560,7 @@ final class Preferences {
           }
           group("Colours");
           if (m.prefs.getInt("mode", 0) == 4)
-            m.hint(box, "Monochrome pauses phone colours until you switch themes.");
+            m.hint(box, "Monochrome pauses phone and accent colours until you switch themes.");
           else {
             boolean dyn = m.navx.pref("dyn", false);
             item(
@@ -521,6 +571,49 @@ final class Preferences {
                   m.prefs.edit().putBoolean("dyn", !dyn).apply();
                   recolor();
                 });
+            if (!dyn) {
+              m.gap(box, 8);
+              m.hint(box, "Accent colour");
+              int currentAccent =
+                  Math.max(
+                      0,
+                      Math.min(
+                          Main.ACCENT_NAMES.length - 1, m.prefs.getInt("accentColor", 0)));
+              for (int r = 0; r < 2; r++) {
+                LinearLayout row = m.add(box, m.row());
+                for (int c = 0; c < 4; c++) {
+                  final int idx = r * 4 + c;
+                  if (c > 0) m.gap(row, 6);
+                  boolean active = idx == currentAccent;
+                  int swatch = m.dark ? Main.ACCENTS_DARK[idx] : Main.ACCENTS_LIGHT[idx];
+                  int ink =
+                      m.amoled()
+                          ? 0xff161616
+                          : m.dark ? Main.ON_ACCENTS_DARK[idx] : Color.WHITE;
+                  LinearLayout chip = m.put(row, m.row(), 0, 44, 1);
+                  chip.setGravity(Gravity.CENTER);
+                  if (active) {
+                    m.put(chip, m.icon(ic_check, ink), 16, 16, 0);
+                    m.gap(chip, 4);
+                  }
+                  m.put(
+                      chip,
+                      m.one(Main.ACCENT_NAMES[idx], 12, active ? ink : m.fg, true),
+                      WRAP,
+                      WRAP,
+                      0);
+                  m.touch(
+                      chip,
+                      active ? swatch : m.blend(m.panel, swatch, m.dark ? .28f : .22f),
+                      18,
+                      () -> {
+                        m.prefs.edit().putInt("accentColor", idx).apply();
+                        recolor();
+                      });
+                }
+                m.gap(box, 6);
+              }
+            }
           }
           m.navx.toggle(box, "wideMedia", "Black media background", true);
           break;
@@ -563,6 +656,8 @@ final class Preferences {
               box,
               "Each item has its own 30 days from when it was moved. Turning this back on"
                   + " permanently deletes overdue items.");
+          m.navx.toggle(
+              box, "permanentDeleteDefault", "Default to permanent delete (skip Bin)", false);
           group("Thumbnails");
           item(
               ic_delete,
@@ -579,8 +674,10 @@ final class Preferences {
           group("What’s new in this version");
           m.hint(
               box,
-              "Hold and drag SD cards, USB drives and connected folders into any order below"
-                  + " Internal storage. Pinned drives keep their place even when disconnected.");
+              "Full-screen workspaces for App Manager, Network & sharing, Folder comparison, and"
+                  + " readers; reorganized Settings with instant search and 8 accent colours;"
+                  + " custom Starred order, 16 folder icons, permanent delete toggle, and instant"
+                  + " cold-start loading.");
           if (Updates.STORE) {
             m.hint(box, "Manage updates through F-Droid.");
           } else {
@@ -647,6 +744,99 @@ final class Preferences {
     }
   }
 
+  private static final class SearchEntry {
+    final int icon, page;
+    final String title, section, keywords;
+
+    SearchEntry(int icon, String title, String section, String keywords, int page) {
+      this.icon = icon;
+      this.title = title;
+      this.section = section;
+      this.keywords = (title + " " + section + " " + keywords).toLowerCase(Locale.ROOT);
+      this.page = page;
+    }
+  }
+
+  private static final List<SearchEntry> SEARCH_INDEX =
+      Arrays.asList(
+          new SearchEntry(ic_palette, "Theme (System, Light, Dark, AMOLED)", "Look & Feel", "monochrome black night mode", 4),
+          new SearchEntry(ic_palette, "Accent colour & Phone colours", "Look & Feel", "dynamic material you lilac ocean emerald rose amber coral indigo teal", 4),
+          new SearchEntry(ic_movie_fill, "Black media background", "Look & Feel", "video photo surround", 4),
+          new SearchEntry(ic_grid_view, "Home layout & sections", "Home layout", "reorder starred categories quick access recent files count", 14),
+          new SearchEntry(ic_star_fill, "Order starred items on Home", "Home layout", "favourites bookmarks custom order", 14),
+          new SearchEntry(ic_swipe, "Floating navigation bar & dock", "Navigation bars", "bottom bar fixed labels slide between sections", 5),
+          new SearchEntry(ic_tune, "Arrange navigation & browse buttons", "Navigation bars", "customize dock toolbar", 5),
+          new SearchEntry(ic_tab, "Tabs & breadcrumbs", "Navigation bars", "folder path close tab bar", 5),
+          new SearchEntry(ic_home, "Start page", "General", "default launch folder category", 22),
+          new SearchEntry(ic_open_in_new, "Opening files & Android defaults", "General", "manage system apps", 2),
+          new SearchEntry(ic_tune, "Fast scroll, sorting & thumbnails", "Behaviour", "remember sort per folder rounded extensions wrap long names", 10),
+          new SearchEntry(ic_vertical_split, "Landscape folder tree & dual panel", "Behaviour", "split screen wide tablet", 10),
+          new SearchEntry(ic_grid_on, "Pinch to resize grids & pull down", "Behaviour", "gestures hidden files", 10),
+          new SearchEntry(ic_apps, "Default apps & built-in viewers", "Default apps", "pdf reader music video player text editor", 19),
+          new SearchEntry(ic_storage, "Storage permission & memory cache", "Memory & Storage", "all files access clear thumbnails", 6),
+          new SearchEntry(ic_delete, "Auto-delete Bin after 30 days", "Memory & Storage", "trash cleanup recycle", 6),
+          new SearchEntry(ic_delete_forever, "Permanent delete (skip Bin)", "Memory & Storage", "erase forever toggle", 6),
+          new SearchEntry(ic_lock_fill, "Secure Folder", "Privacy & Security", "biometric fingerprint pin lock private", 13),
+          new SearchEntry(ic_visibility, "Show hidden files", "Privacy & Security", "dotfiles", 3),
+          new SearchEntry(ic_download, "Background file transfers & notifications", "Background activity", "keep music playing photo scans", 20),
+          new SearchEntry(ic_folder_data, "Google Drive backup & restore", "Data & Backup", "zip export import cloud connected folders", 1),
+          new SearchEntry(ic_wifi, "Network & sharing (Wi-Fi, QR, FTP, WebDAV)", "Advanced", "wireless browser share remote server", 24),
+          new SearchEntry(ic_folder_zip, "Extended archives (TAR, TGZ, AES-256 .lzip)", "Advanced", "encrypted password archive", 24),
+          new SearchEntry(ic_compare_arrows, "Folder comparison & text diff", "Advanced", "sync missing files sha256", 24),
+          new SearchEntry(ic_find_in_page, "Content & custom date search", "Advanced", "inside documents docx pdf magic bytes", 24),
+          new SearchEntry(ic_picture_as_pdf, "PDF Toolbox", "Advanced", "merge split watermark signature images to pdf", 24),
+          new SearchEntry(ic_image_fill, "Media Studio", "Advanced", "sleep timer equalizer convert png webp jpeg rotate resize", 24),
+          new SearchEntry(ic_android, "App Manager & APK extraction", "Advanced", "installed applications permissions split apk", 24),
+          new SearchEntry(ic_info, "About & updates", "About", "version github auto update changelog", 7),
+          new SearchEntry(ic_heart_outline, "Support Lilac Files", "Support", "donate upi buy me a coffee", 11),
+          new SearchEntry(ic_edit, "Send feedback or report a bug", "Feedback", "github issue suggestion", 12));
+
+  private void renderSearchResults(LinearLayout holder, String query) {
+    holder.removeAllViews();
+    m.gap(holder, 12);
+    String[] terms = query.split("\\s+");
+    List<SearchEntry> matches = new ArrayList<>();
+    outer:
+    for (SearchEntry entry : SEARCH_INDEX) {
+      for (String t : terms) {
+        if (!entry.keywords.contains(t)) continue outer;
+      }
+      matches.add(entry);
+    }
+    if (matches.isEmpty()) {
+      m.hint(holder, "No matching settings found.");
+      return;
+    }
+    for (int i = 0; i < matches.size(); i++) {
+      SearchEntry e = matches.get(i);
+      int pos = matches.size() == 1 ? 3 : i == 0 ? 1 : i == matches.size() - 1 ? 2 : 0;
+      LinearLayout row = m.put(holder, m.row(), MATCH, 58, 0);
+      m.pad(row, 15, 0);
+      m.put(row, m.icon(e.icon, m.accent), 22, 22, 0);
+      m.gap(row, 13);
+      LinearLayout text = m.put(row, m.col(), 0, WRAP, 1);
+      m.add(text, m.one(e.title, 15, m.fg, true));
+      m.add(text, m.one(e.section, 12, m.sub, false));
+      m.put(row, m.icon(ic_chevron_right, m.sub), 18, 18, 0);
+
+      float t = m.dp((pos & 1) > 0 ? 27 : 8), b = m.dp((pos & 2) > 0 ? 27 : 8);
+      GradientDrawable bg = m.shape(m.blend(m.bg, m.fg, m.dark ? .105f : .067f), 0);
+      bg.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
+      row.setBackground(
+          new RippleDrawable(
+              android.content.res.ColorStateList.valueOf(m.amoled() ? 0x24ffffff : 0x307e79bd),
+              bg,
+              null));
+      Motion.press(row, .975f);
+      row.setOnClickListener(
+          v -> {
+            m.hideKeyboard();
+            show(e.page);
+          });
+      m.gap(holder, 4);
+    }
+  }
+
   void configure(boolean tools) {
     new BarEditor(this, tools).show();
   }
@@ -662,6 +852,9 @@ final class Preferences {
     m.colors();
     m.side.bind();
     if (panel != null) panel.bind();
+    if (sc != null && sc.getParent() instanceof View)
+      ((View) sc.getParent()).setBackgroundColor(m.bg);
+    owner.getWindow().setBackgroundDrawable(new ColorDrawable(m.bg));
     m.systemBars(owner.getWindow());
     Map<Integer, Integer> colors = new HashMap<>();
     int[] now = palette();

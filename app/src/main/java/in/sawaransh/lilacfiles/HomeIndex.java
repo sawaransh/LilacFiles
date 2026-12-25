@@ -15,9 +15,13 @@ final class HomeIndex {
     final int kind;
 
     Entry(File file, BasicFileAttributes attrs, int kind) {
+      this(file, attrs.lastModifiedTime().toMillis(), attrs.size(), kind);
+    }
+
+    Entry(File file, long time, long size, int kind) {
       this.file = file;
-      time = attrs.lastModifiedTime().toMillis();
-      size = attrs.size();
+      this.time = time;
+      this.size = size;
       this.kind = kind;
     }
 
@@ -43,15 +47,18 @@ final class HomeIndex {
     }
 
     void accept(File file, BasicFileAttributes attrs) {
-      int kind = Disk.fileKind(file);
+      accept(file, attrs.lastModifiedTime().toMillis(), attrs.size(), Disk.fileKind(file));
+    }
+
+    void accept(File file, long time, long size, int kind) {
+      if (kind < 0 || kind >= counts.length) return;
       counts[kind]++;
-      bytes[kind] += attrs.size();
-      long time = attrs.lastModifiedTime().toMillis();
+      bytes[kind] += size;
       if (recent.size() == 6 && recent.get(5).time >= time) return;
       int pos = 0;
       while (pos < recent.size() && recent.get(pos).time >= time) pos++;
       if (recent.size() == 6) recent.remove(5);
-      recent.add(pos, new Entry(file, attrs, kind));
+      recent.add(pos, new Entry(file, time, size, kind));
     }
   }
 
@@ -97,6 +104,28 @@ final class HomeIndex {
     result.free = base.getUsableSpace();
     result.total = Math.max(1, base.getTotalSpace());
     return result;
+  }
+
+  // Fast shallow preview for brand-new installs before search-v1 cache exists.
+  static Result quickPreview(File base, boolean hidden) {
+    String[] common = {
+      "Download", "Downloads", "DCIM/Camera", "Pictures", "Pictures/Screenshots", "Documents", "Music", "Movies"
+    };
+    Result preview = new Result();
+    int checked = 0;
+    for (String sub : common) {
+      File folder = new File(base, sub);
+      File[] files = folder.listFiles();
+      if (files == null) continue;
+      for (File f : files) {
+        if (++checked > 600 || Thread.currentThread().isInterrupted()) break;
+        if (!hidden && f.isHidden()) continue;
+        if (f.isFile()) preview.accept(f, f.lastModified(), f.length(), Disk.fileKind(f));
+      }
+    }
+    preview.free = base.getUsableSpace();
+    preview.total = Math.max(1, base.getTotalSpace());
+    return preview.recent.isEmpty() ? null : preview;
   }
 
   final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -154,13 +183,18 @@ final class HomeIndex {
             () -> {
               if (restore) {
                 Result saved = SearchIndex.read(cache, base, show);
-                if (saved != null)
+                if (saved == null) saved = quickPreview(base, show);
+                if (saved != null) {
+                  Result warm = saved;
                   m.ui.post(
                       () -> {
                         if (id != generation || m.isDestroyed()) return;
-                        searchable = saved;
-                        if (m.page == 5 && !m.selecting) m.load();
+                        if (result == null) result = warm;
+                        if (searchable == null && !warm.index.items.isEmpty()) searchable = warm;
+                        if (m.page == 5 && !m.selecting && searchable != null) m.load();
+                        if (m.page == 0) m.bindHome(warm);
                       });
+                }
               }
               Result data = collect(base, show);
               m.ui.post(

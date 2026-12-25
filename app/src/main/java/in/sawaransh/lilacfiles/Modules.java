@@ -1,14 +1,17 @@
 package in.sawaransh.lilacfiles;
 
+import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
 import android.widget.*;
+import java.io.File;
 import java.util.*;
 
 /**
- * Registry of optional, modular features managed under Settings → Advanced.
- * Zero-dependency modules activate immediately; heavy external-library modules
- * (SFTP, SMB, NTFS) are listed honestly as companion add-on slots.
+ * Clean, honest registry of optional built-in features under Settings → Advanced.
+ * Users can toggle tools on or off to keep menus minimal, or open active workspaces directly.
  */
 final class Modules {
   static final String CONNECT = "connect";
@@ -20,17 +23,15 @@ final class Modules {
   static final String APPS = "apps";
 
   static final class Module {
-    final String id, title, summary, sizeLabel;
+    final String id, title, summary, openLabel;
     final int icon;
-    final boolean ready;
 
-    Module(String id, String title, String summary, String sizeLabel, int icon, boolean ready) {
+    Module(String id, String title, String summary, int icon, String openLabel) {
       this.id = id;
       this.title = title;
       this.summary = summary;
-      this.sizeLabel = sizeLabel;
       this.icon = icon;
-      this.ready = ready;
+      this.openLabel = openLabel;
     }
   }
 
@@ -38,64 +39,49 @@ final class Modules {
       Arrays.asList(
           new Module(
               CONNECT,
-              "Lilac Connect",
-              "HTTP browser sharing, QR transfers, FTP server, FTP & WebDAV clients, Quick Settings tiles, and local device discovery.",
-              "Built-in · ~35 KB",
+              "Network & sharing",
+              "Share folders to any browser with QR codes, run a local FTP server, or connect to remote FTP and WebDAV drives.",
               ic_wifi,
-              true),
+              "Open Network & sharing"),
           new Module(
               ARCHIVES,
-              "Extended Archives",
-              "Browse, extract, and create TAR, TGZ, and TAR.GZ archives with GNU LongLink support.",
-              "Built-in · ~10 KB",
+              "Extended archives",
+              "Create and extract TAR, TGZ, TAR.GZ, and password-protected AES-256 (.lzip) archives.",
               ic_folder_zip,
-              true),
+              null),
           new Module(
               COMPARE,
-              "Folder Comparison",
-              "Compare two folders by size and SHA-256, sync missing files, and view text diffs.",
-              "Built-in · ~10 KB",
+              "Folder comparison",
+              "Compare two folders by size and SHA-256, copy missing files, and view text diffs.",
               ic_compare_arrows,
-              true),
+              "Open Compare folders"),
           new Module(
               SEARCH,
-              "Smart Search",
-              "Custom date ranges, magic-byte file type detection, and document content search.",
-              "Built-in · ~15 KB",
-              ic_search,
-              true),
+              "Content & date search",
+              "Search words inside text, code, and Office documents, filter by custom dates, and check file headers in Details.",
+              ic_find_in_page,
+              "Open Content search"),
           new Module(
               PDF,
               "PDF Toolbox",
-              "Merge, split, reorder, images to PDF, PDF to images, watermarks, and signatures.",
-              "Built-in · ~20 KB",
-              ic_article_fill,
-              true),
+              "Convert images to PDF, export pages as PNG, merge, split, reorder, watermark, and sign PDFs.",
+              ic_picture_as_pdf,
+              null),
           new Module(
               MEDIA,
               "Media Studio",
-              "Sleep timer, audio equalizer, and image format conversion, rotation, flip, and resize.",
-              "Built-in · ~15 KB",
+              "Music sleep timer, audio equalizer, and image format conversion, rotation, flip, and resize.",
               ic_image_fill,
-              true),
+              null),
           new Module(
               APPS,
               "App Manager",
-              "Explore installed applications, inspect permissions, and extract APKs (including splits).",
-              "Built-in · ~10 KB",
+              "Browse installed apps with search and sorting, inspect permissions, and extract APK bundles.",
               ic_android,
-              true));
+              "Open App Manager"));
 
   static boolean installed(Main m, String id) {
-    return m.prefs.getBoolean(
-        "mod_" + id,
-        id.equals(CONNECT)
-            || id.equals(ARCHIVES)
-            || id.equals(COMPARE)
-            || id.equals(SEARCH)
-            || id.equals(PDF)
-            || id.equals(MEDIA)
-            || id.equals(APPS));
+    return m.prefs.getBoolean("mod_" + id, true);
   }
 
   static void setInstalled(Main m, String id, boolean enable) {
@@ -107,123 +93,91 @@ final class Modules {
 
   static void settings(Preferences p) {
     Main m = p.m;
-    p.group("Optional modules");
+    p.group("Built-in tools");
     m.hint(
         p.box,
-        "Install only the capabilities you need so Lilac Files stays fast and lightweight."
-            + " Built-in modules work offline with zero extra libraries.");
+        "Turn off tools you don’t use to keep menus and sidebars uncluttered. All tools run"
+            + " offline on your device.");
+
     for (int i = 0; i < ALL.size(); i++) {
       Module mod = ALL.get(i);
-      boolean on = mod.ready && installed(m, mod.id);
+      boolean on = installed(m, mod.id);
       LinearLayout card = m.add(p.box, m.col());
       float t = m.dp(i == 0 ? 24 : 8);
       float b = m.dp(i == ALL.size() - 1 ? 24 : 8);
-      android.graphics.drawable.GradientDrawable bg =
-          m.shape(m.blend(m.bg, m.fg, m.dark ? .105f : .067f), 0);
+      GradientDrawable bg = m.shape(m.blend(m.bg, m.fg, m.dark ? .105f : .067f), 0);
       bg.setCornerRadii(new float[] {t, t, t, t, b, b, b, b});
       card.setBackground(bg);
       m.pad(card, 16, 14);
+
       LinearLayout head = m.add(card, m.row());
-      m.put(head, m.icon(mod.icon, on ? m.accent : m.sub), 24, 24, 0);
+      m.put(head, m.icon(mod.icon, on ? m.accent : m.sub), 23, 23, 0);
       m.gap(head, 12);
-      LinearLayout text = m.put(head, m.col(), 0, Main.WRAP, 1);
-      m.add(text, m.one(mod.title, 16, m.fg, true));
-      m.add(
-          text,
-          m.label(
-              (mod.ready ? (on ? "Installed" : "Not installed") : "Planned")
-                  + "  ·  "
-                  + mod.sizeLabel,
-              12,
-              on ? m.accent : m.sub,
-              false));
-      if (mod.ready) {
-        m.put(
-            head,
-            m.pill(
-                0,
-                on ? "Uninstall" : "Install",
-                on ? m.chip : m.accent,
-                on ? m.onChip : m.onAccent,
-                () -> {
-                  setInstalled(m, mod.id, !on);
-                  m.toast(on ? "Removed " + mod.title : "Installed " + mod.title);
-                  p.show(24);
-                }),
-            Main.WRAP,
-            Main.WRAP,
-            0);
-      }
+      m.put(head, m.one(mod.title, 16, m.fg, true), 0, WRAP, 1);
+
+      Switch sw = m.put(head, new Switch(m), WRAP, WRAP, 0);
+      sw.setChecked(on);
+      sw.setThumbTintList(ColorStateList.valueOf(on ? m.accent : m.sub));
+      sw.setTrackTintList(ColorStateList.valueOf(m.chip));
+      sw.setOnCheckedChangeListener(
+          (v, enabled) -> {
+            setInstalled(m, mod.id, enabled);
+            p.refreshOnClose = true;
+            if (p.panel != null) p.panel.bind();
+            m.side.bind();
+            p.show(24);
+          });
+
       m.gap(card, 6);
       m.add(card, m.label(mod.summary, 13, m.sub, false));
-      if (on && SEARCH.equals(mod.id)) {
-        m.gap(card, 6);
-        m.add(
-            card,
-            m.pill(
-                ic_search,
-                "Open Smart Search",
-                m.chip,
-                m.onChip,
-                () -> new SmartSearch(m).open(m.page == 1 ? m.dir : m.root)));
-      }
-      if (on && COMPARE.equals(mod.id)) {
-        m.gap(card, 8);
-        m.add(
-            card,
-            m.pill(
-                ic_compare_arrows,
-                "Compare folders",
-                m.chip,
-                m.onChip,
-                () -> FolderCompare.open(m, m.page == 1 ? m.dir : m.root)));
-      }
-      if (on && APPS.equals(mod.id)) {
-        m.gap(card, 8);
-        m.add(
-            card,
-            m.pill(
-                ic_android,
-                "Open App Manager",
-                m.chip,
-                m.onChip,
-                () -> new AppManager(m).open(false)));
-      }
-      if (on && CONNECT.equals(mod.id)) {
-        m.gap(card, 6);
-        LinearLayout actions = m.add(card, m.row());
+
+      if (on && mod.openLabel != null) {
+        m.gap(card, 10);
+        LinearLayout actRow = m.add(card, m.row());
         m.put(
-            actions,
+            actRow,
             m.pill(
-                ic_wifi,
-                "Wireless sharing",
+                ic_open_in_new,
+                mod.openLabel,
                 m.chip,
                 m.onChip,
-                () -> new WifiShare(m).open(m.page == 1 ? m.dir : m.root)),
-            Main.WRAP,
-            Main.WRAP,
-            0);
-        m.gap(actions, 8);
-        m.put(
-            actions,
-            m.pill(
-                ic_cloud,
-                "Remote servers",
-                m.chip,
-                m.onChip,
-                () -> new RemoteBrowser(m).open()),
-            Main.WRAP,
-            Main.WRAP,
+                () -> launchTool(m, mod.id)),
+            WRAP,
+            WRAP,
             0);
       }
       m.gap(p.box, 4);
     }
 
-    p.group("External add-on protocols");
+    p.group("Deletion");
+    m.navx.toggle(
+        p.box,
+        "permanentDeleteDefault",
+        "Default to permanent delete (skip Bin)",
+        false);
     m.hint(
         p.box,
-        "SFTP (SSH), SMB / Windows network drives, and NTFS USB support require heavy third-party"
-            + " or native libraries. Keeping them out of the core APK preserves Lilac's ~550 KB"
-            + " footprint and F-Droid compatibility until packaged as optional companion plugins.");
+        "You can always switch between Move to bin and Delete permanently inside the delete"
+            + " confirmation dialog.");
+  }
+
+  private static void launchTool(Main m, String id) {
+    File folder = m.page == 1 ? m.dir : m.root;
+    switch (id) {
+      case CONNECT:
+        new WifiShare(m).open(folder);
+        break;
+      case COMPARE:
+        FolderCompare.open(m, folder);
+        break;
+      case SEARCH:
+        new SmartSearch(m).open(folder);
+        break;
+      case APPS:
+        new AppManager(m).open(false);
+        break;
+      default:
+        break;
+    }
   }
 }

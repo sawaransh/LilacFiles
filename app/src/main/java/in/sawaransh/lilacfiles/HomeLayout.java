@@ -100,14 +100,16 @@ final class HomeLayout {
     LinearLayout header = m.add(box, m.row());
     m.pad(header, 4, 2);
     m.put(header, m.label("Starred", 17, m.fg, true), 0, WRAP, 1);
+    List<String> paths = m.orderedStars();
+    if (paths.size() > 1)
+      m.button(header, ic_swap_vert, "Reorder starred", this::reorderSheet);
     m.button(header, ic_arrow_forward, "All starred files", () -> m.go(2));
-    ArrayList<String> paths = new ArrayList<>(m.stars());
-    paths.sort(String.CASE_INSENSITIVE_ORDER);
     if (paths.isEmpty()) {
       m.hint(box, "Star a file or folder to see it here.");
       return;
     }
-    for (int i = 0; i < Math.min(paths.size(), 4); i++) {
+    int maxShown = Math.max(4, Math.min(8, m.prefs.getInt("homeStarLimit", 4)));
+    for (int i = 0; i < Math.min(paths.size(), maxShown); i++) {
       File f = new File(paths.get(i));
       LinearLayout line = m.add(box, m.row());
       m.pad(line, 14, 0);
@@ -135,6 +137,52 @@ final class HomeLayout {
           });
       m.gap(box, 4);
     }
+  }
+
+  void reorderSheet() {
+    LinearLayout b = m.sheet("Order starred items");
+    m.hint(b, "Tap arrows to arrange the order shown on Home and in Starred.");
+    LinearLayout list = m.add(b, m.col());
+    Runnable renderList =
+        new Runnable() {
+          public void run() {
+            list.removeAllViews();
+            List<String> paths = m.orderedStars();
+            for (int i = 0; i < paths.size(); i++) {
+              int idx = i;
+              File f = new File(paths.get(i));
+              Shortcut bm = Shortcut.bookmark(m, f);
+              LinearLayout row = m.add(list, m.row());
+              row.setBackground(m.shape(m.raised, 18));
+              m.pad(row, 14, 6);
+              m.put(row, m.icon(bm.choice() == 0 ? ic_star_fill : bm.icon(), m.accent), 20, 20, 0);
+              m.gap(row, 12);
+              m.put(row, m.one(bm.name(), 15, m.fg, true), 0, 44, 1);
+              if (idx > 0)
+                m.button(
+                    row,
+                    ic_arrow_upward,
+                    "Move up",
+                    () -> {
+                      Collections.swap(paths, idx, idx - 1);
+                      m.saveStarOrder(paths);
+                      run();
+                    });
+              if (idx + 1 < paths.size())
+                m.button(
+                    row,
+                    ic_arrow_downward,
+                    "Move down",
+                    () -> {
+                      Collections.swap(paths, idx, idx + 1);
+                      m.saveStarOrder(paths);
+                      run();
+                    });
+              m.gap(list, 5);
+            }
+          }
+        };
+    renderList.run();
   }
 
   void save() {
@@ -210,6 +258,9 @@ final class HomeLayout {
             if (editable) ui.show(id == QUICK ? 15 : id == CATEGORIES ? 16 : id == TOOLS ? 17 : 18);
             else eye.performClick();
           });
+    }
+    if (m.stars().size() > 1) {
+      ui.item(ic_swap_vert, "Order starred items", 3, this::reorderSheet);
     }
     ui.item(
         ic_reset_settings,

@@ -1,0 +1,9 @@
+<resources>
+ <color name="lilac_plum">#321352</color>
+ <style name="App" parent="android:style/Theme.Material.NoActionBar">
+  <item name="android:windowBackground">#17141D</item>
+  <item name="android:windowSplashScreenBackground">@color/lilac_plum</item>
+  <item name="android:colorAccent">#D5BCED</item>
+  <item name="android:fontFamily">sans-serif</item>
+ </style>
+</resources>

@@ -4,6 +4,7 @@ import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.pdf.*;
 import android.os.ParcelFileDescriptor;
@@ -15,11 +16,10 @@ import java.util.*;
 
 /**
  * Zero-dependency PDF Toolbox built on Android's native PdfRenderer and PdfDocument.
- * Supports: images to PDF, PDF to images, merge, split, reorder/remove pages,
- * watermarks, page numbers, and handwritten signatures.
+ * Uses Lilac's rounded inputs and styled toggles exclusively.
  */
 final class PdfTools {
-  private static final int A4_W = 595; // 72 dpi points
+  private static final int A4_W = 595;
   private static final int A4_H = 842;
 
   static void open(Main m, File pdf) {
@@ -29,7 +29,7 @@ final class PdfTools {
     m.option(box, ic_content_copy, "Split or reorder pages", () -> splitOrReorder(m, pdf));
     m.option(box, ic_edit, "Add watermark & page numbers", () -> watermarkSheet(m, pdf));
     m.option(box, ic_edit, "Add handwritten signature", () -> signatureSheet(m, pdf));
-    m.option(box, ic_article_fill, "Merge with other PDFs", () -> mergePicker(m, pdf));
+    m.option(box, ic_article_fill, "Merge with another PDF", () -> mergePicker(m, pdf));
   }
 
   static void imagesToPdf(Main m, List<File> images) {
@@ -50,7 +50,6 @@ final class PdfTools {
               BitmapFactory.decodeFile(img.getPath(), bounds);
               if (bounds.outWidth <= 0 || bounds.outHeight <= 0) continue;
 
-              // Downsample very large camera photos to keep output PDF compact and avoid OOM.
               int sample = 1;
               while (bounds.outWidth / sample > 2000 || bounds.outHeight / sample > 2000) sample *= 2;
               BitmapFactory.Options opts = new BitmapFactory.Options();
@@ -61,13 +60,18 @@ final class PdfTools {
               boolean landscape = bmp.getWidth() > bmp.getHeight();
               int pw = landscape ? A4_H : A4_W;
               int ph = landscape ? A4_W : A4_H;
-              PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, pageNo++).create());
+              PdfDocument.Page page =
+                  doc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, pageNo++).create());
               Canvas c = page.getCanvas();
               c.drawColor(Color.WHITE);
               float scale = Math.min((float) pw / bmp.getWidth(), (float) ph / bmp.getHeight());
               float dw = bmp.getWidth() * scale;
               float dh = bmp.getHeight() * scale;
-              c.drawBitmap(bmp, null, new RectF((pw - dw) / 2f, (ph - dh) / 2f, (pw + dw) / 2f, (ph + dh) / 2f), null);
+              c.drawBitmap(
+                  bmp,
+                  null,
+                  new RectF((pw - dw) / 2f, (ph - dh) / 2f, (pw + dw) / 2f, (ph + dh) / 2f),
+                  null);
               doc.finishPage(page);
               bmp.recycle();
               Disk.checkpoint(1);
@@ -98,7 +102,8 @@ final class PdfTools {
           int outPage = 1;
           try {
             for (File f : pdfs) {
-              try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+              try (ParcelFileDescriptor pfd =
+                      ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
                   PdfRenderer renderer = new PdfRenderer(pfd)) {
                 for (int i = 0; i < renderer.getPageCount(); i++) {
                   appendRenderedPage(doc, renderer, i, outPage++, null, false, null, 0, 0);
@@ -126,7 +131,8 @@ final class PdfTools {
           File dest = outDir[0] = Disk.unique(folder, stripExt(pdf.getName()) + " pages");
           Disk.check(dest.mkdirs(), "Cannot create output folder");
           int count;
-          try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY);
+          try (ParcelFileDescriptor pfd =
+                  ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY);
               PdfRenderer renderer = new PdfRenderer(pfd)) {
             count = renderer.getPageCount();
             for (int i = 0; i < count; i++) {
@@ -150,29 +156,37 @@ final class PdfTools {
         () -> m.reveal(outDir[0]));
   }
 
+  private static EditText styledField(Main m, LinearLayout parent, String hint) {
+    EditText e = m.put(parent, new EditText(m), MATCH, 48, 0);
+    e.setSingleLine(true);
+    e.setHint(hint);
+    e.setTextColor(m.fg);
+    e.setHintTextColor(m.sub);
+    e.setTextSize(15);
+    e.setBackground(m.shape(m.raised, 18));
+    m.pad(e, 14, 0);
+    return e;
+  }
+
   private static void splitOrReorder(Main m, File pdf) {
     LinearLayout box = m.sheet("Split or reorder pages");
     m.hint(
         box,
-        "Enter page numbers or ranges (e.g. 1-3,5 or 3,1,2).\nLeave blank to split every page into"
-            + " its own PDF.");
-    EditText input = new EditText(m);
-    input.setHint("e.g. 1-3,5");
-    input.setTextColor(m.fg);
-    input.setHintTextColor(m.sub);
-    input.setSingleLine(true);
-    m.add(box, input);
-    m.gap(box, 10);
+        "Enter page numbers or ranges (for example 1-3,5 or 3,1,2).\nLeave blank to split every"
+            + " page into its own PDF file.");
+    EditText input = styledField(m, box, "Page numbers (e.g. 1-3,5)");
+    m.gap(box, 12);
     m.add(
         box,
         m.pill(
-            ic_content_copy,
+            ic_check,
             "Apply",
             m.accent,
             m.onAccent,
             () -> {
               String spec = input.getText().toString().trim();
               File folder = pdf.getParentFile();
+              m.close();
               m.transfer(
                   spec.isEmpty() ? "Splitting PDF" : "Reordering PDF",
                   () -> {
@@ -189,7 +203,9 @@ final class PdfTools {
                             appendRenderedPage(single, renderer, i, 1, null, false, null, 0, 0);
                             try (OutputStream out =
                                 new FileOutputStream(
-                                    new File(outDir, String.format(Locale.US, "page-%03d.pdf", i + 1)))) {
+                                    new File(
+                                        outDir,
+                                        String.format(Locale.US, "page-%03d.pdf", i + 1)))) {
                               single.writeTo(out);
                             }
                           } finally {
@@ -205,7 +221,8 @@ final class PdfTools {
                       PdfDocument doc = new PdfDocument();
                       try {
                         for (int i = 0; i < order.size(); i++) {
-                          appendRenderedPage(doc, renderer, order.get(i) - 1, i + 1, null, false, null, 0, 0);
+                          appendRenderedPage(
+                              doc, renderer, order.get(i) - 1, i + 1, null, false, null, 0, 0);
                           Disk.checkpoint(1);
                         }
                         try (OutputStream out = new FileOutputStream(dest)) {
@@ -223,33 +240,45 @@ final class PdfTools {
 
   private static void watermarkSheet(Main m, File pdf) {
     LinearLayout box = m.sheet("Watermark & page numbers");
-    EditText text = new EditText(m);
-    text.setHint("Watermark text (optional)");
-    text.setTextColor(m.fg);
-    text.setHintTextColor(m.sub);
-    text.setSingleLine(true);
-    m.add(box, text);
-    CheckBox nums = new CheckBox(m);
-    nums.setText("Add page numbers (Page X / N)");
-    nums.setTextColor(m.fg);
-    nums.setChecked(true);
-    m.add(box, nums);
+    EditText text = styledField(m, box, "Diagonal watermark text (optional)");
     m.gap(box, 10);
+
+    boolean[] addNums = {true};
+    LinearLayout toggleRow = m.add(box, m.row());
+    m.pad(toggleRow, 14, 12);
+    m.put(toggleRow, m.one("Add page numbers (Page X / N)", 15, m.fg, false), 0, WRAP, 1);
+    Switch sw = m.put(toggleRow, new Switch(m), WRAP, WRAP, 0);
+    sw.setClickable(false);
+    sw.setFocusable(false);
+    sw.setChecked(true);
+    sw.setThumbTintList(ColorStateList.valueOf(m.accent));
+    sw.setTrackTintList(ColorStateList.valueOf(m.chip));
+    m.touch(
+        toggleRow,
+        m.raised,
+        18,
+        () -> {
+          addNums[0] = !addNums[0];
+          sw.setChecked(addNums[0]);
+          sw.setThumbTintList(ColorStateList.valueOf(addNums[0] ? m.accent : m.sub));
+        });
+
+    m.gap(box, 12);
     m.add(
         box,
         m.pill(
-            ic_edit,
+            ic_check,
             "Create PDF",
             m.accent,
             m.onAccent,
             () -> {
               String wm = text.getText().toString().trim();
-              boolean addNums = nums.isChecked();
-              if (wm.isEmpty() && !addNums) {
+              if (wm.isEmpty() && !addNums[0]) {
                 m.toast("Enter a watermark or enable page numbers");
                 return;
               }
               File folder = pdf.getParentFile();
+              m.close();
               m.transfer(
                   "Updating PDF",
                   () -> {
@@ -267,7 +296,7 @@ final class PdfTools {
                               i,
                               i + 1,
                               wm.isEmpty() ? null : wm,
-                              addNums,
+                              addNums[0],
                               null,
                               i + 1,
                               total);
@@ -287,29 +316,35 @@ final class PdfTools {
   }
 
   private static void signatureSheet(Main m, File pdf) {
-    LinearLayout box = m.sheet("Handwritten signature");
-    m.hint(box, "Draw your signature below. It will be placed on the bottom-right corner.");
+    WorkspaceScreen ws = new WorkspaceScreen(m, "Sign " + pdf.getName(), null);
+    LinearLayout body = m.add(ws.content, m.col());
+    m.pad(body, 16, 8);
+    m.add(
+        body,
+        m.label(
+            "Draw your signature below. It will be placed on the bottom-right of the selected page.",
+            14,
+            m.sub,
+            false));
+    m.gap(body, 12);
+
     SignaturePad pad = new SignaturePad(m);
-    pad.setBackgroundColor(Color.WHITE);
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, m.dp(170));
-    lp.topMargin = m.dp(8);
-    lp.bottomMargin = m.dp(8);
-    box.addView(pad, lp);
+    pad.setBackground(m.shape(Color.WHITE, 20));
+    pad.setClipToOutline(true);
+    body.addView(pad, new LinearLayout.LayoutParams(MATCH, m.dp(210)));
 
-    EditText pageInput = new EditText(m);
-    pageInput.setHint("Page number (default 1)");
-    pageInput.setTextColor(m.fg);
-    pageInput.setHintTextColor(m.sub);
+    m.gap(body, 12);
+    EditText pageInput = ws.inputField(body, "Page number (default 1)", "1", false);
     pageInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-    m.add(box, pageInput);
+    m.gap(body, 14);
 
-    LinearLayout row = m.add(box, m.row());
-    m.put(row, m.pill(0, "Clear", m.chip, m.onChip, pad::clear), WRAP, WRAP, 0);
+    LinearLayout row = m.add(body, m.row());
+    m.put(row, m.pill(0, "Clear", m.panel, m.fg, pad::clear), 0, WRAP, 1);
     m.gap(row, 10);
     m.put(
         row,
         m.pill(
-            ic_edit,
+            ic_check,
             "Sign PDF",
             m.accent,
             m.onAccent,
@@ -329,6 +364,7 @@ final class PdfTools {
               final int signPage = targetPage;
               final Bitmap sig = pad.exportBitmap();
               File folder = pdf.getParentFile();
+              ws.close();
               m.transfer(
                   "Signing PDF",
                   () -> {
@@ -366,9 +402,9 @@ final class PdfTools {
                   },
                   () -> m.reveal(folder));
             }),
+        0,
         WRAP,
-        WRAP,
-        0);
+        1);
   }
 
   private static void mergePicker(Main m, File firstPdf) {
@@ -383,11 +419,15 @@ final class PdfTools {
     candidates.sort(Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
     LinearLayout box = m.sheet("Merge with PDF");
     if (candidates.isEmpty()) {
-      m.hint(box, "No other PDF files found in this folder. Tip: select multiple PDFs in Browse and use More → Merge PDFs.");
+      m.hint(
+          box,
+          "No other PDF files found in this folder. Tip: select multiple PDFs in Browse and choose"
+              + " Merge PDFs.");
       return;
     }
     for (File other : candidates) {
-      m.option(box, ic_article_fill, other.getName(), () -> mergePdfs(m, Arrays.asList(firstPdf, other)));
+      m.option(
+          box, ic_article_fill, other.getName(), () -> mergePdfs(m, Arrays.asList(firstPdf, other)));
     }
   }
 
@@ -408,7 +448,8 @@ final class PdfTools {
       bmp.eraseColor(Color.WHITE);
       src.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
 
-      PdfDocument.Page dst = doc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, dstPageNo).create());
+      PdfDocument.Page dst =
+          doc.startPage(new PdfDocument.PageInfo.Builder(pw, ph, dstPageNo).create());
       Canvas c = dst.getCanvas();
       c.drawColor(Color.WHITE);
       c.drawBitmap(bmp, null, new RectF(0, 0, pw, ph), null);
@@ -435,7 +476,8 @@ final class PdfTools {
       if (signature != null) {
         float sw = pw * 0.28f;
         float sh = sw * signature.getHeight() / Math.max(1f, signature.getWidth());
-        c.drawBitmap(signature, null, new RectF(pw - sw - 28f, ph - sh - 28f, pw - 28f, ph - 28f), null);
+        c.drawBitmap(
+            signature, null, new RectF(pw - sw - 28f, ph - sh - 28f, pw - 28f, ph - 28f), null);
       }
       doc.finishPage(dst);
     }
@@ -491,7 +533,9 @@ final class PdfTools {
     }
 
     Bitmap exportBitmap() {
-      Bitmap b = Bitmap.createBitmap(Math.max(1, getWidth()), Math.max(1, getHeight()), Bitmap.Config.ARGB_8888);
+      Bitmap b =
+          Bitmap.createBitmap(
+              Math.max(1, getWidth()), Math.max(1, getHeight()), Bitmap.Config.ARGB_8888);
       Canvas c = new Canvas(b);
       c.drawPath(path, paint);
       return b;

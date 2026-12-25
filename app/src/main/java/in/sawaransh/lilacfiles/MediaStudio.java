@@ -93,18 +93,32 @@ final class MediaStudio {
     }
 
     LinearLayout b = m.sheet("Audio equalizer");
-    CheckBox enabled = new CheckBox(m);
-    enabled.setText("Enable equalizer");
-    enabled.setTextColor(m.fg);
-    enabled.setChecked(eq.getEnabled());
-    enabled.setOnCheckedChangeListener(
-        (v, isChecked) -> {
+    boolean[] eqOn = {eq.getEnabled()};
+    LinearLayout toggleRow = m.add(b, m.row());
+    m.pad(toggleRow, 14, 12);
+    m.put(toggleRow, m.one("Enable equalizer", 15, m.fg, true), 0, WRAP, 1);
+    Switch enabled = m.put(toggleRow, new Switch(m), WRAP, WRAP, 0);
+    enabled.setClickable(false);
+    enabled.setFocusable(false);
+    enabled.setChecked(eqOn[0]);
+    enabled.setThumbTintList(
+        android.content.res.ColorStateList.valueOf(eqOn[0] ? m.accent : m.sub));
+    enabled.setTrackTintList(android.content.res.ColorStateList.valueOf(m.chip));
+    m.touch(
+        toggleRow,
+        m.raised,
+        18,
+        () -> {
+          eqOn[0] = !eqOn[0];
+          enabled.setChecked(eqOn[0]);
+          enabled.setThumbTintList(
+              android.content.res.ColorStateList.valueOf(eqOn[0] ? m.accent : m.sub));
           try {
-            eq.setEnabled(isChecked);
+            eq.setEnabled(eqOn[0]);
           } catch (RuntimeException ignored) {
           }
         });
-    m.add(b, enabled);
+    m.gap(b, 10);
 
     short[] range = eq.getBandLevelRange();
     short minLevel = range[0], maxLevel = range[1];
@@ -130,7 +144,10 @@ final class MediaStudio {
                 () -> {
                   try {
                     eq.setEnabled(true);
+                    eqOn[0] = true;
                     enabled.setChecked(true);
+                    enabled.setThumbTintList(
+                        android.content.res.ColorStateList.valueOf(m.accent));
                     eq.usePreset(idx);
                     for (short i = 0; i < bands && i < sliders.size(); i++) {
                       sliders.get(i).setProgress(eq.getBandLevel(i) - minLevel);

@@ -21,10 +21,33 @@ final class Organize {
     ic_description_fill,
     ic_home,
     ic_favorite_fill,
-    ic_archive_fill
+    ic_archive_fill,
+    ic_movie_fill,
+    ic_code,
+    ic_download,
+    ic_cloud,
+    ic_lock_fill,
+    ic_android,
+    ic_terminal,
+    ic_book_2
   };
   static final String[] NAMES = {
-    "Folder", "Starred", "Photos", "Music", "Documents", "Home", "Heart", "Archive"
+    "Folder",
+    "Starred",
+    "Photos",
+    "Music",
+    "Documents",
+    "Home",
+    "Heart",
+    "Archive",
+    "Videos",
+    "Code",
+    "Downloads",
+    "Cloud",
+    "Private",
+    "Apps",
+    "Terminal",
+    "Books"
   };
   static final String[] COLORS = {
     "Default", "Blue", "Rose", "Gold", "Mint", "Lilac", "Peach", "Slate"
@@ -32,6 +55,21 @@ final class Organize {
 
   Organize(Main m) {
     this.m = m;
+  }
+
+  void ensureMigrated() {
+    if (m.prefs == null || m.prefs.getBoolean("styleV2", false)) return;
+    SharedPreferences.Editor ed = m.prefs.edit();
+    for (Map.Entry<String, ?> e : m.prefs.getAll().entrySet()) {
+      if (e.getKey().startsWith("style:") && e.getValue() instanceof Integer) {
+        int old = (Integer) e.getValue();
+        int color = old / 8, icon = old % 8;
+        if (color >= 0 && color < COLORS.length && icon >= 0 && icon < 8) {
+          ed.putInt(e.getKey(), color * ICONS.length + icon);
+        }
+      }
+    }
+    ed.putBoolean("styleV2", true).apply();
   }
 
   static void relocate(SharedPreferences prefs, Map<File, File> changes) {
@@ -293,6 +331,7 @@ final class Organize {
   }
 
   void styleImage(ImageView icon, int style, boolean tile) {
+    ensureMigrated();
     int index = style % ICONS.length, color = style / ICONS.length;
     if (index < 0 || color >= COLORS.length || color < 0) return;
     icon.setImageResource(ICONS[index]);
@@ -307,6 +346,7 @@ final class Organize {
   }
 
   void folder(File folder) {
+    ensureMigrated();
     LinearLayout b = m.sheet("Customize folder");
     int saved = m.prefs.getInt("style:" + folder, 0);
     int[] choice = {saved / ICONS.length, saved % ICONS.length};
@@ -325,8 +365,9 @@ final class Organize {
             options.removeAllViews();
             for (int j = 0; j < 2; j++) {
               int section = j;
+              int rows = section == 0 ? COLORS.length / 4 : ICONS.length / 4;
               m.hint(options, section == 0 ? "Color" : "Icon");
-              for (int row = 0; row < 2; row++) {
+              for (int row = 0; row < rows; row++) {
                 LinearLayout line = m.add(options, m.row());
                 for (int col = 0; col < 4; col++) {
                   int n = row * 4 + col;

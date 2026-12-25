@@ -139,7 +139,7 @@ final class SearchIndex {
   }
 
   static HomeIndex.Result read(File cache, File base, boolean hidden) {
-    if (!cache.isFile() || System.currentTimeMillis() - cache.lastModified() > DAY) return null;
+    if (!cache.isFile() || System.currentTimeMillis() - cache.lastModified() > 7 * DAY) return null;
     try (DataInputStream in =
         new DataInputStream(new BufferedInputStream(new AtomicFile(cache).openRead()))) {
       if (!base.getPath().equals(in.readUTF()) || hidden != in.readBoolean()) return null;
@@ -152,8 +152,13 @@ final class SearchIndex {
         if (path.startsWith("/")
             || ("/" + path + "/").contains("/../")
             || Thread.currentThread().isInterrupted()) return null;
-        result.index.add(new Item(path, in.readLong(), in.readLong(), in.readByte()));
+        long size = in.readLong(), time = in.readLong();
+        int kind = in.readByte();
+        result.index.add(new Item(path, size, time, kind));
+        if (kind >= 0) result.accept(new File(base, path), time, size, kind);
       }
+      result.free = base.getUsableSpace();
+      result.total = Math.max(1, base.getTotalSpace());
       return result;
     } catch (IOException e) {
       return null;

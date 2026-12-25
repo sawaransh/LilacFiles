@@ -146,9 +146,11 @@ final class Tools {
       m.option(l, ic_content_copy, "Copy", () -> m.chooseDestination(files, false));
       m.option(l, ic_delete, "Move to bin", () -> m.remove(files, false));
     }
-    m.option(l, ic_folder_zip_fill, "Compress to ZIP", () -> m.compress(files));
-    m.option(l, ic_compress, "Compress to TAR.GZ", () -> m.compressTarGz(files));
-    m.option(l, ic_lock_fill, "Encrypt archive (.lzip)", () -> m.encryptArchive(files));
+    m.option(
+        l,
+        ic_folder_zip_fill,
+        Modules.installed(m, Modules.ARCHIVES) ? "Create archive…" : "Compress to ZIP",
+        () -> m.compress(files));
     if (Modules.installed(m, Modules.PDF)) {
       boolean allImages = true, allPdfs = true;
       for (File f : files) {

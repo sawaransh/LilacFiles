@@ -13,7 +13,7 @@ final class RangeDrag {
   GridView grid;
   boolean down, dragging, add;
   int anchor, last, step;
-  float startX, startY, x, y;
+  float startX, startY, liveRawX, liveRawY, x, y;
 
   RangeDrag(Main m) {
     this.m = m;
@@ -27,6 +27,9 @@ final class RangeDrag {
         || position >= parent.getCount()
         || !cell.file.equals(parent.getItemAtPosition(position))) return false;
     grid = parent;
+    parent.requestDisallowInterceptTouchEvent(true);
+    startX = liveRawX;
+    startY = liveRawY;
     anchor = last = position;
     prior.clear();
     prior.addAll(m.selected);
@@ -41,11 +44,13 @@ final class RangeDrag {
 
   boolean handle(MotionEvent e) {
     int action = e.getActionMasked();
+    liveRawX = e.getRawX();
+    liveRawY = e.getRawY();
     if (action == MotionEvent.ACTION_DOWN) {
       stop();
       down = true;
-      startX = e.getRawX();
-      startY = e.getRawY();
+      startX = liveRawX;
+      startY = liveRawY;
       return false;
     }
     if (action == MotionEvent.ACTION_CANCEL || e.getPointerCount() > 1) {
@@ -56,13 +61,11 @@ final class RangeDrag {
     if (action == MotionEvent.ACTION_UP) down = false;
     if (grid == null) return false;
     if (action == MotionEvent.ACTION_MOVE) {
-      if (!dragging
-          && Math.hypot(e.getRawX() - startX, e.getRawY() - startY)
-              < ViewConfiguration.get(m).getScaledTouchSlop()) return false;
+      if (!dragging && Math.hypot(liveRawX - startX, liveRawY - startY) < m.dp(3)) return false;
       dragging = true;
       grid.getLocationOnScreen(origin);
-      x = e.getRawX() - origin[0];
-      y = e.getRawY() - origin[1];
+      x = liveRawX - origin[0];
+      y = liveRawY - origin[1];
       update();
 
       // In a vertical split only the lower panel sits behind the dock.

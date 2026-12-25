@@ -169,6 +169,7 @@ public class Main extends Activity {
     if (action == MotionEvent.ACTION_CANCEL
         || e.getPointerCount() > 1
         || selecting
+        || rangeDrag.grid != null
         || dialog != null
         || (!sectionDragging && Math.abs(dy) > Math.max(dp(12), Math.abs(dx) * .7f))) {
       sectionSwipe = false;
@@ -176,7 +177,8 @@ public class Main extends Activity {
       if (dock != null && sectionDragging) dock.settle();
       return false;
     }
-    if (!sectionDragging && Math.abs(dx) > dp(14) && Math.abs(dx) > Math.abs(dy) * 1.55f) {
+    float minSwipe = Math.max(ViewConfiguration.get(this).getScaledTouchSlop() * 1.45f, dp(24));
+    if (!sectionDragging && Math.abs(dx) > minSwipe && Math.abs(dx) > Math.abs(dy) * 1.8f) {
       sectionDragging = true;
       dockMotion.show();
       if (navx.tracking) navx.releaseGesture();
@@ -222,7 +224,7 @@ public class Main extends Activity {
     prefs.unregisterOnSharedPreferenceChangeListener(binChanges);
     rangeDrag.stop();
     if (secure.unlocked) secure.lock();
-    if (dialog instanceof MediaStage) {
+    if (dialog instanceof MediaStage && !isInPictureInPictureMode()) {
       Movie movie = ((MediaStage) dialog).movie;
       if (movie != null) {
         movie.capturePlayback();
@@ -581,14 +583,28 @@ public class Main extends Activity {
     return prefs.getInt("mode", 0) >= 3;
   }
 
+  static final String[] ACCENT_NAMES = {
+    "Lilac", "Ocean", "Emerald", "Rose", "Amber", "Coral", "Indigo", "Teal"
+  };
+  static final int[] ACCENTS_LIGHT = {
+    0xff70538f, 0xff2b5ea7, 0xff1f6e58, 0xff9c3658, 0xff855416, 0xff9e432b, 0xff484f9e, 0xff176873
+  };
+  static final int[] ACCENTS_DARK = {
+    0xffd5bced, 0xffa8c8ff, 0xff97dfc7, 0xffffb2c7, 0xfff7c47e, 0xffffb5a0, 0xffbfc4ff, 0xff8fd5e0
+  };
+  static final int[] ON_ACCENTS_DARK = {
+    0xff211931, 0xff0d2547, 0xff082e23, 0xff3b0d1d, 0xff331f04, 0xff3b1308, 0xff181c45, 0xff062b30
+  };
+
   void colors() {
     int mode = prefs.getInt("mode", 0);
     dark = mode == 0 ? (getResources().getConfiguration().uiMode & 48) == 32 : mode >= 2;
     boolean dyn = mode != 4 && prefs.getBoolean("dyn", false);
+    int accentIdx = Math.max(0, Math.min(ACCENT_NAMES.length - 1, prefs.getInt("accentColor", 0)));
     bg = dark ? 0xff17141d : 0xfffaf8fc;
     fg = dark ? 0xffedeaf3 : 0xff201c29;
     sub = dark ? 0xffc9c3d2 : 0xff625d6b;
-    accent = dark ? 0xffd5bced : 0xff70538f;
+    accent = dark ? ACCENTS_DARK[accentIdx] : ACCENTS_LIGHT[accentIdx];
     if (dyn) {
       bg =
           getColor(dark ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_10);
@@ -617,7 +633,7 @@ public class Main extends Activity {
     line = blend(bg, fg, .14f);
     chip = mode >= 3 ? 0xff343434 : blend(bg, accent, dark ? .25f : .19f);
     onChip = mode >= 3 ? fg : blend(fg, accent, .38f);
-    onAccent = mode >= 3 ? 0xff161616 : dark ? 0xff211931 : Color.WHITE;
+    onAccent = mode >= 3 ? 0xff161616 : dark ? (dyn ? 0xff161616 : ON_ACCENTS_DARK[accentIdx]) : Color.WHITE;
     dockMotion.highlight = mode >= 3 ? chip : accent;
     dockMotion.onHighlight = mode >= 3 ? accent : onAccent;
     pastels =
@@ -635,6 +651,8 @@ public class Main extends Activity {
         tints[i] = mode == 4 ? Color.rgb(206 + i, 206 + i, 206 + i) : c;
       }
     frame.setBackgroundColor(bg);
+    if (frame.getParent() instanceof View) ((View) frame.getParent()).setBackgroundColor(bg);
+    getWindow().setBackgroundDrawable(new ColorDrawable(bg));
     systemBars(getWindow());
   }
 
@@ -1646,6 +1664,32 @@ public class Main extends Activity {
     return new HashSet<>(prefs.getStringSet("stars", Collections.emptySet()));
   }
 
+  List<String> orderedStars() {
+    Set<String> active = stars();
+    List<String> out = new ArrayList<>();
+    try {
+      JSONArray saved = new JSONArray(prefs.getString("starOrder", "[]"));
+      for (int i = 0; i < saved.length(); i++) {
+        String p = saved.getString(i);
+        if (active.remove(p) && !out.contains(p)) out.add(p);
+      }
+    } catch (Exception ignored) {
+    }
+    List<String> rest = new ArrayList<>(active);
+    rest.sort(String.CASE_INSENSITIVE_ORDER);
+    out.addAll(rest);
+    return out;
+  }
+
+  void saveStarOrder(List<String> ordered) {
+    prefs.edit().putString("starOrder", new JSONArray(ordered).toString()).apply();
+    if (page == 0 && homeStars != null) {
+      homeStars.removeAllViews();
+      new HomeLayout(this).starred(homeStars);
+    }
+    if (page == 2) refresh();
+  }
+
   List<File> binItems() throws IOException {
     List<File> items = BinCleanup.items(prefs, bin(root));
     for (File drive : volumes.mounted.keySet()) {
@@ -2589,6 +2633,8 @@ public class Main extends Activity {
       option(l, ic_upload_file, "Import files", () -> pick(dir));
     }
 
+    if (page == 2 && stars().size() > 1)
+      option(l, ic_swap_vert, "Order starred items", () -> new HomeLayout(this).reorderSheet());
     option(l, ic_settings, "Settings", this::settings);
   }
 
@@ -2707,8 +2753,6 @@ public class Main extends Activity {
         option(l, ic_article_fill, "PDF Toolbox", () -> PdfTools.open(this, f));
       if (Disk.kind(f) == 0 && Modules.installed(this, Modules.MEDIA))
         option(l, ic_image_fill, "Image tools", () -> MediaStudio.imageTools(this, f));
-      if (Modules.installed(this, Modules.SEARCH))
-        option(l, ic_fingerprint, "Detect true file type", () -> SmartSearch.detectType(this, f));
       if (Disk.ext(f).equals("zip"))
         option(l, ic_folder_zip, "Browse archive", () -> viewers.archive(f, ""));
       if (TarArchive.isTar(f))
@@ -2743,9 +2787,11 @@ public class Main extends Activity {
     option(l, ic_edit, "Rename", () -> renameFile(f));
     option(l, ic_content_copy, "Copy to…", () -> chooseDestination(one, false));
     option(l, ic_drive_file_move, "Move to…", () -> chooseDestination(one, true));
-    option(l, ic_folder_zip_fill, "Compress to ZIP", () -> compress(one));
-    option(l, ic_compress, "Compress to TAR.GZ", () -> compressTarGz(one));
-    option(l, ic_lock_fill, "Encrypt archive (.lzip)", () -> encryptArchive(one));
+    option(
+        l,
+        ic_folder_zip_fill,
+        Modules.installed(this, Modules.ARCHIVES) ? "Create archive…" : "Compress to ZIP",
+        () -> compress(one));
     if (f.isFile() && EncryptedArchive.isEncrypted(f))
       option(l, ic_unarchive, "Decrypt & extract", () -> viewers.extractEncrypted(f));
     if (f.isFile()) option(l, ic_compress, "Compress to GZIP", () -> viewers.gzip(f, false));
@@ -2759,16 +2805,49 @@ public class Main extends Activity {
             return;
           }
           LinearLayout info = sheet(f.getName());
-          hint(
-              info,
-              Reader.mime(f)
-                  + "   ·   "
-                  + size(f.length())
-                  + "\n\n"
-                  + f.getPath()
-                  + "\n\nModified "
-                  + java.text.DateFormat.getDateTimeInstance().format(new Date(f.lastModified())));
+          Dialog owner = dialog;
+          TextView bodyText =
+              add(
+                  info,
+                  label(
+                      Reader.mime(f)
+                          + "   ·   "
+                          + size(f.length())
+                          + "\n\n"
+                          + f.getPath()
+                          + "\n\nModified "
+                          + java.text.DateFormat.getDateTimeInstance()
+                              .format(new Date(f.lastModified())),
+                      14,
+                      sub,
+                      false));
+          pad(bodyText, 9, 9);
+          bodyText.setLineSpacing(dp(3), 1);
           option(info, ic_folder_open, "Show in folder", () -> openDir(f.getParentFile()));
+          if (Modules.installed(this, Modules.SEARCH)) {
+            images.submit(
+                () -> {
+                  try {
+                    FileTypeDetector.Result det = FileTypeDetector.detect(f);
+                    ui.post(
+                        () -> {
+                          if (dialog != owner) return;
+                          String extra =
+                              "\n\nDetected header: "
+                                  + det.label
+                                  + (!det.extensionMatches
+                                      ? " (extension ."
+                                          + Disk.ext(f)
+                                          + " does not match ."
+                                          + det.extension
+                                          + ")"
+                                      : "");
+                          bodyText.setText(bodyText.getText() + extra);
+                        });
+                  } catch (Exception ignored) {
+                  }
+                });
+          }
         });
     if (dialog instanceof MediaStage) {
       MediaStage stage = (MediaStage) dialog;
@@ -2785,12 +2864,23 @@ public class Main extends Activity {
 
   void star(List<File> files) {
     Set<String> values = stars();
+    List<String> order = orderedStars();
     boolean remove = true;
     for (File f : files) if (!values.contains(f.getPath())) remove = false;
-    for (File f : files)
-      if (remove) values.remove(f.getPath());
-      else values.add(f.getPath());
-    prefs.edit().putStringSet("stars", values).apply();
+    for (File f : files) {
+      if (remove) {
+        values.remove(f.getPath());
+        order.remove(f.getPath());
+      } else {
+        values.add(f.getPath());
+        if (!order.contains(f.getPath())) order.add(f.getPath());
+      }
+    }
+    prefs
+        .edit()
+        .putStringSet("stars", values)
+        .putString("starOrder", new JSONArray(order).toString())
+        .apply();
     clearSelection();
     if (page == 0 && homeStars != null) {
       homeStars.removeAllViews();
@@ -2807,17 +2897,25 @@ public class Main extends Activity {
   void relink(Map<File, File> paths) {
     Organize.relocate(prefs, paths);
     Set<String> updated = new HashSet<>();
+    List<String> ordered = new ArrayList<>();
     outer:
-    for (String s : stars()) {
+    for (String s : orderedStars()) {
       for (File f = new File(s); f != null; f = f.getParentFile()) {
         if (!paths.containsKey(f)) continue;
         File dest = paths.get(f);
-        if (dest != null) updated.add(dest.getPath() + s.substring(f.getPath().length()));
+        if (dest != null) {
+          String next = dest.getPath() + s.substring(f.getPath().length());
+          if (updated.add(next)) ordered.add(next);
+        }
         continue outer;
       }
-      updated.add(s);
+      if (updated.add(s)) ordered.add(s);
     }
-    prefs.edit().putStringSet("stars", updated).apply();
+    prefs
+        .edit()
+        .putStringSet("stars", updated)
+        .putString("starOrder", new JSONArray(ordered).toString())
+        .apply();
   }
 
   String error(Exception e) {
@@ -2991,19 +3089,85 @@ public class Main extends Activity {
     if (files.isEmpty()) return;
     List<File> items = top(files);
     File source = items.get(0).getParentFile();
-    LinearLayout b = sheet("Create ZIP");
+    boolean extended = Modules.installed(this, Modules.ARCHIVES);
+    LinearLayout b = sheet(extended ? "Create archive" : "Create ZIP");
     hint(
         b,
         items.size() + (items.size() == 1 ? " item" : " items") + "  ·  Originals stay in place");
+
+    int[] fmt = {0};
+    String[] suffixes = {".zip", ".tar.gz", ".lzip"};
+    String stem = items.size() == 1 ? items.get(0).getName() : "Archive";
+
+    LinearLayout fmtRow = extended ? add(b, row()) : null;
+    if (fmtRow != null) {
+      fmtRow.setBackground(shape(raised, 22));
+      pad(fmtRow, 4, 4);
+      gap(b, 10);
+    }
+
     EditText name = add(b, new EditText(this));
     name.setSingleLine(true);
     name.setTextColor(fg);
+    name.setHintTextColor(sub);
     name.setBackground(shape(raised, 18));
     pad(name, 14, 12);
     name.setHint("Archive name");
     name.setContentDescription("Archive name");
-    name.setText((items.size() == 1 ? items.get(0).getName() : "Archive") + ".zip");
-    name.setSelection(0, name.length() - 4);
+    name.setText(stem + ".zip");
+    name.setSelection(0, stem.length());
+
+    EditText pw = add(b, new EditText(this));
+    pw.setSingleLine(true);
+    pw.setTextColor(fg);
+    pw.setHintTextColor(sub);
+    pw.setBackground(shape(raised, 18));
+    pad(pw, 14, 12);
+    pw.setHint("Encryption password (AES-256)");
+    pw.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    pw.setVisibility(View.GONE);
+    ((LinearLayout.LayoutParams) pw.getLayoutParams()).topMargin = dp(8);
+
+    if (fmtRow != null) {
+      String[] labels = {"ZIP", "TAR.GZ", "Encrypted"};
+      Runnable renderFmt =
+          new Runnable() {
+            public void run() {
+              fmtRow.removeAllViews();
+              for (int i = 0; i < labels.length; i++) {
+                final int idx = i;
+                boolean on = fmt[0] == i;
+                TextView chipView =
+                    put(fmtRow, one(labels[i], 13, on ? onAccent : sub, true), 0, 38, 1);
+                chipView.setGravity(Gravity.CENTER);
+                touch(
+                    chipView,
+                    on ? accent : 0,
+                    18,
+                    () -> {
+                      if (fmt[0] == idx) return;
+                      String cur = name.getText().toString().trim();
+                      for (String sfx : suffixes) {
+                        if (cur.toLowerCase(Locale.ROOT).endsWith(sfx)) {
+                          cur = cur.substring(0, cur.length() - sfx.length());
+                          break;
+                        }
+                      }
+                      if (cur.isEmpty()) cur = stem;
+                      fmt[0] = idx;
+                      name.setText(cur + suffixes[idx]);
+                      name.setSelection(0, cur.length());
+                      pw.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+                      run();
+                    });
+                if (i + 1 < labels.length) gap(fmtRow, 4);
+              }
+            }
+          };
+      renderFmt.run();
+    }
+
     gap(b, 12);
     RadioGroup destinations = add(b, new RadioGroup(this));
     ArrayList<File> folders = new ArrayList<>();
@@ -3028,11 +3192,17 @@ public class Main extends Activity {
             onAccent,
             () -> {
               String base = name.getText().toString().trim();
+              String sfx = suffixes[fmt[0]];
               if (base.isEmpty()
-                  || base.equalsIgnoreCase(".zip")
+                  || base.equalsIgnoreCase(sfx)
                   || base.contains("/")
                   || base.contains("\\")) {
                 name.setError("Enter a file name");
+                return;
+              }
+              char[] password = fmt[0] == 2 ? pw.getText().toString().toCharArray() : null;
+              if (fmt[0] == 2 && (password == null || password.length == 0)) {
+                pw.setError("Enter a password");
                 return;
               }
               File folder =
@@ -3040,19 +3210,26 @@ public class Main extends Activity {
                       destinations.indexOfChild(
                           destinations.findViewById(destinations.getCheckedRadioButtonId())));
               String filename =
-                  base.toLowerCase(Locale.ROOT).endsWith(".zip") ? base : base + ".zip";
+                  base.toLowerCase(Locale.ROOT).endsWith(sfx) ? base : base + sfx;
               File[] output = new File[1];
+              int chosenFmt = fmt[0];
               close();
               transfer(
-                  "Creating ZIP",
+                  chosenFmt == 1
+                      ? "Creating TAR.GZ"
+                      : chosenFmt == 2 ? "Encrypting archive" : "Creating ZIP",
                   () -> {
                     output[0] = Disk.unique(folder, filename);
-                    Disk.zip(items, output[0]);
+                    if (chosenFmt == 1) TarArchive.create(items, output[0], true);
+                    else if (chosenFmt == 2) {
+                      EncryptedArchive.create(items, output[0], password);
+                      Arrays.fill(password, '\0');
+                    } else Disk.zip(items, output[0]);
                     return "Created " + output[0].getName();
                   },
                   () -> {
                     reveal(folder);
-                    viewers.archive(output[0], "");
+                    if (chosenFmt == 0) viewers.archive(output[0], "");
                   });
             }));
   }
@@ -3275,16 +3452,75 @@ public class Main extends Activity {
     }
     List<File> items = top(new ArrayList<>(new LinkedHashSet<>(files)));
     String n = items.size() == 1 ? items.get(0).getName() : items.size() + " items";
-    confirm(
-        forever ? "Permanently delete?" : "Move to bin?",
-        forever
-            ? n + " will be deleted. This cannot be undone."
-            : n
-                + (prefs.getBoolean(BinCleanup.ENABLED, true)
-                    ? " can be restored from the Bin for 30 days."
-                    : " can be restored from Lilac’s bin."),
-        forever ? "Delete permanently" : "Move to bin",
-        () -> startDeletion(items, forever, false));
+    if (forever) {
+      confirm(
+          "Permanently delete?",
+          n + " will be deleted. This cannot be undone.",
+          "Delete permanently",
+          () -> startDeletion(items, true, false));
+      return;
+    }
+    boolean[] skipBin = {prefs.getBoolean("permanentDeleteDefault", false)};
+    LinearLayout l = sheet(skipBin[0] ? "Permanently delete?" : "Move to bin?");
+    View hv = l.getChildCount() >= 2 ? l.getChildAt(l.getChildCount() - 2) : null;
+    TextView heading =
+        hv instanceof LinearLayout
+                && ((LinearLayout) hv).getChildCount() > 1
+                && ((LinearLayout) hv).getChildAt(1) instanceof TextView
+            ? (TextView) ((LinearLayout) hv).getChildAt(1)
+            : null;
+    TextView desc = add(l, label("", 14, sub, false));
+    pad(desc, 9, 9);
+    desc.setLineSpacing(dp(3), 1);
+
+    LinearLayout toggleRow = add(l, row());
+    pad(toggleRow, 14, 12);
+    put(toggleRow, icon(ic_delete_forever, fg), 21, 21, 0);
+    gap(toggleRow, 12);
+    put(toggleRow, one("Delete permanently (skip Bin)", 15, fg, false), 0, WRAP, 1);
+    Switch sw = put(toggleRow, new Switch(this), WRAP, WRAP, 0);
+    sw.setClickable(false);
+    sw.setFocusable(false);
+    sw.setChecked(skipBin[0]);
+    sw.setTrackTintList(ColorStateList.valueOf(chip));
+
+    gap(l, 12);
+    LinearLayout actionHolder = add(l, col());
+    Runnable refreshUi =
+        () -> {
+          boolean perm = skipBin[0];
+          if (heading != null) heading.setText(perm ? "Permanently delete?" : "Move to bin?");
+          desc.setText(
+              perm
+                  ? n + " will be permanently deleted right away. This cannot be undone."
+                  : n
+                      + (prefs.getBoolean(BinCleanup.ENABLED, true)
+                          ? " can be restored from the Bin for 30 days."
+                          : " can be restored from Lilac’s bin."));
+          sw.setChecked(perm);
+          sw.setThumbTintList(ColorStateList.valueOf(perm ? accent : sub));
+          actionHolder.removeAllViews();
+          add(
+              actionHolder,
+              pill(
+                  perm ? ic_delete_forever : ic_delete,
+                  perm ? "Delete permanently" : "Move to bin",
+                  accent,
+                  onAccent,
+                  () -> {
+                    close();
+                    startDeletion(items, perm, false);
+                  }));
+        };
+    touch(
+        toggleRow,
+        raised,
+        18,
+        () -> {
+          skipBin[0] = !skipBin[0];
+          refreshUi.run();
+        });
+    refreshUi.run();
   }
 
   void startDeletion(List<File> items, boolean forever, boolean privateCopy) {
@@ -3329,11 +3565,9 @@ public class Main extends Activity {
     }
     if (!removed.isEmpty()) {
       homeIndex.invalidate();
-      if (!task.permanent) {
-        Set<String> starred = stars();
-        if (starred.removeIf(path -> Deletion.contains(removed, new File(path))))
-          prefs.edit().putStringSet("stars", starred).apply();
-      }
+      Set<String> starred = stars();
+      if (starred.removeIf(path -> Deletion.contains(removed, new File(path))))
+        prefs.edit().putStringSet("stars", starred).apply();
       if (selected.removeIf(f -> Deletion.contains(removed, f)) && header != null)
         selectionChanged();
       if (homeIndex.result != null)

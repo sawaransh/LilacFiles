@@ -3,7 +3,6 @@ package in.sawaransh.lilacfiles;
 import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
-import android.app.Dialog;
 import android.content.Context;
 import android.graphics.*;
 import android.view.*;
@@ -18,25 +17,25 @@ import java.util.regex.*;
 import java.util.zip.*;
 
 /**
- * Zero-dependency viewers for Markdown, EPUB, Comic Archives (.cbz), and 3D models (.obj/.stl).
+ * Full-screen zero-dependency readers for Markdown, EPUB, Comic Archives (.cbz), and 3D models (.obj/.stl).
  */
 final class ExtraViewers {
 
   static String markdownToHtml(String md, boolean dark) {
-    String bg = dark ? "#15111b" : "#f7f4fb";
-    String fg = dark ? "#f1ebf8" : "#1e1926";
-    String sub = dark ? "#b0a3c4" : "#6c6378";
-    String ac = dark ? "#c7a4ff" : "#7b52ab";
-    String codeBg = dark ? "#231d2d" : "#ede7f6";
+    String bg = dark ? "#17141d" : "#faf8fc";
+    String fg = dark ? "#edeaf3" : "#201c29";
+    String sub = dark ? "#c9c3d2" : "#625d6b";
+    String ac = dark ? "#d5bced" : "#70538f";
+    String codeBg = dark ? "#241f2e" : "#efeaf6";
 
     StringBuilder html = new StringBuilder();
     html.append("<!doctype html><html><head><meta charset='utf-8'>")
         .append("<meta name='viewport' content='width=device-width,initial-scale=1'>")
-        .append("<style>body{margin:0;padding:18px 20px;font:15px/1.6 system-ui,sans-serif;background:")
+        .append("<style>body{margin:0;padding:18px 22px 32px;font:15.5px/1.65 system-ui,sans-serif;background:")
         .append(bg).append(";color:").append(fg).append(";word-wrap:break-word}")
         .append("h1,h2,h3,h4{color:").append(ac).append(";margin:1.1em 0 .4em;line-height:1.25}")
-        .append("pre{background:").append(codeBg).append(";padding:12px;border-radius:10px;overflow-x:auto}")
-        .append("code{font-family:monospace;background:").append(codeBg).append(";padding:2px 5px;border-radius:5px;font-size:13px}")
+        .append("pre{background:").append(codeBg).append(";padding:13px;border-radius:12px;overflow-x:auto}")
+        .append("code{font-family:monospace;background:").append(codeBg).append(";padding:2px 6px;border-radius:6px;font-size:13.5px}")
         .append("pre code{padding:0;background:none}")
         .append("blockquote{margin:10px 0;padding:4px 14px;border-left:3px solid ").append(ac).append(";color:").append(sub).append("}")
         .append("hr{border:0;border-top:1px solid ").append(sub).append("44;margin:18px 0}")
@@ -105,27 +104,37 @@ final class ExtraViewers {
     try {
       byte[] bytes = DocumentActivity.readLocal(f);
       String md = new String(bytes, StandardCharsets.UTF_8);
-      showHtmlDialog(m, f.getName(), markdownToHtml(md, m.dark), () -> m.edit(f, false));
+      WorkspaceScreen ws = new WorkspaceScreen(m, f.getName(), null);
+      ws.addHeaderAction(
+          ic_edit,
+          "Edit source",
+          () -> {
+            ws.close();
+            m.edit(f, false);
+          });
+      WebView web = new WebView(m);
+      web.getSettings().setJavaScriptEnabled(false);
+      web.getSettings().setAllowFileAccess(false);
+      web.setBackgroundColor(m.bg);
+      web.loadDataWithBaseURL(null, markdownToHtml(md, m.dark), "text/html", "utf-8", null);
+      ws.content.addView(web, new LinearLayout.LayoutParams(MATCH, 0, 1));
     } catch (Exception e) {
       m.toast(m.error(e));
     }
   }
 
-  static void showHtmlDialog(Main m, String title, String html, Runnable editAction) {
-    LinearLayout box = m.sheet(title);
-    if (editAction != null) m.option(box, ic_edit, "Edit source", editAction);
-    WebView web = new WebView(m);
-    web.getSettings().setJavaScriptEnabled(false);
-    web.getSettings().setAllowFileAccess(false);
-    web.setBackgroundColor(m.bg);
-    web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
-    box.addView(web, new LinearLayout.LayoutParams(MATCH, m.dp(460)));
-  }
-
   static void showEpub(Main m, File f) {
-    LinearLayout box = m.sheet(f.getName());
-    Dialog owner = m.dialog;
-    TextView status = m.add(box, m.label("Opening book…", 14, m.sub, false));
+    WorkspaceScreen ws = new WorkspaceScreen(m, f.getName(), null);
+    ws.addHeaderAction(
+        ic_folder_zip,
+        "Browse archive",
+        () -> {
+          ws.close();
+          m.viewers.archive(f, "");
+        });
+    TextView loading = m.add(ws.content, m.label("Opening book…", 15, m.sub, false));
+    m.pad(loading, 20, 20);
+
     m.images.submit(
         () -> {
           try (ZipFile zip = new ZipFile(f)) {
@@ -133,55 +142,85 @@ final class ExtraViewers {
             Disk.check(!chapters.isEmpty(), "No readable chapters found in EPUB");
             m.ui.post(
                 () -> {
-                  if (m.dialog != owner) return;
-                  box.removeView(status);
-                  renderEpubChapter(m, f, chapters, 0);
+                  if (m.dialog != ws.dialog) return;
+                  ws.content.removeAllViews();
+                  WebView web = new WebView(m);
+                  web.getSettings().setJavaScriptEnabled(false);
+                  web.getSettings().setAllowFileAccess(false);
+                  web.setBackgroundColor(m.bg);
+                  ws.content.addView(web, new LinearLayout.LayoutParams(MATCH, 0, 1));
+
+                  LinearLayout bar = m.add(ws.content, m.row());
+                  bar.setBackgroundColor(m.panel);
+                  m.pad(bar, 12, 8);
+                  int[] cur = {0};
+                  TextView counter = m.label("", 14, m.fg, true);
+                  counter.setGravity(Gravity.CENTER);
+
+                  Runnable loadChapter =
+                      () -> {
+                        int i = cur[0];
+                        counter.setText("Chapter " + (i + 1) + " / " + chapters.size());
+                        try (ZipFile z = new ZipFile(f)) {
+                          ZipEntry entry = z.getEntry(chapters.get(i));
+                          if (entry != null) {
+                            String raw =
+                                new String(z.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8);
+                            String style =
+                                "<style>body{background:" + (m.dark ? "#17141d" : "#faf8fc")
+                                    + ";color:" + (m.dark ? "#edeaf3" : "#201c29")
+                                    + ";font:17px/1.7 serif;padding:18px 22px 36px;max-width:680px;margin:0 auto}"
+                                    + "img{max-width:100%;height:auto}a{color:"
+                                    + (m.dark ? "#d5bced" : "#70538f") + "}</style>";
+                            web.loadDataWithBaseURL(null, style + raw, "text/html", "utf-8", null);
+                          }
+                        } catch (Exception ex) {
+                          m.toast(m.error(ex));
+                        }
+                      };
+
+                  m.put(
+                      bar,
+                      m.pill(
+                          ic_chevron_left,
+                          "Previous",
+                          m.chip,
+                          m.onChip,
+                          () -> {
+                            if (cur[0] > 0) {
+                              cur[0]--;
+                              loadChapter.run();
+                            }
+                          }),
+                      WRAP,
+                      WRAP,
+                      0);
+                  m.put(bar, counter, 0, WRAP, 1);
+                  m.put(
+                      bar,
+                      m.pill(
+                          ic_chevron_right,
+                          "Next",
+                          m.chip,
+                          m.onChip,
+                          () -> {
+                            if (cur[0] + 1 < chapters.size()) {
+                              cur[0]++;
+                              loadChapter.run();
+                            }
+                          }),
+                      WRAP,
+                      WRAP,
+                      0);
+                  loadChapter.run();
                 });
           } catch (Exception e) {
             m.ui.post(
                 () -> {
-                  if (m.dialog == owner) status.setText(m.error(e));
+                  if (m.dialog == ws.dialog) loading.setText(m.error(e));
                 });
           }
         });
-  }
-
-  private static void renderEpubChapter(Main m, File f, List<String> chapters, int index) {
-    int i = Math.max(0, Math.min(index, chapters.size() - 1));
-    LinearLayout box = m.sheet(f.getName() + " (" + (i + 1) + "/" + chapters.size() + ")");
-    LinearLayout nav = m.add(box, m.row());
-    m.put(
-        nav,
-        m.pill(ic_arrow_back, "Prev", m.chip, m.onChip, () -> renderEpubChapter(m, f, chapters, i - 1)),
-        WRAP,
-        WRAP,
-        0);
-    m.gap(nav, 8);
-    m.put(
-        nav,
-        m.pill(ic_arrow_forward, "Next", m.chip, m.onChip, () -> renderEpubChapter(m, f, chapters, i + 1)),
-        WRAP,
-        WRAP,
-        0);
-    WebView web = new WebView(m);
-    web.getSettings().setJavaScriptEnabled(false);
-    web.getSettings().setAllowFileAccess(false);
-    web.setBackgroundColor(m.bg);
-    box.addView(web, new LinearLayout.LayoutParams(MATCH, m.dp(460)));
-
-    try (ZipFile zip = new ZipFile(f)) {
-      ZipEntry entry = zip.getEntry(chapters.get(i));
-      if (entry != null) {
-        String raw = new String(zip.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8);
-        String style =
-            "<style>body{background:" + (m.dark ? "#15111b" : "#f7f4fb")
-                + ";color:" + (m.dark ? "#f1ebf8" : "#1e1926")
-                + ";font:16px/1.6 serif;padding:16px}img{max-width:100%;height:auto}</style>";
-        web.loadDataWithBaseURL(null, style + raw, "text/html", "utf-8", null);
-      }
-    } catch (Exception e) {
-      m.toast(m.error(e));
-    }
   }
 
   private static List<String> readEpubSpine(ZipFile zip) throws IOException {
@@ -222,79 +261,155 @@ final class ExtraViewers {
   }
 
   static void showComic(Main m, File f) {
+    List<String> pages = new ArrayList<>();
     try (ZipFile zip = new ZipFile(f)) {
-      List<String> pages = new ArrayList<>();
       Enumeration<? extends ZipEntry> en = zip.entries();
       while (en.hasMoreElements()) {
         ZipEntry e = en.nextElement();
-        if (!e.isDirectory() && e.getName().toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|webp|gif)$")) {
+        if (!e.isDirectory()
+            && e.getName().toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|webp|gif)$")) {
           pages.add(e.getName());
         }
       }
-      pages.sort(String.CASE_INSENSITIVE_ORDER);
-      if (pages.isEmpty()) {
-        m.toast("No image pages found in archive");
-        return;
-      }
-      renderComicPage(m, f, pages, 0);
     } catch (Exception e) {
       m.toast(m.error(e));
+      return;
     }
-  }
+    pages.sort(String.CASE_INSENSITIVE_ORDER);
+    if (pages.isEmpty()) {
+      m.toast("No image pages found in comic archive");
+      return;
+    }
 
-  private static void renderComicPage(Main m, File f, List<String> pages, int index) {
-    int i = Math.max(0, Math.min(index, pages.size() - 1));
-    LinearLayout box = m.sheet(f.getName() + " (" + (i + 1) + "/" + pages.size() + ")");
-    LinearLayout nav = m.add(box, m.row());
-    m.put(nav, m.pill(ic_arrow_back, "Prev", m.chip, m.onChip, () -> renderComicPage(m, f, pages, i - 1)), WRAP, WRAP, 0);
-    m.gap(nav, 8);
-    m.put(nav, m.pill(ic_arrow_forward, "Next", m.chip, m.onChip, () -> renderComicPage(m, f, pages, i + 1)), WRAP, WRAP, 0);
-
+    WorkspaceScreen ws = new WorkspaceScreen(m, f.getName(), null);
     ImageView iv = new ImageView(m);
     iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    box.addView(iv, new LinearLayout.LayoutParams(MATCH, m.dp(460)));
+    iv.setBackgroundColor(m.amoled() || m.dark ? Color.BLACK : m.bg);
+    ws.content.addView(iv, new LinearLayout.LayoutParams(MATCH, 0, 1));
 
-    try (ZipFile zip = new ZipFile(f)) {
-      ZipEntry e = zip.getEntry(pages.get(i));
-      if (e != null) {
-        byte[] data = zip.getInputStream(e).readAllBytes();
-        Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
-        iv.setImageBitmap(bmp);
-      }
-    } catch (Exception e) {
-      m.toast(m.error(e));
-    }
+    LinearLayout bar = m.add(ws.content, m.row());
+    bar.setBackgroundColor(m.panel);
+    m.pad(bar, 12, 8);
+    int[] cur = {0};
+    TextView counter = m.label("", 14, m.fg, true);
+    counter.setGravity(Gravity.CENTER);
+
+    Runnable loadPage =
+        () -> {
+          int i = cur[0];
+          counter.setText("Page " + (i + 1) + " / " + pages.size());
+          m.images.submit(
+              () -> {
+                try (ZipFile zip = new ZipFile(f)) {
+                  ZipEntry e = zip.getEntry(pages.get(i));
+                  if (e != null) {
+                    byte[] data = zip.getInputStream(e).readAllBytes();
+                    Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
+                    m.ui.post(
+                        () -> {
+                          if (m.dialog == ws.dialog && cur[0] == i) iv.setImageBitmap(bmp);
+                        });
+                  }
+                } catch (Exception ignored) {
+                }
+              });
+        };
+
+    iv.setOnClickListener(
+        v -> {
+          if (cur[0] + 1 < pages.size()) {
+            cur[0]++;
+            loadPage.run();
+          }
+        });
+
+    m.put(
+        bar,
+        m.pill(
+            ic_chevron_left,
+            "Prev",
+            m.chip,
+            m.onChip,
+            () -> {
+              if (cur[0] > 0) {
+                cur[0]--;
+                loadPage.run();
+              }
+            }),
+        WRAP,
+        WRAP,
+        0);
+    m.put(bar, counter, 0, WRAP, 1);
+    m.put(
+        bar,
+        m.pill(
+            ic_chevron_right,
+            "Next",
+            m.chip,
+            m.onChip,
+            () -> {
+              if (cur[0] + 1 < pages.size()) {
+                cur[0]++;
+                loadPage.run();
+              }
+            }),
+        WRAP,
+        WRAP,
+        0);
+    loadPage.run();
   }
 
   static void show3dModel(Main m, File f) {
-    LinearLayout box = m.sheet(f.getName());
-    Dialog owner = m.dialog;
-    TextView status = m.add(box, m.label("Loading 3D mesh…", 14, m.sub, false));
+    WorkspaceScreen ws = new WorkspaceScreen(m, f.getName(), null);
+    TextView status = m.add(ws.content, m.label("Loading 3D mesh…", 14, m.sub, false));
+    m.pad(status, 20, 20);
     m.images.submit(
         () -> {
           try {
-            Mesh3D mesh =
-                Disk.ext(f).equals("stl") ? loadStl(f) : loadObj(f);
+            Mesh3D mesh = Disk.ext(f).equals("stl") ? loadStl(f) : loadObj(f);
             m.ui.post(
                 () -> {
-                  if (m.dialog != owner) return;
-                  box.removeView(status);
-                  m.hint(box, mesh.edges.length / 2 + " edges  ·  Drag to rotate");
-                  ModelView view = new ModelView(m, mesh, m.accent, m.panel);
-                  box.addView(view, new LinearLayout.LayoutParams(MATCH, m.dp(360)));
+                  if (m.dialog != ws.dialog) return;
+                  ws.content.removeAllViews();
+                  ModelView view = new ModelView(m, mesh, m.accent, m.bg);
+                  ws.addHeaderAction(
+                      ic_refresh,
+                      "Reset rotation",
+                      () -> {
+                        view.rx = 0.4f;
+                        view.ry = 0.6f;
+                        view.zoom = 1f;
+                        view.invalidate();
+                      });
+                  ws.content.addView(view, new LinearLayout.LayoutParams(MATCH, 0, 1));
+                  LinearLayout foot = m.add(ws.content, m.row());
+                  foot.setBackgroundColor(m.panel);
+                  m.pad(foot, 16, 10);
+                  m.put(
+                      foot,
+                      m.one(
+                          mesh.verts.length / 3 + " vertices  ·  " + mesh.edges.length / 2 + " edges  ·  Drag to rotate",
+                          13,
+                          m.sub,
+                          false),
+                      0,
+                      WRAP,
+                      1);
+                  m.button(foot, ic_zoom_out, "Zoom out", () -> { view.zoom = Math.max(0.4f, view.zoom * 0.8f); view.invalidate(); });
+                  m.button(foot, ic_zoom_in, "Zoom in", () -> { view.zoom = Math.min(3.5f, view.zoom * 1.25f); view.invalidate(); });
                 });
           } catch (Exception e) {
             m.ui.post(
                 () -> {
-                  if (m.dialog == owner) status.setText(m.error(e));
+                  if (m.dialog == ws.dialog) status.setText(m.error(e));
                 });
           }
         });
   }
 
   private static final class Mesh3D {
-    final float[] verts; // x,y,z triplets normalized to [-1,1]
-    final int[] edges;   // pairs of vertex indices
+    final float[] verts;
+    final int[] edges;
 
     Mesh3D(float[] verts, int[] edges) {
       this.verts = verts;
@@ -346,12 +461,12 @@ final class ExtraViewers {
         int cap = Math.min(tris, 8000);
         bb.position(84);
         for (int i = 0; i < cap; i++) {
-          bb.getFloat(); bb.getFloat(); bb.getFloat(); // normal
+          bb.getFloat(); bb.getFloat(); bb.getFloat();
           int base = vs.size() / 3;
           for (int v = 0; v < 3; v++) {
             vs.add(bb.getFloat()); vs.add(bb.getFloat()); vs.add(bb.getFloat());
           }
-          bb.getShort(); // attr
+          bb.getShort();
           es.add(base); es.add(base + 1);
           es.add(base + 1); es.add(base + 2);
           es.add(base + 2); es.add(base);
@@ -388,21 +503,21 @@ final class ExtraViewers {
   private static final class ModelView extends View {
     final Mesh3D mesh;
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    float rx = 0.4f, ry = 0.6f, lastX, lastY;
+    float rx = 0.4f, ry = 0.6f, zoom = 1f, lastX, lastY;
 
     ModelView(Context c, Mesh3D mesh, int stroke, int bg) {
       super(c);
       this.mesh = mesh;
       setBackgroundColor(bg);
       paint.setColor(stroke);
-      paint.setStrokeWidth(2f);
+      paint.setStrokeWidth(2.2f);
     }
 
     @Override
     protected void onDraw(Canvas c) {
       super.onDraw(c);
       float w = getWidth(), h = getHeight();
-      float scale = Math.min(w, h) * 0.42f;
+      float scale = Math.min(w, h) * 0.42f * zoom;
       float cx = w / 2f, cy = h / 2f;
       float sinX = (float) Math.sin(rx), cosX = (float) Math.cos(rx);
       float sinY = (float) Math.sin(ry), cosY = (float) Math.cos(ry);
@@ -416,7 +531,7 @@ final class ExtraViewers {
         float z1 = x * sinY + z * cosY;
         float y2 = y * cosX - z1 * sinX;
         float z2 = y * sinX + z1 * cosX;
-        float persp = 3.2f / (3.2f + z2);
+        float persp = 3.2f / Math.max(0.4f, 3.2f + z2);
         px[i] = cx + x1 * scale * persp;
         py[i] = cy - y2 * scale * persp;
       }

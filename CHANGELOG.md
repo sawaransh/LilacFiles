@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.5.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.5.0) · 2026-12-25
+
+### Cohesive workspaces, searchable Settings, accent themes and bug fixes
+
+- **Full-screen workspaces:** Rebuilt **App Manager** (instant search, Installed/System tabs, Name/Size sort, app icons, in-page details), **Network & sharing** (unified Wi-Fi Share, FTP Server, and saved Remote FTP/WebDAV connections with breadcrumb navigation), **Folder comparison** (filter tabs, sync actions, in-page text diff), and **Markdown / EPUB / CBZ / 3D** readers so nothing relies on stacked popup sheets.
+- **Cleaner menus & unified search:** Integrated document text & custom date search directly into Search, moved file-header verification into **Details**, and merged ZIP / TAR.GZ / Encrypted `.lzip` creation into one **Create archive** sheet.
+- **Reorganized Settings with search:** Grouped Settings into **Appearance & Layout**, **Files & Browsing**, **Privacy, Sync & Tools**, and **About**, added an instant **Search settings…** bar at the top, and replaced **Advanced** mock install buttons with clean enable/disable switches.
+- **Themes, folders, stars & deletion (#50):** Added 8 accent colour palettes in **Look & Feel**, 16 preset folder icon designs, custom ordering for **Starred** items on Home, and a **Delete permanently (skip Bin)** toggle in the delete confirmation dialog and Settings.
+- **Fixes (#45, #46, #47, #48, #49):** Fixed instant cold-start Home hydration from the cached index (#49), white background flash during predictive back (#45), landscape side-panel inset layout (#46), leftmost grid multi-select swipe (#47), and Batch Rename keystroke flicker & mode transitions (#48).
+
 ## [2.4.9](https://github.com/sawaransh/LilacFiles/releases/tag/v2.4.9) · 2026-12-24
 
 ### Folder comparison, tap-to-open fix and external encrypted files

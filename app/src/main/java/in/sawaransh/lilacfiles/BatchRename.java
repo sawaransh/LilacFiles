@@ -5,6 +5,7 @@ import static in.sawaransh.lilacfiles.R.drawable.*;
 
 import android.app.Dialog;
 import android.text.*;
+import android.transition.*;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
@@ -19,10 +20,18 @@ final class BatchRename implements TextWatcher {
   final String[][] fields = {
     {"Base name", "Start at"}, {"Find", "Replace with"}, {"Prefix", "Suffix"}
   };
-  LinearLayout tabs, inputs, preview, actions;
+  final TextView[] tabViews = new TextView[3];
+  final TextView[] labelViews = new TextView[2];
+  LinearLayout sheetBox, tabs, inputs, preview, actions;
+  LinearLayout renameButton;
+  TextView statusHint, countHint;
   EditText left, right;
   Dialog dialog;
-  int mode, revision;
+  int mode = -1, revision;
+  boolean suppressWatch;
+  Map<File, File> latestPlan;
+  String latestA = "", latestB = "";
+  int latestMode;
   Future<?> pending;
 
   BatchRename(Main m, List<File> files) {
@@ -32,54 +41,115 @@ final class BatchRename implements TextWatcher {
 
   void open(String prefix) {
     values[0][0] = prefix;
-    LinearLayout b = m.sheet("Batch rename");
+    sheetBox = m.sheet("Batch rename");
     dialog = m.dialog;
-    tabs = m.add(b, m.row());
-    inputs = m.add(b, m.col());
-    m.hint(b, "Extensions stay unchanged. Numbering follows selection order.");
-    actions = m.add(b, m.col());
-    preview = m.add(b, m.col());
-    select(0);
+    tabs = m.add(sheetBox, m.row());
+    String[] names = {"Number", "Replace", "Affixes"};
+    for (int i = 0; i < 3; i++) {
+      int target = i;
+      TextView tab = m.put(tabs, m.one(names[i], 14, m.sub, true), 0, 46, 1);
+      tab.setGravity(Gravity.CENTER);
+      tabViews[i] = tab;
+      m.touch(
+          tab,
+          0,
+          24,
+          () -> {
+            if (target != mode) select(target, true);
+          });
+      if (i < 2) m.gap(tabs, 4);
+    }
+
+    inputs = m.add(sheetBox, m.col());
+    LinearLayout labels = m.add(inputs, m.row());
+    LinearLayout row = m.add(inputs, m.row());
+    for (int i = 0; i < 2; i++) {
+      TextView label = m.put(labels, m.label("", 13, m.sub, true), 0, 40, 1);
+      m.pad(label, 10, 0);
+      labelViews[i] = label;
+    }
+    left = m.organize.input(row, "", "");
+    m.gap(row, 8);
+    right = m.organize.input(row, "", "");
+    left.setSelectAllOnFocus(true);
+    left.addTextChangedListener(this);
+    right.addTextChangedListener(this);
+
+    m.hint(sheetBox, "Extensions stay unchanged. Numbering follows selection order.");
+
+    actions = m.add(sheetBox, m.col());
+    statusHint = m.add(actions, m.label("", 14, m.sub, false));
+    m.pad(statusHint, 9, 8);
+    statusHint.setVisibility(View.GONE);
+    renameButton =
+        m.add(
+            actions,
+            m.pill(
+                ic_check,
+                "Rename",
+                m.accent,
+                m.onAccent,
+                () -> {
+                  Map<File, File> changes = latestPlan;
+                  if (changes == null || changes.isEmpty() || dialog != m.dialog) return;
+                  int chosenMode = latestMode;
+                  String chosenA = latestA, chosenB = latestB;
+                  m.close();
+                  m.job(
+                      () -> {
+                        Disk.check(
+                            changes.equals(plan(chosenMode, chosenA, chosenB)),
+                            "Names changed. Review the selection again.");
+                        return execute(changes);
+                      },
+                      null);
+                }));
+    renameButton.setVisibility(View.GONE);
+
+    countHint = m.add(sheetBox, m.label("", 14, m.sub, false));
+    m.pad(countHint, 9, 6);
+    countHint.setVisibility(View.GONE);
+    preview = m.add(sheetBox, m.col());
+    select(0, false);
   }
 
-  void select(int next) {
-    if (left != null) {
+  void select(int next, boolean animate) {
+    if (mode >= 0 && left != null) {
       values[mode][0] = left.getText().toString();
       values[mode][1] = right.getText().toString();
     }
     mode = next;
-    tabs.removeAllViews();
-    inputs.removeAllViews();
-    String[] names = {"Number", "Replace", "Affixes"};
     for (int i = 0; i < 3; i++) {
+      boolean active = i == mode;
+      TextView tab = tabViews[i];
+      tab.setSelected(active);
+      tab.setTextColor(active ? m.onChip : m.sub);
       int target = i;
-      TextView tab = m.put(tabs, m.one(names[i], 14, i == mode ? m.onChip : m.sub, true), 0, 46, 1);
-      tab.setGravity(Gravity.CENTER);
-      tab.setSelected(i == mode);
       m.touch(
           tab,
-          i == mode ? m.chip : 0,
+          active ? m.chip : 0,
           24,
           () -> {
-            if (target != mode) select(target);
+            if (target != mode) select(target, true);
           });
-      if (i < 2) m.gap(tabs, 4);
     }
-    LinearLayout labels = m.add(inputs, m.row());
-    LinearLayout row = m.add(inputs, m.row());
-    for (int i = 0; i < 2; i++) {
-      TextView label = m.put(labels, m.label(fields[mode][i], 13, m.sub, true), 0, 40, 1);
-      m.pad(label, 10, 0);
+    suppressWatch = true;
+    try {
+      for (int i = 0; i < 2; i++) labelViews[i].setText(fields[mode][i]);
+      left.setHint(fields[mode][0]);
+      left.setText(values[mode][0]);
+      left.setSelection(left.getText().length());
+      right.setHint(fields[mode][1]);
+      right.setInputType(
+          mode == 0
+              ? InputType.TYPE_CLASS_NUMBER
+              : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+      right.setText(values[mode][1]);
+      right.setSelection(right.getText().length());
+    } finally {
+      suppressWatch = false;
     }
-    left = m.organize.input(row, fields[mode][0], values[mode][0]);
-    m.gap(row, 8);
-    right = m.organize.input(row, fields[mode][1], values[mode][1]);
-    if (mode == 0) right.setInputType(InputType.TYPE_CLASS_NUMBER);
-    left.setSelectAllOnFocus(true);
-    left.addTextChangedListener(this);
-    right.addTextChangedListener(this);
-    Motion.fade(inputs);
-    update();
+    update(animate);
   }
 
   public void beforeTextChanged(CharSequence t, int s, int c, int a) {}
@@ -87,7 +157,7 @@ final class BatchRename implements TextWatcher {
   public void onTextChanged(CharSequence t, int s, int b, int c) {}
 
   public void afterTextChanged(Editable s) {
-    update();
+    if (!suppressWatch) update(false);
   }
 
   Map<File, File> plan(int type, String a, String b) throws IOException {
@@ -130,12 +200,10 @@ final class BatchRename implements TextWatcher {
     return result;
   }
 
-  void update() {
+  void update(boolean animateTransition) {
     int id = ++revision;
     if (pending != null) pending.cancel(true);
-    actions.removeAllViews();
-    preview.removeAllViews();
-    m.hint(actions, "Checking names…");
+    // Keep current preview cards stable while debouncing keystrokes so the sheet never flickers.
     int type = mode;
     String a = left.getText().toString(), b = right.getText().toString();
     m.ui.postDelayed(
@@ -149,48 +217,76 @@ final class BatchRename implements TextWatcher {
                       m.ui.post(
                           () -> {
                             if (id != revision || dialog != m.dialog) return;
-                            actions.removeAllViews();
-                            m.add(
-                                actions,
-                                m.pill(
-                                    ic_check,
-                                    "Rename",
-                                    m.accent,
-                                    m.onAccent,
-                                    () -> {
-                                      if (id != revision || dialog != m.dialog) return;
-                                      m.close();
-                                      m.job(
-                                          () -> {
-                                            Disk.check(
-                                                changes.equals(plan(type, a, b)),
-                                                "Names changed. Review the selection again.");
-                                            return execute(changes);
-                                          },
-                                          null);
-                                    }));
-                            m.hint(
-                                preview, changes.size() + " of " + files.size() + " will change");
-                            more(changes.entrySet().iterator());
+                            if (animateTransition && Motion.enabled() && sheetBox.isLaidOut()) {
+                              AutoTransition tr = new AutoTransition();
+                              tr.setDuration(165);
+                              tr.setInterpolator(Motion.EASE);
+                              TransitionManager.beginDelayedTransition(sheetBox, tr);
+                            }
+                            latestPlan = changes;
+                            latestMode = type;
+                            latestA = a;
+                            latestB = b;
+                            statusHint.setVisibility(View.GONE);
+                            renameButton.setVisibility(View.VISIBLE);
+                            renameButton.setEnabled(true);
+                            renameButton.setAlpha(1f);
+                            countHint.setText(changes.size() + " of " + files.size() + " will change");
+                            countHint.setVisibility(View.VISIBLE);
+                            renderPreview(changes);
                           });
                     } catch (IOException ex) {
                       m.ui.post(
                           () -> {
-                            if (id == revision && dialog == m.dialog) {
-                              actions.removeAllViews();
-                              m.hint(actions, ex.getMessage());
+                            if (id != revision || dialog != m.dialog) return;
+                            if (animateTransition && Motion.enabled() && sheetBox.isLaidOut()) {
+                              AutoTransition tr = new AutoTransition();
+                              tr.setDuration(165);
+                              tr.setInterpolator(Motion.EASE);
+                              TransitionManager.beginDelayedTransition(sheetBox, tr);
                             }
+                            latestPlan = null;
+                            renameButton.setVisibility(View.GONE);
+                            statusHint.setText(ex.getMessage());
+                            statusHint.setVisibility(View.VISIBLE);
+                            countHint.setVisibility(View.GONE);
+                            preview.removeAllViews();
                           });
                     }
                   });
         },
-        110);
+        75);
+  }
+
+  private void renderPreview(Map<File, File> changes) {
+    List<Map.Entry<File, File>> list = new ArrayList<>(changes.entrySet());
+    int initialCount = Math.min(10, list.size());
+    // Reuse existing card views in-place to avoid relayout jitter on every keystroke.
+    List<LinearLayout> existingCards = new ArrayList<>();
+    for (int i = 0; i < preview.getChildCount(); i++) {
+      View child = preview.getChildAt(i);
+      if (child instanceof LinearLayout && "previewCard".equals(child.getTag())) {
+        existingCards.add((LinearLayout) child);
+      }
+    }
+    if (existingCards.size() == initialCount && list.size() <= 10) {
+      for (int i = 0; i < initialCount; i++) {
+        Map.Entry<File, File> e = list.get(i);
+        LinearLayout card = existingCards.get(i);
+        ((TextView) card.getChildAt(0)).setText(e.getKey().getName());
+        ((TextView) card.getChildAt(2)).setText("→  " + e.getValue().getName());
+      }
+      return;
+    }
+    preview.removeAllViews();
+    more(list.iterator());
   }
 
   void more(Iterator<Map.Entry<File, File>> entries) {
     for (int i = 0; i < 10 && entries.hasNext(); i++) {
       Map.Entry<File, File> e = entries.next();
       LinearLayout card = m.add(preview, m.col());
+      card.setTag("previewCard");
       m.pad(card, 16, 10);
       card.setBackground(m.shape(m.panel, 16));
       m.add(card, m.label(e.getKey().getName(), 13, m.sub, false));

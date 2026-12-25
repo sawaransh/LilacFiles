@@ -264,6 +264,14 @@ final class SearchControls extends LinearLayout {
     Choices modified = new Choices(m, box, DATES, columns, date);
     m.section(box, "Minimum size");
     Choices minimum = new Choices(m, box, SIZES, columns, size);
+    if (Modules.installed(m, Modules.SEARCH)) {
+      m.gap(box, 14);
+      m.option(
+          box,
+          ic_find_in_page,
+          "Search inside document text & custom dates",
+          () -> new SmartSearch(m).open(m.prev == 1 ? m.dir : m.root, m.query));
+    }
     m.gap(box, 18);
     LinearLayout actions = m.add(box, m.row());
     m.put(

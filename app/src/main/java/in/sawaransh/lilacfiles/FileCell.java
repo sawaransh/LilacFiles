@@ -100,9 +100,12 @@ final class FileCell extends LinearLayout {
             else m.menu(file);
           });
     }
-    if (selectable && !gallery) {
+    if (selectable && !gallery && (!tile || m.navx.dual())) {
       image.setOnClickListener(v -> performClick());
       image.setOnLongClickListener(v -> performLongClick());
+    } else {
+      image.setClickable(false);
+      image.setLongClickable(false);
     }
     setOnClickListener(
         v -> {

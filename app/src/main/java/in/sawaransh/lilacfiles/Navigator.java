@@ -307,17 +307,21 @@ final class Navigator {
       }
     }
     m.hint(b, "Tools");
-    if (Modules.installed(m, Modules.CONNECT)) {
-      m.option(b, ic_wifi, "Wireless sharing", () -> new WifiShare(m).open(m.page == 1 ? m.dir : m.root));
-      m.option(b, ic_cloud, "Remote servers", () -> new RemoteBrowser(m).open());
-    }
-    if (Modules.installed(m, Modules.SEARCH))
-      m.option(b, ic_search, "Smart Search", () -> new SmartSearch(m).open(m.page == 1 ? m.dir : m.root));
+    m.option(b, ic_storage, "Storage cleaner", m.tools::insights);
+    if (Modules.installed(m, Modules.CONNECT))
+      m.option(
+          b,
+          ic_wifi,
+          "Network & sharing",
+          () -> new WifiShare(m).open(m.page == 1 ? m.dir : m.root));
     if (Modules.installed(m, Modules.COMPARE))
-      m.option(b, ic_compare_arrows, "Compare folders", () -> FolderCompare.open(m, m.page == 1 ? m.dir : m.root));
+      m.option(
+          b,
+          ic_compare_arrows,
+          "Compare folders",
+          () -> FolderCompare.open(m, m.page == 1 ? m.dir : m.root));
     if (Modules.installed(m, Modules.APPS))
       m.option(b, ic_android, "App Manager", () -> new AppManager(m).open(false));
-    m.option(b, ic_storage, "Storage cleaner", m.tools::insights);
     m.option(b, ic_settings, "Settings", m::settings);
     if (!past.isEmpty()) m.hint(b, "Visited folders");
     for (File f : past)

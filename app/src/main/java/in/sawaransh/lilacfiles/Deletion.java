@@ -109,13 +109,33 @@ final class Deletion implements Runnable {
               Disk.check(file.delete(), "Cannot delete private copy");
               removed.add(file);
             } else if (permanent) {
-              File box = file.getParentFile();
-              BinCleanup.validate(prefs, bin, file);
-              Disk.erase(file);
-              metadata.put(file, null);
-              removed.add(file);
-              box.delete();
-              BinCleanup.forget(cleanup, box);
+              if (Disk.inside(bin, file)) {
+                File box = file.getParentFile();
+                BinCleanup.validate(prefs, bin, file);
+                Disk.erase(file);
+                metadata.put(file, null);
+                removed.add(file);
+                box.delete();
+                BinCleanup.forget(cleanup, box);
+              } else {
+                if (cleaner != 0) {
+                  SearchIndex.Item current =
+                      new SearchIndex.Item(
+                          root.toPath().relativize(file.toPath()).toString(),
+                          file.length(),
+                          file.lastModified(),
+                          Disk.fileKind(file));
+                  Disk.check(
+                      file.isFile() && current.category(cleaner, System.currentTimeMillis()),
+                      "Item changed. Review files again.");
+                }
+                Disk.safe(file);
+                Disk.check(
+                    !file.equals(root) && Volumes.allowed(root, file), "Outside storage location");
+                Disk.erase(file);
+                metadata.put(file, null);
+                removed.add(file);
+              }
             } else {
               File box = boxes.get(file);
               if (cleaner != 0) {

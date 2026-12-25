@@ -223,15 +223,17 @@ final class Builtins {
     }
     LinearLayout b = m.sheet("Password-protected PDF");
     m.hint(b, wrong ? "Incorrect password. Try again." : "Enter the password to open " + file.getName());
-    EditText pw = new EditText(m);
+    EditText pw = m.put(b, new EditText(m), MATCH, 48, 0);
     pw.setHint("PDF password");
     pw.setTextColor(m.fg);
     pw.setHintTextColor(m.sub);
+    pw.setTextSize(15);
+    pw.setBackground(m.shape(m.raised, 18));
+    m.pad(pw, 14, 0);
     pw.setSingleLine(true);
     pw.setInputType(
         android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-    m.add(b, pw);
-    m.gap(b, 10);
+    m.gap(b, 12);
     m.add(
         b,
         m.pill(
@@ -450,15 +452,17 @@ final class Builtins {
   void extractEncrypted(File f) {
     LinearLayout b = m.sheet("Unlock encrypted archive");
     m.hint(b, f.getName());
-    EditText pw = new EditText(m);
+    EditText pw = m.put(b, new EditText(m), MATCH, 48, 0);
     pw.setHint("Password");
     pw.setTextColor(m.fg);
     pw.setHintTextColor(m.sub);
+    pw.setTextSize(15);
+    pw.setBackground(m.shape(m.raised, 18));
+    m.pad(pw, 14, 0);
     pw.setSingleLine(true);
     pw.setInputType(
         android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-    m.add(b, pw);
-    m.gap(b, 10);
+    m.gap(b, 12);
     m.add(
         b,
         m.pill(

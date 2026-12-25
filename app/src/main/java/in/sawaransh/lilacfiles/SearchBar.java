@@ -120,6 +120,14 @@ final class SearchBar extends LinearLayout {
           m.tools.minBytes = 100000000;
           m.searchChoices.refresh();
         });
+    if (Modules.installed(m, Modules.SEARCH)) {
+      choice(
+          m,
+          group,
+          ic_find_in_page,
+          "Search text inside documents",
+          () -> new SmartSearch(m).open(scope, m.query));
+    }
     m.hint(
         box,
         (m.tools.recursive ? "Searching in " : "Only in ")
