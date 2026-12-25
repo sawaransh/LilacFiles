@@ -208,10 +208,14 @@ final class MediaStudio {
 
   static void imageTools(Main m, File image) {
     LinearLayout b = m.sheet("Image tools");
+    String ext = Disk.ext(image).toLowerCase(Locale.ROOT);
     m.hint(b, image.getName() + "\nSaves a new copy next to the original file.");
-    m.option(b, ic_image_fill, "Convert to PNG", () -> convert(m, image, "png", Bitmap.CompressFormat.PNG, 100));
-    m.option(b, ic_image_fill, "Convert to JPEG (90%)", () -> convert(m, image, "jpg", Bitmap.CompressFormat.JPEG, 90));
-    m.option(b, ic_image_fill, "Convert to WebP (85%)", () -> convert(m, image, "webp", Bitmap.CompressFormat.WEBP_LOSSY, 85));
+    if (!"png".equals(ext))
+      m.option(b, ic_image_fill, "Convert to PNG", () -> convert(m, image, "png", Bitmap.CompressFormat.PNG, 100));
+    if (!"jpg".equals(ext) && !"jpeg".equals(ext))
+      m.option(b, ic_image_fill, "Convert to JPEG (90%)", () -> convert(m, image, "jpg", Bitmap.CompressFormat.JPEG, 90));
+    if (!"webp".equals(ext))
+      m.option(b, ic_image_fill, "Convert to WebP (85%)", () -> convert(m, image, "webp", Bitmap.CompressFormat.WEBP_LOSSY, 85));
     m.option(b, ic_swap_horiz, "Rotate 90° clockwise", () -> transform(m, image, 90, false, 1f));
     m.option(b, ic_swap_horiz, "Flip horizontally", () -> transform(m, image, 0, true, 1f));
     m.option(b, ic_tune, "Resize to 50%", () -> transform(m, image, 0, false, 0.5f));

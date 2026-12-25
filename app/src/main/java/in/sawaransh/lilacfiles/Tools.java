@@ -141,11 +141,18 @@ final class Tools {
 
   void batch(List<File> files) {
     LinearLayout l = m.sheet("Selection");
-    m.option(l, ic_info, "Details", () -> SelectionDetails.show(m, files));
     if (m.page == 1) {
+      m.hint(l, "File actions");
       m.option(l, ic_content_copy, "Copy", () -> m.chooseDestination(files, false));
+      m.option(l, ic_drive_file_move, "Move", () -> m.chooseDestination(files, true));
       m.option(l, ic_delete, "Move to bin", () -> m.remove(files, false));
     }
+    m.hint(l, "Share & organize");
+    m.option(l, ic_share, "Share files", () -> share(files));
+    m.option(l, ic_edit, "Batch rename", () -> rename(files, "File"));
+    m.option(l, ic_tag_outline, "Tags", () -> m.organize.edit(files));
+    m.option(l, ic_content_copy, "Copy path", () -> copyPaths(files));
+    m.hint(l, "Archive & tools");
     m.option(
         l,
         ic_folder_zip_fill,
@@ -161,12 +168,10 @@ final class Tools {
       if (allPdfs && files.size() >= 2)
         m.option(l, ic_article_fill, "Merge PDFs", () -> PdfTools.mergePdfs(m, files));
     }
-    m.option(l, ic_edit, "Batch rename", () -> rename(files, "File"));
-    m.option(l, ic_tag_outline, "Tags", () -> m.organize.edit(files));
-    m.option(l, ic_content_copy, "Copy path", () -> copyPaths(files));
-    m.option(l, ic_share, "Share files", () -> share(files));
+    m.hint(l, "Selection");
     if (m.page == 0 || m.selectionScope() != null)
       m.option(l, ic_select_all, "Invert selection", this::invert);
+    m.option(l, ic_info, "Details", () -> SelectionDetails.show(m, files));
   }
 
   void invert() {

@@ -66,7 +66,7 @@ public class Main extends Activity {
   boolean grid, hidden, dark, all, busy, first = true;
   int bg, panel, raised, fg, sub, accent, chip, onChip, onAccent, line;
   int[] pastels, tints;
-  LinearLayout frame, body, header, selectionBar, footer, sortRow, rangeRow;
+  LinearLayout frame, body, header, selectionBar, selectionPill, footer, sortRow, rangeRow;
   SearchControls searchChoices;
   TextView selectionCount;
   ImageView layoutToggle;
@@ -901,12 +901,14 @@ public class Main extends Activity {
     leavingGallery = gallery();
     if (selectionBar != null && selectionBar.getParent() == frame.getParent())
       ((ViewGroup) frame.getParent()).removeView(selectionBar);
+    if (selectionPill != null && selectionPill.getParent() == frame.getParent())
+      ((ViewGroup) frame.getParent()).removeView(selectionPill);
     tree.detach();
     pageMotion.before();
     frame.removeAllViews();
     listView = navx.second = null;
     navx.secondaryBody = null;
-    header = selectionBar = sortRow = rangeRow = null;
+    header = selectionBar = selectionPill = sortRow = rangeRow = null;
     searchChoices = null;
     selecting = !selected.isEmpty();
     if (page != 6) secure.unlocked = false;
@@ -1422,12 +1424,49 @@ public class Main extends Activity {
       for (int id : Dock.order(this, true)) if (id == 14) hasMore = true;
       if (!hasMore) button(selectionBar, ic_more_vert, "Selection options", this::selectionOptions);
     }
+    if (page != 3) {
+      selectionPill = row();
+      selectionPill.setGravity(Gravity.CENTER_VERTICAL);
+      selectionPill.setBackground(shape(raised, 28));
+      selectionPill.setElevation(dp(8));
+      selectionPill.setClickable(true);
+      pad(selectionPill, 10, 6);
+      FrameLayout.LayoutParams plp =
+          new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+      plp.bottomMargin = dp(86);
+      ((ViewGroup) frame.getParent()).addView(selectionPill, plp);
+      button(
+          selectionPill,
+          ic_content_copy,
+          "Copy",
+          () -> chooseDestination(new ArrayList<>(selected), false));
+      button(
+          selectionPill,
+          ic_drive_file_move,
+          "Move",
+          () -> chooseDestination(new ArrayList<>(selected), true));
+      button(
+          selectionPill,
+          ic_share,
+          "Share",
+          () -> {
+            if (selected.size() == 1) external(selected.iterator().next(), true);
+            else tools.share(new ArrayList<>(selected));
+          });
+      button(
+          selectionPill,
+          ic_delete,
+          "Delete",
+          () -> remove(new ArrayList<>(selected), false));
+      button(selectionPill, ic_more_vert, "More options", this::selectionOptions);
+    }
     showSelectionHeader();
   }
 
   void showSelectionHeader() {
     if (page != 0) header.setVisibility(selecting ? View.GONE : View.VISIBLE);
     selectionBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
+    if (selectionPill != null) selectionPill.setVisibility(selecting ? View.VISIBLE : View.GONE);
     if (selecting) selectionCount.setText(selected.size() + " selected");
   }
 
@@ -1464,6 +1503,13 @@ public class Main extends Activity {
                 getSystemService(InputMethodManager.class).showSoftInput(input, 0);
               });
       clear.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+      if (Modules.installed(this, Modules.SEARCH)) {
+        button(
+            h,
+            ic_find_in_page,
+            "Smart search",
+            () -> new SmartSearch(this).open(prev == 1 ? dir : root, query));
+      }
       ImageView filters = tonalButton(h, ic_tune, "Search filters", () -> searchChoices.filters(), true);
       searchChoices = new SearchControls(this, filters);
       input.addTextChangedListener(
@@ -2733,6 +2779,45 @@ public class Main extends Activity {
       option(l, ic_delete_forever, "Delete permanently", () -> remove(one, true));
       return;
     }
+    hint(l, "Open & share");
+    if (!f.isDirectory()) {
+      if (Disk.ext(f).equals("apk")) {
+        option(l, ic_android, "Install app", () -> installApk(f));
+        option(l, ic_info, "Package details", () -> viewers.apk(f));
+      }
+      option(l, ic_open_in_new, "Open with", () -> external(f, false));
+      option(l, ic_share, "Share", () -> external(f, true));
+      option(l, ic_file_save, "Save a copy to…", () -> providers.export(f));
+      if (f.length() <= DocumentActivity.LIMIT)
+        option(l, ic_article_fill, "Open as text", () -> edit(f, false));
+    } else {
+      option(
+          l,
+          ic_tab,
+          "Open in new tab",
+          () -> {
+            tabs.add(f);
+            tab = tabs.size() - 1;
+            openDir(f);
+          });
+      option(
+          l,
+          ic_vertical_split,
+          "Open in other panel",
+          () -> {
+            navx.other = f;
+            navx.split = true;
+            prefs.edit().putBoolean("split", true).apply();
+            go(1);
+          });
+      option(l, ic_wifi, "Share over Wi-Fi", () -> new WifiShare(this).open(f));
+    }
+
+    hint(l, "Organize");
+    option(l, ic_star, stars().contains(f.getPath()) ? "Remove star" : "Star", () -> star(one));
+    option(l, ic_edit, "Rename", () -> renameFile(f));
+    option(l, ic_content_copy, "Copy to…", () -> chooseDestination(one, false));
+    option(l, ic_drive_file_move, "Move to…", () -> chooseDestination(one, true));
     if (dialog instanceof MediaStage) {
       MediaStage stage = (MediaStage) dialog;
       optionRow(
@@ -2747,72 +2832,36 @@ public class Main extends Activity {
     if (f.isDirectory()) option(l, ic_palette, "Customize folder", () -> organize.folder(f));
     if (f.isDirectory() && stars().contains(f.getPath()))
       option(l, ic_edit, "Edit shortcut", () -> Shortcut.bookmark(this, f).edit(false));
-    if (f.isDirectory())
-      option(
-          l,
-          ic_tab,
-          "Open in new tab",
-          () -> {
-            tabs.add(f);
-            tab = tabs.size() - 1;
-            openDir(f);
-          });
+    if (f.isFile()) option(l, ic_lock_fill, "Copy to Secure", () -> secure.copy(f));
+    option(l, ic_content_copy, "Copy path", () -> tools.copyPath(f));
+
+    hint(l, "Tools & archive");
     if (!f.isDirectory()) {
-      if (Disk.ext(f).equals("apk")) {
-        option(l, ic_android, "Install app", () -> installApk(f));
-        option(l, ic_info, "Package details", () -> viewers.apk(f));
-      }
-      option(l, ic_open_in_new, "Open with", () -> external(f, false));
-      option(l, ic_share, "Share", () -> external(f, true));
-      option(l, ic_file_save, "Save a copy to…", () -> providers.export(f));
-      option(l, ic_code, "Hex viewer", () -> viewers.hex(f, 0));
-      option(l, ic_fingerprint, "Checksums", () -> tools.hash(f));
       if (Disk.ext(f).equals("pdf") && Modules.installed(this, Modules.PDF))
         option(l, ic_article_fill, "PDF Toolbox", () -> PdfTools.open(this, f));
       if (Disk.kind(f) == 0 && Modules.installed(this, Modules.MEDIA))
         option(l, ic_image_fill, "Image tools", () -> MediaStudio.imageTools(this, f));
+      option(l, ic_code, "Hex viewer", () -> viewers.hex(f, 0));
+      option(l, ic_fingerprint, "Checksums", () -> tools.hash(f));
       if (Disk.ext(f).equals("zip"))
         option(l, ic_folder_zip, "Browse archive", () -> viewers.archive(f, ""));
       if (TarArchive.isTar(f))
         option(l, ic_folder_zip, "Browse archive", () -> viewers.tarArchive(f));
       if (Disk.ext(f).equals("zip") || TarArchive.isTar(f))
         option(l, ic_unarchive, "Extract here", () -> extract(f));
+      if (EncryptedArchive.isEncrypted(f))
+        option(l, ic_unarchive, "Decrypt & extract", () -> viewers.extractEncrypted(f));
+      option(l, ic_compress, "Compress to GZIP", () -> viewers.gzip(f, false));
+    } else if (Modules.installed(this, Modules.COMPARE)) {
+      option(l, ic_compare_arrows, "Compare folder…", () -> FolderCompare.open(this, f));
     }
-    option(l, ic_content_copy, "Copy path", () -> tools.copyPath(f));
-    if (f.isFile()) option(l, ic_lock_fill, "Copy to Secure", () -> secure.copy(f));
-    if (f.isFile() && f.length() <= DocumentActivity.LIMIT)
-      option(l, ic_article_fill, "Open as text", () -> edit(f, false));
-    if (f.isDirectory()) {
-      if (Modules.installed(this, Modules.COMPARE))
-        option(l, ic_compare_arrows, "Compare folder…", () -> FolderCompare.open(this, f));
-      option(
-          l,
-          ic_wifi,
-          "Share over Wi-Fi",
-          () -> new WifiShare(this).open(f));
-      option(
-          l,
-          ic_vertical_split,
-          "Open in other panel",
-          () -> {
-            navx.other = f;
-            navx.split = true;
-            prefs.edit().putBoolean("split", true).apply();
-            go(1);
-          });
-    }
-    option(l, ic_star, stars().contains(f.getPath()) ? "Remove star" : "Star", () -> star(one));
-    option(l, ic_edit, "Rename", () -> renameFile(f));
-    option(l, ic_content_copy, "Copy to…", () -> chooseDestination(one, false));
-    option(l, ic_drive_file_move, "Move to…", () -> chooseDestination(one, true));
     option(
         l,
         ic_folder_zip_fill,
         Modules.installed(this, Modules.ARCHIVES) ? "Create archive…" : "Compress to ZIP",
         () -> compress(one));
-    if (f.isFile() && EncryptedArchive.isEncrypted(f))
-      option(l, ic_unarchive, "Decrypt & extract", () -> viewers.extractEncrypted(f));
-    if (f.isFile()) option(l, ic_compress, "Compress to GZIP", () -> viewers.gzip(f, false));
+
+    hint(l, "Info");
     option(
         l,
         ic_info,

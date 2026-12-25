@@ -170,6 +170,17 @@ final class FolderCompare extends BaseAdapter {
   private void show() {
     screen = new WorkspaceScreen(m, "Compare folders", this::handleBack);
     screen.addHeaderAction(
+        ic_swap_horiz,
+        "Swap folders",
+        () -> {
+          if (showingDiff || (left == null && right == null)) return;
+          File tmp = left;
+          left = right;
+          right = tmp;
+          renderMain();
+          if (left != null && right != null) startScan();
+        });
+    screen.addHeaderAction(
         ic_refresh,
         "Re-scan",
         () -> {
@@ -199,34 +210,36 @@ final class FolderCompare extends BaseAdapter {
     LinearLayout top = m.add(mainPage, m.col());
     m.pad(top, 16, 4);
 
-    // Two folder selector pills side-by-side
+    // Two folder selector pills side-by-side (both editable in place)
     LinearLayout pair = m.add(top, m.row());
     folderCard(
         pair,
-        "Left folder",
+        "Folder 1",
         left,
         () ->
             Folders.choose(
                 m,
-                "Choose left folder",
+                "Choose Folder 1",
                 "Select",
                 picked -> {
                   left = picked;
-                  new FolderCompare(m, left, right).show();
+                  renderMain();
+                  if (left != null && right != null) startScan();
                 }));
     m.gap(pair, 8);
     folderCard(
         pair,
-        "Right folder",
+        "Folder 2",
         right,
         () ->
             Folders.choose(
                 m,
-                "Choose right folder",
+                "Choose Folder 2",
                 "Select",
                 picked -> {
                   right = picked;
-                  new FolderCompare(m, left, right).show();
+                  renderMain();
+                  if (left != null && right != null) startScan();
                 }));
 
     m.gap(top, 8);
@@ -236,7 +249,9 @@ final class FolderCompare extends BaseAdapter {
         m.add(
             top,
             m.one(
-                right == null ? "Tap Right folder above to begin comparison." : "Ready",
+                left == null || right == null
+                    ? "Tap Folder 1 and Folder 2 above to compare."
+                    : "Ready",
                 13,
                 m.sub,
                 false));
