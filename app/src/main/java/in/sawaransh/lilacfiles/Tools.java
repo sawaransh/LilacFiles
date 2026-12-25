@@ -141,29 +141,17 @@ final class Tools {
 
   void batch(List<File> files) {
     LinearLayout l = m.sheet("Selection");
-    if (m.page == 1) {
-      m.hint(l, "File actions");
-      m.option(l, ic_content_copy, "Copy", () -> m.chooseDestination(files, false));
-      m.option(l, ic_drive_file_move, "Move", () -> m.chooseDestination(files, true));
-      m.option(l, ic_delete, "Move to bin", () -> m.remove(files, false));
-    }
-    m.hint(l, "Share & organize");
-    m.option(l, ic_share, "Share files", () -> share(files));
+    m.hint(l, "Organize");
     m.option(l, ic_edit, "Batch rename", () -> rename(files, "File"));
     m.option(l, ic_tag_outline, "Tags", () -> m.organize.edit(files));
     m.option(l, ic_content_copy, "Copy path", () -> copyPaths(files));
-    m.hint(l, "Archive & tools");
-    m.option(
-        l,
-        ic_folder_zip_fill,
-        Modules.installed(m, Modules.ARCHIVES) ? "Create archive…" : "Compress to ZIP",
-        () -> m.compress(files));
     if (Modules.installed(m, Modules.PDF)) {
       boolean allImages = true, allPdfs = true;
       for (File f : files) {
         if (!f.isFile() || Disk.kind(f) != 0) allImages = false;
         if (!f.isFile() || !Disk.ext(f).equals("pdf")) allPdfs = false;
       }
+      if (allImages || (allPdfs && files.size() >= 2)) m.hint(l, "PDF tools");
       if (allImages) m.option(l, ic_article_fill, "Images to PDF", () -> PdfTools.imagesToPdf(m, files));
       if (allPdfs && files.size() >= 2)
         m.option(l, ic_article_fill, "Merge PDFs", () -> PdfTools.mergePdfs(m, files));

@@ -66,7 +66,7 @@ public class Main extends Activity {
   boolean grid, hidden, dark, all, busy, first = true;
   int bg, panel, raised, fg, sub, accent, chip, onChip, onAccent, line;
   int[] pastels, tints;
-  LinearLayout frame, body, header, selectionBar, selectionPill, footer, sortRow, rangeRow;
+  LinearLayout frame, body, header, selectionBar, footer, sortRow, rangeRow;
   SearchControls searchChoices;
   TextView selectionCount;
   ImageView layoutToggle;
@@ -905,14 +905,12 @@ public class Main extends Activity {
     leavingGallery = gallery();
     if (selectionBar != null && selectionBar.getParent() == frame.getParent())
       ((ViewGroup) frame.getParent()).removeView(selectionBar);
-    if (selectionPill != null && selectionPill.getParent() == frame.getParent())
-      ((ViewGroup) frame.getParent()).removeView(selectionPill);
     tree.detach();
     pageMotion.before();
     frame.removeAllViews();
     listView = navx.second = null;
     navx.secondaryBody = null;
-    header = selectionBar = selectionPill = sortRow = rangeRow = null;
+    header = selectionBar = sortRow = rangeRow = null;
     searchChoices = null;
     selecting = !selected.isEmpty();
     if (page != 6) secure.unlocked = false;
@@ -1431,50 +1429,12 @@ public class Main extends Activity {
       for (int id : Dock.order(this, true)) if (id == 14) hasMore = true;
       if (!hasMore) button(selectionBar, ic_more_vert, "Selection options", this::selectionOptions);
     }
-    if (page != 3) {
-      selectionPill = row();
-      selectionPill.setGravity(Gravity.CENTER_VERTICAL);
-      selectionPill.setBackground(shape(raised, 28));
-      selectionPill.setElevation(dp(8));
-      selectionPill.setClickable(true);
-      pad(selectionPill, 10, 6);
-      FrameLayout.LayoutParams plp =
-          new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-      plp.bottomMargin = dp(86);
-      ((ViewGroup) frame.getParent()).addView(selectionPill, plp);
-      button(
-          selectionPill,
-          ic_content_copy,
-          "Copy",
-          () -> chooseDestination(new ArrayList<>(selected), false));
-      button(
-          selectionPill,
-          ic_drive_file_move,
-          "Move",
-          () -> chooseDestination(new ArrayList<>(selected), true));
-      button(
-          selectionPill,
-          ic_share,
-          "Share",
-          () -> {
-            if (selected.size() == 1) external(selected.iterator().next(), true);
-            else tools.share(new ArrayList<>(selected));
-          });
-      button(
-          selectionPill,
-          ic_delete,
-          "Delete",
-          () -> remove(new ArrayList<>(selected), false));
-      button(selectionPill, ic_more_vert, "More options", this::selectionOptions);
-    }
     showSelectionHeader();
   }
 
   void showSelectionHeader() {
     if (page != 0) header.setVisibility(selecting ? View.GONE : View.VISIBLE);
     selectionBar.setVisibility(selecting ? View.VISIBLE : View.GONE);
-    if (selectionPill != null)
-      selectionPill.setVisibility(selecting && !selected.isEmpty() ? View.VISIBLE : View.GONE);
     if (selecting)
       selectionCount.setText(selected.isEmpty() ? "Select files" : selected.size() + " selected");
   }
@@ -2368,13 +2328,9 @@ public class Main extends Activity {
       }
       if (!active) selectCopyMode = false;
       if (page == 5 || dock == null || (busy && deletion == null)) updateFooter(true);
-      else if (page != 1) dock.selectionState();
-    }
-    if (selectionPill != null) {
-      selectionPill.setVisibility(active && !selected.isEmpty() ? View.VISIBLE : View.GONE);
+      else dock.selectionState();
     }
     if (page == 1 && dock != null) {
-      dock.selectionState();
       if (!active || selected.size() <= 1) navx.updateHeaders();
     }
     if (active) {
@@ -2950,14 +2906,15 @@ public class Main extends Activity {
       option(l, ic_delete_forever, "Delete permanently", () -> remove(one, true));
       return;
     }
-    hint(l, "Open & share");
+    boolean fromDock = selecting && !(dialog instanceof MediaStage);
+    hint(l, fromDock ? "Open" : "Open & share");
     if (!f.isDirectory()) {
       if (Disk.ext(f).equals("apk")) {
         option(l, ic_android, "Install app", () -> installApk(f));
         option(l, ic_info, "Package details", () -> viewers.apk(f));
       }
       option(l, ic_open_in_new, "Open with", () -> external(f, false));
-      option(l, ic_share, "Share", () -> external(f, true));
+      if (!fromDock) option(l, ic_share, "Share", () -> external(f, true));
       option(l, ic_file_save, "Save a copy to…", () -> providers.export(f));
       if (f.length() <= DocumentActivity.LIMIT)
         option(l, ic_article_fill, "Open as text", () -> edit(f, false));
@@ -2993,8 +2950,10 @@ public class Main extends Activity {
         isHiddenFile ? ic_visibility : ic_visibility_off,
         isHiddenFile ? "Unhide" : "Hide",
         () -> toggleHideFile(f));
-    option(l, ic_content_copy, "Copy to…", () -> chooseDestination(one, false));
-    option(l, ic_drive_file_move, "Move to…", () -> chooseDestination(one, true));
+    if (!fromDock) {
+      option(l, ic_content_copy, "Copy to…", () -> chooseDestination(one, false));
+      option(l, ic_drive_file_move, "Move to…", () -> chooseDestination(one, true));
+    }
     if (dialog instanceof MediaStage) {
       MediaStage stage = (MediaStage) dialog;
       optionRow(
@@ -3032,11 +2991,12 @@ public class Main extends Activity {
     } else if (Modules.installed(this, Modules.COMPARE)) {
       option(l, ic_compare_arrows, "Compare folder…", () -> FolderCompare.open(this, f));
     }
-    option(
-        l,
-        ic_folder_zip_fill,
-        Modules.installed(this, Modules.ARCHIVES) ? "Create archive…" : "Compress to ZIP",
-        () -> compress(one));
+    if (!fromDock)
+      option(
+          l,
+          ic_folder_zip_fill,
+          Modules.installed(this, Modules.ARCHIVES) ? "Create archive…" : "Compress to ZIP",
+          () -> compress(one));
 
     hint(l, "Info");
     option(
@@ -3103,7 +3063,7 @@ public class Main extends Activity {
             stage.hideMenu();
             stage.confirmDelete();
           });
-    } else option(l, ic_delete, "Move to bin", () -> remove(one, false));
+    } else if (!fromDock) option(l, ic_delete, "Move to bin", () -> remove(one, false));
   }
 
   void toggleHideFile(File f) {

@@ -46,7 +46,9 @@ final class Dock extends LinearLayout {
     ic_history,
     ic_delete_forever,
     ic_check_box,
-    ic_toolbox
+    ic_toolbox,
+    ic_share,
+    ic_folder_zip_fill
   };
   static final String[] labels = {
     "Home",
@@ -70,15 +72,17 @@ final class Dock extends LinearLayout {
     "Restore",
     "Delete permanently",
     "Select files",
-    "Toolbox"
+    "Toolbox",
+    "Share",
+    "Create archive"
   };
-  static final int[] fileActions = {13, 15, 7, 4, 14};
+  static final int[] fileActions = {13, 15, 22, 4, 23, 14};
   static final int[] binActions = {16, 7, 17, 18, 19};
-  static final int[] browse = {0, 13, 10, 6, 14, 4};
+  static final int[] browse = {0, 13, 6, 14, 4};
   static final int MAX_TOOLS = 7;
   static final String TOOL_KEY = "browseSlot";
 
-  static final int[] allTools = {0, 13, 20, 10, 6, 21, 14, 4, 7, 5, 9, 11, 12};
+  static final int[] allTools = {0, 13, 20, 6, 21, 14, 4, 7, 5, 9, 11, 12};
 
   static String key(boolean tools) {
     return tools ? "browseLayout" : "mainLayout";
@@ -177,9 +181,9 @@ final class Dock extends LinearLayout {
   Dock(Main m, Dock previous) {
     super(m);
     this.m = m;
-    tools = m.page == 1;
+    tools = false;
     actions = m.page == 3 ? binActions : fileActions;
-    picking = !tools && m.selecting;
+    picking = m.selecting;
     actionMix = picking ? 1 : 0;
     destinations = order(m, false);
     toolIds = order(m, true);
@@ -334,7 +338,7 @@ final class Dock extends LinearLayout {
     pose.focus = 0;
     for (int i = 0; i < slots.length; i++) {
       float x = spacing * (i - (slots.length - 1) / 2f);
-      boolean accent = selection ? i == 2 : slots[i] == 6;
+      boolean accent = !selection && slots[i] == 6;
       if (accent) {
         pose.centerAction = slots[i];
         pose.focus = x;
@@ -565,6 +569,13 @@ final class Dock extends LinearLayout {
       case 13:
         if (!m.selected.isEmpty()) m.chooseDestination(new ArrayList<>(m.selected), false);
         else m.beginCopy();
+        break;
+      case 22:
+        if (m.selected.size() == 1) m.external(m.selected.iterator().next(), true);
+        else if (!m.selected.isEmpty()) m.tools.share(new ArrayList<>(m.selected));
+        break;
+      case 23:
+        if (!m.selected.isEmpty()) m.compress(new ArrayList<>(m.selected));
         break;
       case 20:
         if (m.selecting) m.clearSelection();

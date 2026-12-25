@@ -65,13 +65,6 @@ final class RangeDrag {
       m.footer.getLocationOnScreen(origin);
       if (liveRawY >= origin[1]) return;
     }
-    if (m.selectionPill != null && m.selectionPill.getVisibility() == View.VISIBLE) {
-      m.selectionPill.getLocationOnScreen(origin);
-      if (liveRawX >= origin[0]
-          && liveRawX < origin[0] + m.selectionPill.getWidth()
-          && liveRawY >= origin[1]
-          && liveRawY < origin[1] + m.selectionPill.getHeight()) return;
-    }
     GridView candidate = hitGrid(m.listView);
     if (candidate == null && m.navx.dual()) candidate = hitGrid(m.navx.second);
     if (candidate == null) return;
