@@ -540,8 +540,7 @@ final class Preferences {
       group(m.getString(R.string.group_privacy));
       link(ic_fingerprint, m.getString(R.string.privacy_security), 1, 3);
       link(ic_download, m.getString(R.string.background_activity), 0, 20);
-      link(ic_folder_data, m.getString(R.string.data_backup), 0, 1);
-      link(ic_tune, m.getString(R.string.advanced), 2, 24);
+      link(ic_folder_data, m.getString(R.string.data_backup), 2, 1);
 
       group(Updates.STORE ? m.getString(R.string.group_about) : "About & Updates");
       link(ic_info, Updates.STORE ? m.getString(R.string.group_about) : "About & GitHub updates", 3, 7);
@@ -940,14 +939,6 @@ final class Preferences {
           new SearchEntry(ic_visibility, "Show hidden files", "Privacy & Security", "dotfiles", 3),
           new SearchEntry(ic_download, "Background file transfers & notifications", "Background activity", "keep music playing photo scans", 20),
           new SearchEntry(ic_folder_data, "Google Drive backup & restore", "Data & Backup", "zip export import cloud connected folders", 1),
-          new SearchEntry(ic_toolbox, "Toolbox & optional modules", "Advanced", "enable disable audit manage tools features", 24),
-          new SearchEntry(ic_wifi, "Network & sharing (Wi-Fi, QR, FTP, WebDAV)", "Advanced", "wireless browser share remote server", 24),
-          new SearchEntry(ic_folder_zip, "Extended archives (TAR, TGZ, AES-256 .lzip)", "Advanced", "encrypted password archive", 24),
-          new SearchEntry(ic_compare_arrows, "Folder comparison & text diff", "Advanced", "sync missing files sha256", 24),
-          new SearchEntry(ic_find_in_page, "Content & custom date search", "Advanced", "inside documents docx pdf magic bytes", 24),
-          new SearchEntry(ic_picture_as_pdf, "PDF Toolbox", "Advanced", "merge split watermark signature images to pdf", 24),
-          new SearchEntry(ic_image_fill, "Media Studio", "Advanced", "sleep timer equalizer convert png webp jpeg rotate resize", 24),
-          new SearchEntry(ic_android, "App Manager & APK extraction", "Advanced", "installed applications permissions split apk", 24),
           new SearchEntry(ic_info, "About & updates", "About", "version github auto update changelog", 7),
           new SearchEntry(ic_heart_outline, "Support Lilac Files", "Support", "donate upi buy me a coffee", 11),
           new SearchEntry(ic_edit, "Send feedback or report a bug", "Feedback", "github issue suggestion", 12));

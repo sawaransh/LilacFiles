@@ -27,9 +27,20 @@ final class Toolbox {
   }
 
   void show() {
+    boolean grid = m.prefs.getBoolean("toolboxGrid", true);
     LinearLayout h = m.header = m.add(m.frame, m.row());
     m.pad(h, 16, 6);
     m.put(h, m.one("Toolbox", 26, m.fg, true), 0, WRAP, 1);
+    if (tab == 0) {
+      m.button(
+          h,
+          grid ? ic_view_list : ic_grid_view,
+          grid ? "List view" : "Grid view",
+          () -> {
+            m.prefs.edit().putBoolean("toolboxGrid", !grid).apply();
+            m.render();
+          });
+    }
     m.button(
         h,
         ic_tune,
@@ -170,30 +181,75 @@ final class Toolbox {
       if (matches(q, ct.title, ct.subtitle, ct.keywords)) matchingCore.add(ct);
     }
 
+    boolean grid = m.prefs.getBoolean("toolboxGrid", true);
     if (!enabledMods.isEmpty()) {
       sectionHeader(box, "Feature tools");
-      for (int i = 0; i < enabledMods.size(); i++) {
-        Modules.Module mod = enabledMods.get(i);
-        int pos = enabledMods.size() == 1 ? 3 : i == 0 ? 1 : i == enabledMods.size() - 1 ? 2 : 0;
-        toolCard(
-            box,
-            mod.icon,
-            mod.title,
-            mod.shortDesc,
-            pos,
-            () -> Modules.launchTool(m, mod.id),
-            () -> showModuleAuditSheet(mod, sc));
-        if (i < enabledMods.size() - 1) m.gap(box, 4);
+      if (grid) {
+        for (int i = 0; i < enabledMods.size(); i += 2) {
+          LinearLayout row = m.add(box, m.row());
+          Modules.Module first = enabledMods.get(i);
+          toolTile(
+              row,
+              first.icon,
+              first.title,
+              first.shortDesc,
+              () -> Modules.launchTool(m, first.id),
+              () -> showModuleAuditSheet(first, sc));
+          m.gap(row, 8);
+          if (i + 1 < enabledMods.size()) {
+            Modules.Module second = enabledMods.get(i + 1);
+            toolTile(
+                row,
+                second.icon,
+                second.title,
+                second.shortDesc,
+                () -> Modules.launchTool(m, second.id),
+                () -> showModuleAuditSheet(second, sc));
+          } else {
+            m.put(row, new View(m), 0, 1, 1);
+          }
+          if (i + 2 < enabledMods.size()) m.gap(box, 8);
+        }
+      } else {
+        for (int i = 0; i < enabledMods.size(); i++) {
+          Modules.Module mod = enabledMods.get(i);
+          int pos = enabledMods.size() == 1 ? 3 : i == 0 ? 1 : i == enabledMods.size() - 1 ? 2 : 0;
+          toolCard(
+              box,
+              mod.icon,
+              mod.title,
+              mod.shortDesc,
+              pos,
+              () -> Modules.launchTool(m, mod.id),
+              () -> showModuleAuditSheet(mod, sc));
+          if (i < enabledMods.size() - 1) m.gap(box, 4);
+        }
       }
     }
 
     if (!matchingCore.isEmpty()) {
       sectionHeader(box, "Storage & organization");
-      for (int i = 0; i < matchingCore.size(); i++) {
-        CoreTool ct = matchingCore.get(i);
-        int pos = matchingCore.size() == 1 ? 3 : i == 0 ? 1 : i == matchingCore.size() - 1 ? 2 : 0;
-        toolCard(box, ct.icon, ct.title, ct.subtitle, pos, ct.action, null);
-        if (i < matchingCore.size() - 1) m.gap(box, 4);
+      if (grid) {
+        for (int i = 0; i < matchingCore.size(); i += 2) {
+          LinearLayout row = m.add(box, m.row());
+          CoreTool first = matchingCore.get(i);
+          toolTile(row, first.icon, first.title, first.subtitle, first.action, null);
+          m.gap(row, 8);
+          if (i + 1 < matchingCore.size()) {
+            CoreTool second = matchingCore.get(i + 1);
+            toolTile(row, second.icon, second.title, second.subtitle, second.action, null);
+          } else {
+            m.put(row, new View(m), 0, 1, 1);
+          }
+          if (i + 2 < matchingCore.size()) m.gap(box, 8);
+        }
+      } else {
+        for (int i = 0; i < matchingCore.size(); i++) {
+          CoreTool ct = matchingCore.get(i);
+          int pos = matchingCore.size() == 1 ? 3 : i == 0 ? 1 : i == matchingCore.size() - 1 ? 2 : 0;
+          toolCard(box, ct.icon, ct.title, ct.subtitle, pos, ct.action, null);
+          if (i < matchingCore.size() - 1) m.gap(box, 4);
+        }
       }
     }
 
@@ -372,6 +428,44 @@ final class Toolbox {
 
       if (i < shown.size() - 1) m.gap(box, 4);
     }
+  }
+
+  private void toolTile(
+      LinearLayout row,
+      int iconRes,
+      String title,
+      String subtitle,
+      Runnable openAction,
+      Runnable infoAction) {
+    LinearLayout card = m.put(row, m.col(), 0, WRAP, 1);
+    GradientDrawable bg = m.shape(m.blend(m.bg, m.fg, m.dark ? .105f : .067f), 20);
+    card.setBackground(bg);
+    card.setForeground(
+        new android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(m.dark ? 0x26ffffff : 0x16000000), null, bg));
+    m.pad(card, 14, 14);
+    card.setMinimumHeight(m.dp(116));
+
+    LinearLayout top = m.add(card, m.row());
+    top.setGravity(Gravity.CENTER_VERTICAL);
+    ImageView icon = m.put(top, m.icon(iconRes, m.accent), 40, 40, 0);
+    icon.setBackground(m.shape(m.chip, 13));
+    m.pad(icon, 9, 9);
+    m.put(top, new View(m), 0, 1, 1);
+    if (infoAction != null) {
+      ImageView auditBtn = m.put(top, m.icon(ic_info, m.sub), 30, 30, 0);
+      m.pad(auditBtn, 5, 5);
+      auditBtn.setContentDescription("Audit & manage " + title);
+      m.touch(auditBtn, 0, 15, infoAction);
+    }
+
+    m.gap(card, 10);
+    m.add(card, m.one(title, 15, m.fg, true));
+    m.gap(card, 3);
+    TextView sub = m.add(card, m.label(subtitle, 12, m.sub, false));
+    sub.setMaxLines(2);
+    sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    card.setOnClickListener(v -> openAction.run());
   }
 
   private void toolCard(

@@ -76,15 +76,6 @@ final class Modules {
               "Built-in · Offline",
               "Reads local folders on demand; adds Compare folder to folder menus and Toolbox."),
           new Module(
-              SEARCH,
-              "Content & date search",
-              "Search text inside documents, code, and custom date ranges",
-              "Search words inside text, code, and Office documents, filter by custom dates, and check file headers in Details.",
-              ic_find_in_page,
-              "Open Content search",
-              "Built-in · Offline",
-              "Scans files on-device without persistent background indexing; adds inline Smart Search button."),
-          new Module(
               PDF,
               "PDF Toolbox",
               "Merge, split, sign, watermark, and convert images/PDFs",
@@ -93,15 +84,6 @@ final class Modules {
               "Open PDF tools",
               "Built-in · Offline",
               "Uses Android's native PdfRenderer & PdfDocument offline; adds PDF Toolbox to PDF and multi-image menus."),
-          new Module(
-              MEDIA,
-              "Media Studio",
-              "Image conversion/resize/rotate, equalizer, and sleep timer",
-              "Music sleep timer, audio equalizer, and image format conversion, rotation, flip, and resize.",
-              ic_image_fill,
-              "Open Media tools",
-              "Built-in · Offline",
-              "Uses Android Bitmap & AudioEffect APIs offline; adds Image tools on images and audio controls in Music Player."),
           new Module(
               APPS,
               "App Manager",
@@ -113,6 +95,7 @@ final class Modules {
               "Reads installed package metadata via PackageManager on demand; saves extracted APKs to Downloads/Lilac APKs."));
 
   static boolean installed(Main m, String id) {
+    if (SEARCH.equals(id) || MEDIA.equals(id)) return true;
     return m.prefs.getBoolean("mod_" + id, true);
   }
 
