@@ -25,6 +25,7 @@ final class MediaStage extends Dialog {
   FrameLayout menu;
   View sidePanel;
   ScrollView videoOptions;
+  android.animation.ObjectAnimator menuReveal;
   boolean visible = true, closing;
   final Runnable hideNotice;
   static final int WHITE = 0xffffffff;
@@ -271,6 +272,10 @@ final class MediaStage extends Dialog {
     panel.setBackground(m.shape(m.panel, 23));
     panel.setClipToOutline(true);
     panel.setElevation(m.dp(12));
+    panel.setScrollbarFadingEnabled(false);
+    panel.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+    panel.setVerticalFadingEdgeEnabled(true);
+    panel.setFadingEdgeLength(m.dp(24));
     panel.addView(items);
     int[] pos = new int[2];
     anchor.getLocationInWindow(pos);
@@ -278,7 +283,9 @@ final class MediaStage extends Dialog {
         new FrameLayout.LayoutParams(
             Math.min(root.getWidth() - m.dp(24), m.dp(236)), WRAP, Gravity.END | Gravity.TOP);
     params.topMargin = pos[1] + anchor.getHeight();
-    params.bottomMargin = m.dp(32);
+    params.bottomMargin =
+        Math.max(
+            m.dp(32), (bottom.getVisibility() == View.VISIBLE ? bottom.getHeight() : 0) + m.dp(12));
     boolean rtl = anchor.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
     params.setMarginEnd(rtl ? pos[0] : root.getWidth() - pos[0] - anchor.getWidth());
     menu.addView(panel, params);
@@ -302,6 +309,14 @@ final class MediaStage extends Dialog {
                     new Rect(0, 0, w, h));
             reveal.setInterpolator(Motion.EASE);
             reveal.setDuration(210);
+            reveal.addListener(
+                new android.animation.AnimatorListenerAdapter() {
+                  public void onAnimationEnd(android.animation.Animator animation) {
+                    v.setClipBounds(null);
+                    if (menuReveal == animation) menuReveal = null;
+                  }
+                });
+            menuReveal = reveal;
             reveal.start();
           }
         });
@@ -360,6 +375,11 @@ final class MediaStage extends Dialog {
         ic_more_horiz,
         "All file actions",
         () -> {
+          if (menuReveal != null) {
+            menuReveal.cancel();
+            menuReveal = null;
+          }
+          panel.setClipBounds(null);
           items.removeAllViews();
           if (!hasHeader) m.optionRow(items, ic_close, "Close actions", this::hideMenu);
           m.populateMenu(items, target);
@@ -429,6 +449,10 @@ final class MediaStage extends Dialog {
   }
 
   void hideMenu() {
+    if (menuReveal != null) {
+      menuReveal.cancel();
+      menuReveal = null;
+    }
     videoOptions = null;
     FrameLayout closingMenu = menu;
     menu = null;
