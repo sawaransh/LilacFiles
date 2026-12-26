@@ -8,6 +8,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.*;
+import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -19,8 +20,9 @@ import java.text.DateFormat;
 import java.util.*;
 
 /**
- * System file picker for ACTION_GET_CONTENT and ACTION_PICK intents.
- * Returns selected file(s) as content:// URIs granted through {@link Reader}.
+ * Full system file picker for ACTION_OPEN_DOCUMENT, ACTION_CREATE_DOCUMENT,
+ * ACTION_OPEN_DOCUMENT_TREE, ACTION_GET_CONTENT, ACTION_PICK, and OI PICK_FILE/PICK_DIRECTORY.
+ * Returns selected or created file(s) as content:// URIs granted through {@link Reader}.
  */
 public final class FilePickerActivity extends Activity {
   @Override
@@ -30,6 +32,7 @@ public final class FilePickerActivity extends Activity {
 
   private File root, dir;
   private boolean allowMultiple, filterActive = true, dark;
+  private boolean createMode, treeMode, openDocMode;
   private String[] mimeFilters = new String[0];
   private String query = "";
   private int sortMode = 0; // 0: name, 1: newest, 2: largest
@@ -40,6 +43,7 @@ public final class FilePickerActivity extends Activity {
 
   private TextView pathView, subtitleView, emptyView;
   private Button doneBtn;
+  private EditText createNameInput;
   private LinearLayout chipsRow;
   private ListView listView;
   private PickerAdapter adapter;
@@ -52,23 +56,70 @@ public final class FilePickerActivity extends Activity {
     initPalette();
 
     Intent intent = getIntent();
-    allowMultiple = intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
-    mimeFilters = resolveMimeFilters(intent);
-    filterActive = mimeFilters.length > 0;
+    String action = intent != null && intent.getAction() != null ? intent.getAction() : "";
+    createMode = Intent.ACTION_CREATE_DOCUMENT.equals(action);
+    treeMode =
+        Intent.ACTION_OPEN_DOCUMENT_TREE.equals(action)
+            || "org.openintents.action.PICK_DIRECTORY".equals(action);
+    openDocMode = Intent.ACTION_OPEN_DOCUMENT.equals(action);
+    allowMultiple =
+        !createMode
+            && !treeMode
+            && intent != null
+            && intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false);
+    mimeFilters = intent != null ? resolveMimeFilters(intent) : new String[0];
+    filterActive = !createMode && !treeMode && mimeFilters.length > 0;
 
-    root = Environment.getExternalStorageDirectory();
+    try {
+      root = Environment.getExternalStorageDirectory().getCanonicalFile();
+    } catch (Exception e) {
+      root = Environment.getExternalStorageDirectory().getAbsoluteFile();
+    }
     if (savedInstanceState != null) {
       String savedPath = savedInstanceState.getString("dir");
       if (savedPath != null && new File(savedPath).isDirectory()) dir = new File(savedPath);
     }
+    if (dir == null && intent != null) {
+      dir = resolveInitialDir(intent);
+    }
     if (dir == null) dir = root;
 
-    setContentView(buildUi());
+    setContentView(buildUi(intent));
+    Window w = getWindow();
+    if (w != null && w.getInsetsController() != null) {
+      int light =
+          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+      w.getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
+    }
     if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
       showPermissionPrompt();
     } else {
       loadDir(dir);
     }
+  }
+
+  private File resolveInitialDir(Intent intent) {
+    try {
+      Uri initial = intent.getParcelableExtra(DocumentsContract.EXTRA_INITIAL_URI);
+      if (initial != null && "com.android.externalstorage.documents".equals(initial.getAuthority())) {
+        String id = DocumentsContract.getDocumentId(initial);
+        if (id != null && id.startsWith("primary:")) {
+          File candidate = new File(root, id.substring(8));
+          if (candidate.isDirectory()) return candidate;
+        }
+      }
+      Uri data = intent.getData();
+      if (data != null && "file".equals(data.getScheme()) && data.getPath() != null) {
+        File candidate = new File(data.getPath());
+        if (candidate.isDirectory()) return candidate;
+        if (candidate.getParentFile() != null && candidate.getParentFile().isDirectory()) {
+          return candidate.getParentFile();
+        }
+      }
+    } catch (Exception ignored) {
+    }
+    return null;
   }
 
   @Override
@@ -100,40 +151,44 @@ public final class FilePickerActivity extends Activity {
 
   private void initPalette() {
     SharedPreferences prefs = getSharedPreferences("lilac", 0);
-    int themePref = prefs.getInt("theme", 0);
+    int mode = prefs.getInt("mode", 0);
     boolean sysDark =
         (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
             == Configuration.UI_MODE_NIGHT_YES;
-    dark = themePref == 2 || (themePref == 0 && sysDark);
-    if (dark) {
-      bg = 0xFF141218;
-      panel = 0xFF211F26;
-      fg = 0xFFE6E0E9;
-      sub = 0xFFCAC4D0;
-      accent = 0xFFD0BCFF;
-      onAccent = 0xFF381E72;
-      chip = 0xFF2B2930;
-      line = 0xFF36343B;
+    dark = mode == 0 ? sysDark : mode >= 2;
+    boolean amoled = mode >= 3;
+    if (amoled) {
+      bg = Color.BLACK;
+      panel = 0xFF141414;
+      fg = 0xFFEEEEEE;
+      sub = 0xFFBDBDBD;
+      accent = mode == 4 ? 0xFFD8D8D8 : 0xFFD5BCED;
+      onAccent = 0xFF161616;
+      chip = 0xFF282828;
+      line = 0xFF2C2C2C;
+    } else if (dark) {
+      bg = 0xFF17141D;
+      panel = 0xFF231F2A;
+      fg = 0xFFEDEAF3;
+      sub = 0xFFC9C3D2;
+      accent = 0xFFD5BCED;
+      onAccent = 0xFF211931;
+      chip = 0xFF332D3F;
+      line = 0xFF363240;
     } else {
-      bg = 0xFFFEF7FF;
-      panel = 0xFFF3EDF7;
-      fg = 0xFF1D1B20;
-      sub = 0xFF49454F;
-      accent = 0xFF6750A4;
+      bg = 0xFFFAF8FC;
+      panel = 0xFFFFFFFF;
+      fg = 0xFF201C29;
+      sub = 0xFF625D6B;
+      accent = 0xFF70538F;
       onAccent = 0xFFFFFFFF;
-      chip = 0xFFE8DEF8;
+      chip = 0xFFE5DCF0;
       line = 0xFFE6E0E9;
     }
     Window w = getWindow();
     if (w != null) {
       w.setStatusBarColor(panel);
       w.setNavigationBarColor(bg);
-      if (Build.VERSION.SDK_INT >= 23) {
-        int flags = w.getDecorView().getSystemUiVisibility();
-        if (!dark) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        else flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        w.getDecorView().setSystemUiVisibility(flags);
-      }
     }
   }
 
@@ -141,7 +196,7 @@ public final class FilePickerActivity extends Activity {
     return Math.round(v * getResources().getDisplayMetrics().density);
   }
 
-  private View buildUi() {
+  private View buildUi(Intent intent) {
     LinearLayout rootView = new LinearLayout(this);
     rootView.setOrientation(LinearLayout.VERTICAL);
     rootView.setBackgroundColor(bg);
@@ -166,7 +221,10 @@ public final class FilePickerActivity extends Activity {
     titleBox.setPadding(dp(8), 0, dp(8), 0);
 
     TextView title = new TextView(this);
-    title.setText(allowMultiple ? "Select files" : "Select a file");
+    title.setText(
+        createMode
+            ? "Save file"
+            : treeMode ? "Select folder" : allowMultiple ? "Select files" : "Select a file");
     title.setTextColor(fg);
     title.setTextSize(18);
     title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -187,7 +245,7 @@ public final class FilePickerActivity extends Activity {
     sortBtn.setColorFilter(fg);
     sortBtn.setBackgroundColor(Color.TRANSPARENT);
     sortBtn.setContentDescription("Sort");
-    sortBtn.setOnClickListener(v -> showSortMenu(v));
+    sortBtn.setOnClickListener(this::showSortMenu);
     header.addView(sortBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
     if (allowMultiple) {
@@ -200,8 +258,8 @@ public final class FilePickerActivity extends Activity {
       doneBtn.setAlpha(0.5f);
       doneBtn.setPadding(dp(16), 0, dp(16), 0);
       doneBtn.setOnClickListener(v -> finishWithSelection(new ArrayList<>(selected)));
-      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-          ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+      LinearLayout.LayoutParams lp =
+          new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
       lp.leftMargin = dp(6);
       header.addView(doneBtn, lp);
     }
@@ -234,8 +292,7 @@ public final class FilePickerActivity extends Activity {
           }
         });
     searchWrap.addView(
-        search,
-        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
+        search, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
     rootView.addView(searchWrap);
 
     // Quick location chips
@@ -270,11 +327,12 @@ public final class FilePickerActivity extends Activity {
     listView.setDividerHeight(0);
     adapter = new PickerAdapter();
     listView.setAdapter(adapter);
-    listView.setOnItemClickListener((parent, view, position, id) -> onItemClick(items.get(position)));
+    listView.setOnItemClickListener(
+        (parent, view, position, id) -> onItemClick(items.get(position)));
     content.addView(listView);
 
     emptyView = new TextView(this);
-    emptyView.setText("No matching files in this folder");
+    emptyView.setText(treeMode ? "No subfolders" : "No matching files in this folder");
     emptyView.setTextColor(sub);
     emptyView.setTextSize(14);
     emptyView.setGravity(Gravity.CENTER);
@@ -284,18 +342,82 @@ public final class FilePickerActivity extends Activity {
     rootView.addView(
         content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
+    if (createMode) {
+      LinearLayout saveBar = new LinearLayout(this);
+      saveBar.setOrientation(LinearLayout.HORIZONTAL);
+      saveBar.setGravity(Gravity.CENTER_VERTICAL);
+      saveBar.setBackgroundColor(panel);
+      saveBar.setPadding(dp(14), dp(10), dp(14), dp(12));
+
+      createNameInput = new EditText(this);
+      String suggested = intent != null ? intent.getStringExtra(Intent.EXTRA_TITLE) : null;
+      createNameInput.setText(suggested != null && !suggested.isEmpty() ? suggested : "file.bin");
+      createNameInput.setSingleLine(true);
+      createNameInput.setTextColor(fg);
+      createNameInput.setHintTextColor(sub);
+      createNameInput.setHint("File name");
+      createNameInput.setTextSize(15);
+      createNameInput.setBackground(pill(bg, dp(16)));
+      createNameInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+      saveBar.addView(
+          createNameInput, new LinearLayout.LayoutParams(0, dp(44), 1));
+
+      Button saveBtn = new Button(this);
+      saveBtn.setText("Save");
+      saveBtn.setContentDescription("Save");
+      saveBtn.setAllCaps(false);
+      saveBtn.setTextColor(onAccent);
+      saveBtn.setBackground(pill(accent, dp(22)));
+      saveBtn.setPadding(dp(20), 0, dp(20), 0);
+      saveBtn.setOnClickListener(v -> finishWithCreatedFile());
+      LinearLayout.LayoutParams sLp =
+          new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+      sLp.leftMargin = dp(10);
+      saveBar.addView(saveBtn, sLp);
+      rootView.addView(saveBar);
+    } else if (treeMode) {
+      LinearLayout treeBar = new LinearLayout(this);
+      treeBar.setOrientation(LinearLayout.HORIZONTAL);
+      treeBar.setGravity(Gravity.CENTER_VERTICAL);
+      treeBar.setBackgroundColor(panel);
+      treeBar.setPadding(dp(16), dp(10), dp(16), dp(12));
+
+      Button pickFolderBtn = new Button(this);
+      pickFolderBtn.setText("Use this folder");
+      pickFolderBtn.setAllCaps(false);
+      pickFolderBtn.setTextColor(onAccent);
+      pickFolderBtn.setBackground(pill(accent, dp(22)));
+      pickFolderBtn.setOnClickListener(v -> finishWithTreeFolder());
+      treeBar.addView(
+          pickFolderBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+      rootView.addView(treeBar);
+    }
+
     return rootView;
   }
 
   private void rebuildChips() {
     chipsRow.removeAllViews();
     addChip("Internal", root, false);
-    addChip("Downloads", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), false);
-    addChip("Documents", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), false);
-    addChip("Pictures", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), false);
-    addChip("Music", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), false);
-    addChip("Movies", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), false);
-    if (mimeFilters.length > 0) {
+    addChip(
+        "Downloads",
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+        false);
+    addChip(
+        "Documents",
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+        false);
+    addChip(
+        "Pictures",
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+        false);
+    addChip(
+        "Music", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), false);
+    addChip(
+        "Movies",
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+        false);
+    if (!createMode && !treeMode && mimeFilters.length > 0) {
       addFilterChip();
     }
   }
@@ -309,8 +431,9 @@ public final class FilePickerActivity extends Activity {
     tv.setBackground(pill(active ? accent : chip, dp(16)));
     tv.setPadding(dp(14), dp(6), dp(14), dp(6));
     tv.setOnClickListener(v -> loadDir(target));
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    LinearLayout.LayoutParams lp =
+        new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     lp.rightMargin = dp(8);
     chipsRow.addView(tv, lp);
   }
@@ -328,8 +451,9 @@ public final class FilePickerActivity extends Activity {
           rebuildChips();
           refreshList();
         });
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    LinearLayout.LayoutParams lp =
+        new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     lp.rightMargin = dp(8);
     chipsRow.addView(tv, lp);
   }
@@ -398,6 +522,7 @@ public final class FilePickerActivity extends Activity {
       if (files != null) {
         for (File f : files) {
           if (f.getName().startsWith(".")) continue;
+          if (treeMode && !f.isDirectory()) continue;
           if (!query.isEmpty() && !f.getName().toLowerCase(Locale.ROOT).contains(query)) continue;
           if (f.isFile() && filterActive && mimeFilters.length > 0 && !matchesMime(f)) continue;
           items.add(f);
@@ -408,7 +533,8 @@ public final class FilePickerActivity extends Activity {
         (a, b) -> {
           if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
           if (sortMode == 1) return Long.compare(b.lastModified(), a.lastModified());
-          if (sortMode == 2 && a.isFile() && b.isFile()) return Long.compare(b.length(), a.length());
+          if (sortMode == 2 && a.isFile() && b.isFile())
+            return Long.compare(b.length(), a.length());
           return a.getName().compareToIgnoreCase(b.getName());
         });
     adapter.notifyDataSetChanged();
@@ -419,6 +545,10 @@ public final class FilePickerActivity extends Activity {
   private void onItemClick(File f) {
     if (f.isDirectory()) {
       loadDir(f);
+      return;
+    }
+    if (createMode) {
+      if (createNameInput != null) createNameInput.setText(f.getName());
       return;
     }
     if (allowMultiple) {
@@ -441,6 +571,53 @@ public final class FilePickerActivity extends Activity {
     doneBtn.setAlpha(n > 0 ? 1f : 0.5f);
   }
 
+  private void finishWithCreatedFile() {
+    if (dir == null || createNameInput == null) return;
+    String raw = createNameInput.getText().toString().trim();
+    if (raw.isEmpty() || raw.contains("/") || raw.equals(".") || raw.equals("..")) {
+      createNameInput.setError("Enter a valid file name");
+      return;
+    }
+    try {
+      File target = new File(dir, raw);
+      if (!target.exists()) target.createNewFile();
+      Uri uri = LilacDocumentsProvider.documentUri(target);
+      Intent result = new Intent();
+      result.setData(uri);
+      result.addFlags(
+          Intent.FLAG_GRANT_READ_URI_PERMISSION
+              | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+              | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+      setResult(RESULT_OK, result);
+      finish();
+    } catch (Exception e) {
+      Toast.makeText(this, "Cannot create file: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+    }
+  }
+
+  private void finishWithTreeFolder() {
+    if (dir == null) {
+      setResult(RESULT_CANCELED);
+      finish();
+      return;
+    }
+    Intent result = new Intent();
+    String action = getIntent() != null ? getIntent().getAction() : "";
+    if ("org.openintents.action.PICK_DIRECTORY".equals(action)) {
+      result.setData(Uri.fromFile(dir));
+    } else {
+      Uri treeUri = LilacDocumentsProvider.treeUri(dir);
+      result.setData(treeUri);
+      result.addFlags(
+          Intent.FLAG_GRANT_READ_URI_PERMISSION
+              | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+              | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+              | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+    }
+    setResult(RESULT_OK, result);
+    finish();
+  }
+
   private void finishWithSelection(ArrayList<File> files) {
     if (files.isEmpty()) {
       setResult(RESULT_CANCELED);
@@ -449,15 +626,22 @@ public final class FilePickerActivity extends Activity {
     }
     try {
       Intent result = new Intent();
-      result.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+      if (openDocMode) {
+        flags |=
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
+      }
+      result.addFlags(flags);
       if (files.size() == 1) {
-        Uri uri = Reader.grant(this, files.get(0));
-        result.setDataAndType(uri, Reader.mime(files.get(0)));
+        File f = files.get(0);
+        Uri uri = openDocMode ? LilacDocumentsProvider.documentUri(f) : Reader.grant(this, f);
+        result.setData(uri);
       } else {
         ClipData clip = null;
         for (File f : files) {
-          Uri uri = Reader.grant(this, f);
-          if (clip == null) clip = new ClipData("Files", new String[] {Reader.mime(f)}, new ClipData.Item(uri));
+          Uri uri = openDocMode ? LilacDocumentsProvider.documentUri(f) : Reader.grant(this, f);
+          if (clip == null)
+            clip = new ClipData("Files", new String[] {Reader.mime(f)}, new ClipData.Item(uri));
           else clip.addItem(new ClipData.Item(uri));
         }
         result.setClipData(clip);
@@ -468,7 +652,8 @@ public final class FilePickerActivity extends Activity {
       setResult(RESULT_OK, result);
       finish();
     } catch (Exception e) {
-      Toast.makeText(this, "Cannot share selected file: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+      Toast.makeText(this, "Cannot share selected file: " + e.getMessage(), Toast.LENGTH_SHORT)
+          .show();
     }
   }
 

@@ -33,7 +33,7 @@ public final class DocumentActivity extends Activity {
   int bg, fg, sub, panel, accent, chip;
   File file;
   Uri uri;
-  String name, type, saved = "";
+  String name, type, saved = "", rootPath;
   boolean fresh, saving, bom, dirty, closeAfterSave, fullscreen;
   byte[] original;
   AttachmentView preview;
@@ -117,6 +117,7 @@ public final class DocumentActivity extends Activity {
     accent = palette[4];
     chip = palette[5];
     uri = intent.getData();
+    rootPath = intent.getStringExtra("rootPath");
     if (uri == null) {
       file = new File(intent.getStringExtra("path"));
       name = file.getName();
@@ -572,8 +573,15 @@ public final class DocumentActivity extends Activity {
                     : ((bom ? "\ufeff" : "") + value).getBytes(StandardCharsets.UTF_8);
             Disk.check(
                 bytes == null || bytes.length <= LIMIT, "Text files up to 2 MB are supported");
-            if (destination == null) writeLocal(file, original, bytes, fresh);
-            else {
+            if (destination == null) {
+              writeLocal(file, original, bytes, fresh);
+              if (rootPath != null) {
+                RootAccess.init(this);
+                Disk.check(
+                    RootAccess.copyIn(file, rootPath),
+                    "Could not write back to " + rootPath);
+              }
+            } else {
               Disk.check(
                   "content".equals(destination.getScheme()) && !destination.equals(uri),
                   "Choose a different destination");

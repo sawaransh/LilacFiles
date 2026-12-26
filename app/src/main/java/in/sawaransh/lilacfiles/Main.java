@@ -269,6 +269,7 @@ public class Main extends Activity {
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    RootAccess.init(this);
     restoredAudioIntent = state != null;
     prefs = getSharedPreferences("lilac", 0);
     try {
@@ -569,6 +570,7 @@ public class Main extends Activity {
     music.pause();
     if (music.editor != null) music.editor.close();
     if (music.player != null) music.player.owner.dismiss();
+    if (!isChangingConfigurations()) RootAccess.closeSession();
     homeIndex.invalidate();
     homeIndex.worker.shutdownNow();
     tree.checks.shutdownNow();
@@ -1734,6 +1736,81 @@ public class Main extends Activity {
     Motion.enter(state, 0, dp(8));
   }
 
+  void restrictedLocationMessage(File target, String detail) {
+    boolean restrictedAndroid = RootAccess.isRestrictedAndroidDir(volumes.rootFor(target), target);
+    if (restrictedAndroid
+        && (prefs.getBoolean("rootAccess", false) || prefs.getBoolean("shizukuAccess", false))) {
+      RootBrowser.open(this, target);
+    }
+    message(ic_lock_fill, "Can’t open location", detail);
+    if (body.getChildCount() == 0 || !(body.getChildAt(0) instanceof LinearLayout)) return;
+    LinearLayout state = (LinearLayout) body.getChildAt(0);
+    gap(state, 18);
+    LinearLayout actions = put(state, col(), WRAP, WRAP, 0);
+    actions.setGravity(Gravity.CENTER_HORIZONTAL);
+    LinearLayout rootBtn =
+        pill(
+            ic_terminal,
+            "Open with Root (su)",
+            accent,
+            onAccent,
+            () -> {
+              toast("Requesting root access…");
+              scan.submit(
+                  () -> {
+                    boolean ok = RootAccess.requestRoot();
+                    ui.post(
+                        () -> {
+                          if (isDestroyed()) return;
+                          if (ok) {
+                            prefs.edit().putBoolean("rootAccess", true).apply();
+                            RootBrowser.open(this, target);
+                          } else {
+                            toast("Root access denied or unavailable");
+                          }
+                        });
+                  });
+            });
+    put(actions, rootBtn, WRAP, WRAP, 0);
+    gap(actions, 10);
+    LinearLayout shizukuBtn =
+        pill(
+            ic_enhanced_encryption,
+            "Open with Shizuku",
+            chip,
+            onChip,
+            () -> {
+              scan.submit(
+                  () -> {
+                    boolean ready = RootAccess.ensureShizuku(this);
+                    ui.post(
+                        () -> {
+                          if (isDestroyed()) return;
+                          if (ready) {
+                            prefs.edit().putBoolean("shizukuAccess", true).apply();
+                            RootBrowser.open(this, target);
+                          } else if (ShizukuBridge.isRunning(this)) {
+                            toast("Grant permission in Shizuku, then tap again");
+                          } else {
+                            toast("Start Shizuku first to use Shizuku access");
+                          }
+                        });
+                  });
+            });
+    put(actions, shizukuBtn, WRAP, WRAP, 0);
+    if (restrictedAndroid) {
+      gap(actions, 10);
+      LinearLayout safBtn =
+          pill(
+              ic_folder_open,
+              "Open with Android picker",
+              raised,
+              fg,
+              () -> providers.connect(target));
+      put(actions, safBtn, WRAP, WRAP, 0);
+    }
+  }
+
   Set<String> stars() {
     return new HashSet<>(prefs.getStringSet("stars", Collections.emptySet()));
   }
@@ -2142,7 +2219,11 @@ public class Main extends Activity {
                     () -> {
                       if (id == epoch) {
                         listView = null;
-                        message(ic_lock_fill, "Can’t open location", error(e));
+                        if (p == 1 && current != null) {
+                          restrictedLocationMessage(current, error(e));
+                        } else {
+                          message(ic_lock_fill, "Can’t open location", error(e));
+                        }
                       }
                     });
               }
@@ -4117,6 +4198,44 @@ public class Main extends Activity {
     if (code == 117) {
       if (result == RESULT_OK && data != null && data.getData() != null && music.editor != null)
         music.editor.image(data.getData());
+      return;
+    }
+    if (code == RootBrowser.REQ_IMPORT) {
+      if (result == RESULT_OK && data != null && RootBrowser.active != null) {
+        ArrayList<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) {
+          for (int i = 0; i < data.getClipData().getItemCount(); i++)
+            uris.add(data.getClipData().getItemAt(i).getUri());
+        } else if (data.getData() != null) {
+          uris.add(data.getData());
+        }
+        RootBrowser browser = RootBrowser.active;
+        scan.submit(
+            () -> {
+              ArrayList<File> staged = new ArrayList<>();
+              File stageDir = new File(getCacheDir(), "root_import");
+              stageDir.mkdirs();
+              for (Uri u : uris) {
+                try {
+                  String n = "Imported";
+                  try (Cursor c =
+                      getContentResolver()
+                          .query(u, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (c != null && c.moveToFirst() && !c.isNull(0)) n = c.getString(0);
+                  }
+                  File tmp = new File(stageDir, n);
+                  try (InputStream in = getContentResolver().openInputStream(u)) {
+                    if (in != null) {
+                      Disk.write(in, tmp, Long.MAX_VALUE);
+                      staged.add(tmp);
+                    }
+                  }
+                } catch (Exception ignored) {
+                }
+              }
+              ui.post(() -> browser.importFiles(staged));
+            });
+      }
       return;
     }
     if (drive.result(code, result, data)) return;

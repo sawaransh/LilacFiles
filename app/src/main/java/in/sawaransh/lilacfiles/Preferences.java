@@ -666,10 +666,11 @@ final class Preferences {
           link(ic_apps, m.getString(R.string.default_apps), 2, 19);
           group(
               "System file picker",
-              "Lets other apps offer Lilac Files when picking a file (ACTION_GET_CONTENT /"
-                  + " ACTION_PICK). Android's system DocumentsUI picker cannot be replaced without"
-                  + " root.");
+              "Lets other apps offer Lilac Files for OPEN_DOCUMENT, CREATE_DOCUMENT,"
+                  + " OPEN_DOCUMENT_TREE, GET_CONTENT, and PICK intents.");
           filePickerToggle(box);
+          m.gap(box, 6);
+          documentsUiOverrideToggle(box);
           group(
               "Opening files",
               "Language: "
@@ -694,12 +695,68 @@ final class Preferences {
           item(
               ic_visibility,
               "Hidden files · " + (m.hidden ? "On" : "Off"),
-              2,
+              0,
               () -> {
                 m.hidden = !m.hidden;
                 m.prefs.edit().putBoolean("hidden", m.hidden).apply();
                 refreshOnClose = true;
                 show(3);
+              });
+          boolean rootOn = m.prefs.getBoolean("rootAccess", false);
+          item(
+              ic_terminal,
+              "Root access (su) · " + (rootOn ? "On" : "Off"),
+              0,
+              () -> {
+                if (rootOn) {
+                  m.prefs.edit().putBoolean("rootAccess", false).apply();
+                  RootAccess.closeSession();
+                  show(3);
+                } else {
+                  m.toast("Requesting root access…");
+                  m.scan.submit(
+                      () -> {
+                        boolean ok = RootAccess.requestRoot();
+                        m.ui.post(
+                            () -> {
+                              if (ok) {
+                                m.prefs.edit().putBoolean("rootAccess", true).apply();
+                                m.toast("Root access enabled");
+                              } else {
+                                m.toast("Root access denied or unavailable");
+                              }
+                              if (m.dialog == owner) show(3);
+                            });
+                      });
+                }
+              });
+          boolean shizukuOn = m.prefs.getBoolean("shizukuAccess", false);
+          item(
+              ic_enhanced_encryption,
+              "Shizuku access · " + (shizukuOn ? "On" : "Off"),
+              2,
+              () -> {
+                if (shizukuOn) {
+                  m.prefs.edit().putBoolean("shizukuAccess", false).apply();
+                  show(3);
+                } else {
+                  m.scan.submit(
+                      () -> {
+                        boolean ready = RootAccess.ensureShizuku(m);
+                        m.ui.post(
+                            () -> {
+                              if (ready) {
+                                m.prefs.edit().putBoolean("shizukuAccess", true).apply();
+                                m.toast("Shizuku access enabled");
+                              } else if (ShizukuBridge.isRunning(m)) {
+                                m.toast("Grant permission in Shizuku, then tap again");
+                              } else {
+                                m.toast("Start Shizuku first");
+                              }
+                              if (m.dialog == owner) show(3);
+                            });
+                      });
+                }
               });
           m.hint(
               box,
@@ -1066,6 +1123,65 @@ final class Preferences {
         });
     m.put(row, sw, WRAP, WRAP, 0);
     m.touch(row, m.panel, 22, () -> sw.setChecked(!sw.isChecked()));
+  }
+
+  private void documentsUiOverrideToggle(LinearLayout host) {
+    boolean overridden = RootAccess.isDocumentsUiDisabled(m);
+    LinearLayout row = m.add(host, m.row());
+    row.setBackground(m.shape(m.panel, 22));
+    m.pad(row, 16, 13);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    m.put(row, m.icon(ic_terminal, m.accent), 24, 24, 0);
+    m.gap(row, 14);
+    LinearLayout texts = m.put(row, m.col(), 0, WRAP, 1);
+    m.add(texts, m.one("Override Android DocumentsUI", 15, m.fg, true));
+    m.add(
+        texts,
+        m.one(
+            overridden
+                ? "Active · Stock picker disabled via Root/Shizuku"
+                : "Requires Root or Shizuku · Reversible anytime",
+            12,
+            m.sub,
+            false));
+    Switch sw = new Switch(m);
+    sw.setChecked(overridden);
+    int[][] states = {{android.R.attr.state_checked}, {}};
+    sw.setTrackTintList(new android.content.res.ColorStateList(states, new int[] {m.accent, m.line}));
+    sw.setThumbTintList(
+        new android.content.res.ColorStateList(states, new int[] {m.onAccent, m.sub}));
+    sw.setOnClickListener(
+        v -> {
+          boolean wantOverride = sw.isChecked();
+          sw.setEnabled(false);
+          m.scan.submit(
+              () -> {
+                boolean ok = false;
+                try {
+                  if (RootAccess.ensureAny(m)) {
+                    ok = RootAccess.setDocumentsUiOverride(m, wantOverride);
+                  }
+                } catch (Exception ignored) {
+                }
+                boolean applied = ok;
+                m.ui.post(
+                    () -> {
+                      sw.setEnabled(true);
+                      if (applied) {
+                        m.toast(
+                            wantOverride
+                                ? "DocumentsUI overridden — Lilac Files is now the default picker"
+                                : "Restored default Android DocumentsUI");
+                        if (m.dialog == owner) show(2);
+                      } else {
+                        sw.setChecked(!wantOverride);
+                        m.toast("Needs Root (su) or running Shizuku permission");
+                      }
+                    });
+              });
+        });
+    m.put(row, sw, WRAP, WRAP, 0);
+    m.touch(row, m.panel, 22, sw::performClick);
   }
 
   void tint(View v, Map<Integer, Integer> colors) {

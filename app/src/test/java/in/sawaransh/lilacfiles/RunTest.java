@@ -5334,4 +5334,173 @@ public class RunTest {
     idle();
     Assert.assertEquals(6, dock(m).getChildCount());
   }
+
+  @Test
+  public void filePickerHandlesOpenCreateAndTreeDocuments() throws Exception {
+    Main m = start();
+    File apk = new File(m.root, "MorpheTarget.apk");
+    java.nio.file.Files.write(apk.toPath(), new byte[] {1, 2, 3, 4});
+
+    // 1. ACTION_OPEN_DOCUMENT (e.g., Morphe selecting an APK)
+    android.content.Intent openIntent =
+        new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            .setType("application/vnd.android.package-archive");
+    var openCtrl = Robolectric.buildActivity(FilePickerActivity.class, openIntent).setup();
+    FilePickerActivity openAct = openCtrl.get();
+    idle();
+    android.widget.ListView lv = findListView(openAct.getWindow().getDecorView());
+    Assert.assertNotNull(lv);
+    int apkIdx = -1;
+    for (int i = 0; i < lv.getCount(); i++) {
+      if (apk.equals(lv.getItemAtPosition(i))) apkIdx = i;
+    }
+    Assert.assertTrue(apkIdx >= 0);
+    lv.performItemClick(lv.getAdapter().getView(apkIdx, null, lv), apkIdx, apkIdx);
+    idle();
+    Assert.assertEquals(android.app.Activity.RESULT_OK, Shadows.shadowOf(openAct).getResultCode());
+    android.net.Uri openUri = Shadows.shadowOf(openAct).getResultIntent().getData();
+    Assert.assertNotNull(openUri);
+    try (android.database.Cursor c =
+        m.getContentResolver()
+            .query(
+                openUri,
+                new String[] {
+                  android.provider.OpenableColumns.DISPLAY_NAME,
+                  android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
+                },
+                (android.os.Bundle) null,
+                null)) {
+      Assert.assertTrue(c != null && c.moveToFirst());
+      Assert.assertEquals("MorpheTarget.apk", c.getString(0));
+      Assert.assertEquals(Reader.APK_MIME, c.getString(1));
+    }
+    openCtrl.pause().stop().destroy();
+
+    // 2. ACTION_CREATE_DOCUMENT (saving/writing a file via content:// output stream)
+    android.content.Intent createIntent =
+        new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            .setType("application/vnd.android.package-archive")
+            .putExtra(android.content.Intent.EXTRA_TITLE, "Patched.apk");
+    var createCtrl = Robolectric.buildActivity(FilePickerActivity.class, createIntent).setup();
+    FilePickerActivity createAct = createCtrl.get();
+    idle();
+    View saveBtn = action(createAct.getWindow().getDecorView(), "Save");
+    if (saveBtn == null) {
+      java.util.ArrayList<View> btns = new java.util.ArrayList<>();
+      createAct
+          .getWindow()
+          .getDecorView()
+          .findViewsWithText(btns, "Save", View.FIND_VIEWS_WITH_TEXT);
+      saveBtn = btns.get(0);
+    }
+    saveBtn.performClick();
+    idle();
+    Assert.assertEquals(android.app.Activity.RESULT_OK, Shadows.shadowOf(createAct).getResultCode());
+    android.net.Uri createUri = Shadows.shadowOf(createAct).getResultIntent().getData();
+    Assert.assertNotNull(createUri);
+    try (OutputStream out = m.getContentResolver().openOutputStream(createUri)) {
+      out.write(new byte[] {9, 8, 7});
+    }
+    Assert.assertArrayEquals(
+        new byte[] {9, 8, 7}, java.nio.file.Files.readAllBytes(new File(m.root, "Patched.apk").toPath()));
+    createCtrl.pause().stop().destroy();
+
+    // 3. ACTION_OPEN_DOCUMENT_TREE
+    android.content.Intent treeIntent =
+        new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE);
+    var treeCtrl = Robolectric.buildActivity(FilePickerActivity.class, treeIntent).setup();
+    FilePickerActivity treeAct = treeCtrl.get();
+    idle();
+    java.util.ArrayList<View> useBtns = new java.util.ArrayList<>();
+    treeAct
+        .getWindow()
+        .getDecorView()
+        .findViewsWithText(useBtns, "Use this folder", View.FIND_VIEWS_WITH_TEXT);
+    Assert.assertFalse(useBtns.isEmpty());
+    useBtns.get(0).performClick();
+    idle();
+    Assert.assertEquals(android.app.Activity.RESULT_OK, Shadows.shadowOf(treeAct).getResultCode());
+    android.net.Uri treeUri = Shadows.shadowOf(treeAct).getResultIntent().getData();
+    Assert.assertNotNull(treeUri);
+    Assert.assertEquals(LilacDocumentsProvider.AUTHORITY, treeUri.getAuthority());
+    treeCtrl.pause().stop().destroy();
+  }
+
+  private android.widget.ListView findListView(View v) {
+    if (v instanceof android.widget.ListView) return (android.widget.ListView) v;
+    if (v instanceof ViewGroup) {
+      ViewGroup g = (ViewGroup) v;
+      for (int i = 0; i < g.getChildCount(); i++) {
+        android.widget.ListView found = findListView(g.getChildAt(i));
+        if (found != null) return found;
+      }
+    }
+    return null;
+  }
+
+  @Test
+  public void rootAccessAndBrowserHandleRestrictedAndroidData() throws Exception {
+    Main m = start();
+    File androidData = new File(m.root, "Android/data");
+    Assert.assertTrue(RootAccess.isRestrictedAndroidDir(m.root, androidData));
+    Assert.assertTrue(RootAccess.isRestrictedAndroidDir(m.root, new File(m.root, "Android/obb/pkg")));
+    Assert.assertFalse(RootAccess.isRestrictedAndroidDir(m.root, new File(m.root, "Documents")));
+
+    RootAccess.Runner orig = RootAccess.runner;
+    java.util.List<String> executed = new java.util.ArrayList<>();
+    try {
+      RootAccess.runner =
+          script -> {
+            executed.add(script);
+            if ("id".equals(script)) return new RootAccess.CmdResult(0, "uid=0(root)\n", "");
+            return new RootAccess.CmdResult(
+                0, "D\t4096\t1700000000\tcom.example.app\nF\t128\t1700000000\tconfig.json\n", "");
+          };
+      m.openDir(m.root);
+      idle();
+      m.restrictedLocationMessage(androidData, "Permission denied");
+      idle();
+
+      // Verify SAF fallback button launches ACTION_OPEN_DOCUMENT_TREE
+      View safBtn = action(m.body, "Open with Android picker");
+      Assert.assertNotNull(safBtn);
+      safBtn.performClick();
+      android.content.Intent safIntent = Shadows.shadowOf(m).getNextStartedActivity();
+      Assert.assertNotNull(safIntent);
+      Assert.assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE, safIntent.getAction());
+
+      // Verify Shizuku button is present
+      Assert.assertNotNull(action(m.body, "Open with Shizuku"));
+
+      // Verify Root (su) button requests root and opens RootBrowser with entries
+      View rootBtn = action(m.body, "Open with Root (su)");
+      Assert.assertNotNull(rootBtn);
+      rootBtn.performClick();
+      m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+      idle();
+      m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+      idle();
+      Assert.assertTrue(m.prefs.getBoolean("rootAccess", false));
+      Assert.assertTrue(WorkspaceScreen.isWorkspaceDialog(m.dialog));
+      java.util.ArrayList<View> found = new java.util.ArrayList<>();
+      m.dialog
+          .getWindow()
+          .getDecorView()
+          .findViewsWithText(found, "com.example.app", View.FIND_VIEWS_WITH_TEXT);
+      Assert.assertFalse(found.isEmpty());
+
+      // Verify DocumentsUI override command executes cleanly
+      Assert.assertTrue(RootAccess.setDocumentsUiOverride(m, true));
+      Assert.assertTrue(
+          executed.stream().anyMatch(cmd -> cmd.contains("pm disable-user --user 0 com.google.android.documentsui")));
+      Assert.assertTrue(RootAccess.setDocumentsUiOverride(m, false));
+      Assert.assertTrue(
+          executed.stream().anyMatch(cmd -> cmd.contains("pm enable --user 0 com.google.android.documentsui")));
+      m.close();
+    } finally {
+      RootAccess.runner = orig;
+    }
+  }
 }

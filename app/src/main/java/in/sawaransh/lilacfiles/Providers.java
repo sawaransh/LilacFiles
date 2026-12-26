@@ -170,16 +170,28 @@ final class Providers {
   }
 
   void connect() {
+    connect(null);
+  }
+
+  void connect(File initialDir) {
     m.close();
     try {
-      m.startActivityForResult(
+      Intent intent =
           new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
               .addFlags(
                   Intent.FLAG_GRANT_READ_URI_PERMISSION
                       | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                       | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                      | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION),
-          71);
+                      | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+      if (initialDir != null && initialDir.getPath().startsWith(m.root.getPath())) {
+        String rel = initialDir.getPath().substring(m.root.getPath().length());
+        while (rel.startsWith("/")) rel = rel.substring(1);
+        Uri initialUri =
+            DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:" + rel);
+        intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, initialUri);
+      }
+      m.startActivityForResult(intent, 71);
     } catch (Exception e) {
       m.toast(m.error(e));
     }

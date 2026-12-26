@@ -22,8 +22,8 @@ fi
 sed 's|<manifest |<manifest package="in.sawaransh.lilacfiles" android:versionCode="'$version_code'" android:versionName="'$version_name'" |' "$src/AndroidManifest.xml" > "$dir/AndroidManifest.xml"
 aapt2 compile --dir "$src/res" -o "$dir/res.zip"
 aapt2 link --min-sdk-version 31 --target-sdk-version 37 --manifest "$dir/AndroidManifest.xml" -I "$JAR" --java "$dir/gen" -o "$dir/base.apk" "$dir/res.zip"
-javac --release 11 -encoding UTF-8 -classpath "$JAR" -d "$dir/classes" "$src"/java/in/sawaransh/lilacfiles/*.java "$dir"/gen/in/sawaransh/lilacfiles/R.java
-d8 --lib "$JAR" --min-api 31 --output "$dir/dex" "$dir"/classes/in/sawaransh/lilacfiles/*.class
+javac --release 11 -encoding UTF-8 -classpath "$JAR" -d "$dir/classes" "$src"/java/in/sawaransh/lilacfiles/*.java "$src"/java/rikka/shizuku/*.java "$dir"/gen/in/sawaransh/lilacfiles/R.java
+d8 --lib "$JAR" --min-api 31 --output "$dir/dex" "$dir"/classes/in/sawaransh/lilacfiles/*.class "$dir"/classes/rikka/shizuku/*.class
 zip -jq "$dir/base.apk" "$dir/dex/classes.dex"
 zipalign -f 4 "$dir/base.apk" "$dir/aligned.apk"
 umask 077

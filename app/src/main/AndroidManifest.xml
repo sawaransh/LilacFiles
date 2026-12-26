@@ -10,6 +10,9 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
  <queries>
+  <package android:name="moe.shizuku.privileged.api"/>
+  <package android:name="com.google.android.documentsui"/>
+  <package android:name="com.android.documentsui"/>
   <intent>
    <action android:name="android.intent.action.VIEW"/>
    <data android:scheme="content" android:mimeType="*/*"/>
@@ -31,6 +34,22 @@
   <activity android:name=".DocumentActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:autoRemoveFromRecents="true"/>
   <activity android:name=".FilePickerActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
    <intent-filter>
+    <action android:name="android.intent.action.OPEN_DOCUMENT"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <category android:name="android.intent.category.OPENABLE"/>
+    <data android:mimeType="*/*"/>
+   </intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.CREATE_DOCUMENT"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <category android:name="android.intent.category.OPENABLE"/>
+    <data android:mimeType="*/*"/>
+   </intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.OPEN_DOCUMENT_TREE"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+   </intent-filter>
+   <intent-filter>
     <action android:name="android.intent.action.GET_CONTENT"/>
     <category android:name="android.intent.category.DEFAULT"/>
     <category android:name="android.intent.category.OPENABLE"/>
@@ -40,6 +59,16 @@
     <action android:name="android.intent.action.PICK"/>
     <category android:name="android.intent.category.DEFAULT"/>
     <data android:mimeType="*/*"/>
+   </intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.PICK"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <data android:scheme="file"/>
+   </intent-filter>
+   <intent-filter>
+    <action android:name="org.openintents.action.PICK_FILE"/>
+    <action android:name="org.openintents.action.PICK_DIRECTORY"/>
+    <category android:name="android.intent.category.DEFAULT"/>
    </intent-filter>
   </activity>
   <activity android:name=".AttachmentPlayer" android:exported="true"
@@ -128,5 +157,11 @@
   <service android:name=".MusicService" android:foregroundServiceType="mediaPlayback" android:exported="false"/>
   <service android:name=".BinCleanup" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
   <provider android:name=".Reader" android:authorities="in.sawaransh.lilacfiles.read" android:exported="false" android:grantUriPermissions="true"/>
+  <provider android:name=".LilacDocumentsProvider" android:authorities="in.sawaransh.lilacfiles.documents" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
+   <intent-filter>
+    <action android:name="android.content.action.DOCUMENTS_PROVIDER"/>
+   </intent-filter>
+  </provider>
+  <provider android:name=".ShizukuBridge$ReceiverProvider" android:authorities="in.sawaransh.lilacfiles.shizuku" android:exported="true" android:multiprocess="false" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
  </application>
 </manifest>

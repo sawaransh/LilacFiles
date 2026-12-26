@@ -4,6 +4,7 @@ import android.content.*;
 import android.database.*;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
 import java.io.*;
@@ -28,42 +29,86 @@ public final class Reader extends ContentProvider {
   // repeatable identity for bookmarks, including when the user reopens a file days later.
   static Uri grant(Context c, File f) throws IOException {
     String token = UUID.randomUUID().toString();
-    return register(c, f, token, Uri.withAppendedPath(BASE, token));
+    return register(c, f, token, Uri.withAppendedPath(BASE, token), false, 3600000L);
+  }
+
+  // Writable grant used by FilePickerActivity for ACTION_OPEN_DOCUMENT / ACTION_CREATE_DOCUMENT.
+  static Uri grantWrite(Context c, File f) throws IOException {
+    String token = UUID.randomUUID().toString();
+    return register(c, f, token, Uri.withAppendedPath(BASE, token), true, 86400000L);
   }
 
   static Uri view(Context c, File f) throws IOException {
     Uri uri = BASE.buildUpon().path(f.getAbsolutePath()).build();
-    return register(c, f, uri.toString(), uri);
+    return register(c, f, uri.toString(), uri, false, 3600000L);
   }
 
-  private static Uri register(Context c, File f, String key, Uri uri) throws IOException {
+  private static Uri register(
+      Context c, File f, String key, Uri uri, boolean writable, long ttlMs) throws IOException {
     Disk.safe(f);
-    Disk.check(f.isFile() && f.canRead(), "Cannot read this file");
+    if (writable) {
+      File parent = f.getParentFile();
+      Disk.check(parent != null && parent.isDirectory(), "Folder unavailable");
+      if (!f.exists()) Disk.check(f.createNewFile(), "Cannot create file");
+      Disk.check(f.isFile(), "Invalid file");
+    } else {
+      Disk.check(f.isFile() && f.canRead(), "Cannot read this file");
+    }
     SharedPreferences prefs = c.getSharedPreferences("links", 0);
     SharedPreferences.Editor e = prefs.edit();
     long now = System.currentTimeMillis();
-    for (Map.Entry<String, ?> entry : prefs.getAll().entrySet())
-      if (Long.parseLong(entry.getValue().toString().split(":", 2)[0]) < now)
+    for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+      try {
+        if (Long.parseLong(entry.getValue().toString().split(":", 2)[0]) < now)
+          e.remove(entry.getKey());
+      } catch (NumberFormatException ignored) {
         e.remove(entry.getKey());
-    e.putString(key, (now + 3600000) + ":" + f.getPath()).apply();
+      }
+    }
+    String modeTag = writable ? "rw:" : "r:";
+    e.putString(key, (now + ttlMs) + ":" + modeTag + f.getPath()).apply();
     return uri;
   }
 
-  private File find(Uri u) {
+  private static final class Grant {
+    final File file;
+    final boolean writable;
+
+    Grant(File file, boolean writable) {
+      this.file = file;
+      this.writable = writable;
+    }
+  }
+
+  private Grant findGrant(Uri u) {
     try {
       String key = u.toString();
       if (u.getPathSegments().size() == 1
           && Uri.withAppendedPath(BASE, u.getLastPathSegment()).equals(u))
         key = u.getLastPathSegment();
-      String[] info =
-          getContext().getSharedPreferences("links", 0).getString(key, "0:").split(":", 2);
-      if (Long.parseLong(info[0]) < System.currentTimeMillis()) return null;
-      File f = new File(info[1]);
+      String raw = getContext().getSharedPreferences("links", 0).getString(key, null);
+      if (raw == null) return null;
+      String[] info = raw.split(":", 2);
+      if (info.length < 2 || Long.parseLong(info[0]) < System.currentTimeMillis()) return null;
+      String rest = info[1];
+      boolean writable = false;
+      if (rest.startsWith("rw:")) {
+        writable = true;
+        rest = rest.substring(3);
+      } else if (rest.startsWith("r:")) {
+        rest = rest.substring(2);
+      }
+      File f = new File(rest);
       Disk.safe(f);
-      return f.isFile() ? f : null;
+      return (writable ? (f.isFile() || !f.exists()) : f.isFile()) ? new Grant(f, writable) : null;
     } catch (Exception e) {
       return null;
     }
+  }
+
+  private File find(Uri u) {
+    Grant g = findGrant(u);
+    return g == null ? null : g.file;
   }
 
   public boolean onCreate() {
@@ -76,14 +121,21 @@ public final class Reader extends ContentProvider {
   }
 
   public Cursor query(Uri u, String[] cols, String sel, String[] vals, String sort) {
-    File f = find(u);
-    if (f == null) return null;
+    Grant g = findGrant(u);
+    if (g == null) return null;
+    File f = g.file;
     if (cols == null) cols = new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
     MatrixCursor result = new MatrixCursor(cols);
     MatrixCursor.RowBuilder row = result.newRow();
     for (String k : cols)
       if (k.equals(OpenableColumns.DISPLAY_NAME)) row.add(f.getName());
       else if (k.equals(OpenableColumns.SIZE)) row.add(f.length());
+      else if (DocumentsContract.Document.COLUMN_DOCUMENT_ID.equals(k))
+        row.add(u.getLastPathSegment());
+      else if (DocumentsContract.Document.COLUMN_MIME_TYPE.equals(k)) row.add(mime(f));
+      else if (DocumentsContract.Document.COLUMN_LAST_MODIFIED.equals(k)) row.add(f.lastModified());
+      else if (DocumentsContract.Document.COLUMN_FLAGS.equals(k))
+        row.add(g.writable ? DocumentsContract.Document.FLAG_SUPPORTS_WRITE : 0);
       else if ("_data".equals(k) && f.getAbsolutePath().equals(u.getPath()))
         row.add(f.getAbsolutePath());
       else row.add(null);
@@ -91,9 +143,13 @@ public final class Reader extends ContentProvider {
   }
 
   public ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
-    File f = find(u);
-    if (f == null || !"r".equals(mode)) throw new FileNotFoundException();
-    return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+    Grant g = findGrant(u);
+    if (g == null) throw new FileNotFoundException();
+    if ("r".equals(mode)) {
+      return ParcelFileDescriptor.open(g.file, ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+    if (!g.writable) throw new FileNotFoundException();
+    return ParcelFileDescriptor.open(g.file, ParcelFileDescriptor.parseMode(mode));
   }
 
   public Uri insert(Uri u, ContentValues v) {
