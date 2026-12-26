@@ -5413,13 +5413,9 @@ public class RunTest {
     var treeCtrl = Robolectric.buildActivity(FilePickerActivity.class, treeIntent).setup();
     FilePickerActivity treeAct = treeCtrl.get();
     idle();
-    java.util.ArrayList<View> useBtns = new java.util.ArrayList<>();
-    treeAct
-        .getWindow()
-        .getDecorView()
-        .findViewsWithText(useBtns, "Use this folder", View.FIND_VIEWS_WITH_TEXT);
-    Assert.assertFalse(useBtns.isEmpty());
-    useBtns.get(0).performClick();
+    View useBtn = action(treeAct.getWindow().getDecorView(), "Use this folder");
+    Assert.assertNotNull(useBtn);
+    useBtn.performClick();
     idle();
     Assert.assertEquals(android.app.Activity.RESULT_OK, Shadows.shadowOf(treeAct).getResultCode());
     android.net.Uri treeUri = Shadows.shadowOf(treeAct).getResultIntent().getData();

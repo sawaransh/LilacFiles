@@ -1,11 +1,17 @@
 package in.sawaransh.lilacfiles;
 
+import static in.sawaransh.lilacfiles.R.drawable.*;
+
 import android.app.*;
 import android.content.*;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.provider.DocumentsContract;
@@ -14,15 +20,15 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.*;
+import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import java.io.File;
 import java.text.DateFormat;
 import java.util.*;
 
 /**
- * Full system file picker for ACTION_OPEN_DOCUMENT, ACTION_CREATE_DOCUMENT,
+ * Native Material 3 system file picker for ACTION_OPEN_DOCUMENT, ACTION_CREATE_DOCUMENT,
  * ACTION_OPEN_DOCUMENT_TREE, ACTION_GET_CONTENT, ACTION_PICK, and OI PICK_FILE/PICK_DIRECTORY.
- * Returns selected or created file(s) as content:// URIs granted through {@link Reader}.
  */
 public final class FilePickerActivity extends Activity {
   @Override
@@ -31,20 +37,20 @@ public final class FilePickerActivity extends Activity {
   }
 
   private File root, dir;
-  private boolean allowMultiple, filterActive = true, dark;
+  private boolean allowMultiple, filterActive = true, dark, amoled;
   private boolean createMode, treeMode, openDocMode;
   private String[] mimeFilters = new String[0];
   private String query = "";
   private int sortMode = 0; // 0: name, 1: newest, 2: largest
-  private int bg, panel, fg, sub, accent, onAccent, chip, line;
+  private int bg, panel, raised, fg, sub, accent, chip, onChip, onAccent, line;
 
   private final ArrayList<File> items = new ArrayList<>();
   private final LinkedHashSet<File> selected = new LinkedHashSet<>();
 
-  private TextView pathView, subtitleView, emptyView;
-  private Button doneBtn;
+  private LinearLayout rootView, topChrome, chipsRow, crumbRow, bottomBar;
+  private TextView subtitleView, emptyView, doneBtnText;
+  private LinearLayout doneBtn;
   private EditText createNameInput;
-  private LinearLayout chipsRow;
   private ListView listView;
   private PickerAdapter adapter;
   private DateFormat dateFmt;
@@ -79,42 +85,72 @@ public final class FilePickerActivity extends Activity {
       String savedPath = savedInstanceState.getString("dir");
       if (savedPath != null && new File(savedPath).isDirectory()) dir = new File(savedPath);
     }
-    if (dir == null && intent != null) {
-      dir = resolveInitialDir(intent);
-    }
+    if (dir == null && intent != null) dir = resolveInitialDir(intent);
     if (dir == null) dir = root;
 
     setContentView(buildUi(intent));
-    Window w = getWindow();
-    if (w != null && w.getInsetsController() != null) {
-      int light =
-          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-      w.getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
+    applySystemBars();
+
+    if (Build.VERSION.SDK_INT >= 33) {
+      getOnBackInvokedDispatcher()
+          .registerOnBackInvokedCallback(
+              android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
     }
+
     if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
       showPermissionPrompt();
     } else {
-      loadDir(dir);
+      loadDir(dir, 0);
+    }
+
+    if (Motion.enabled()) {
+      rootView.addOnLayoutChangeListener(
+          new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(
+                View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+              v.removeOnLayoutChangeListener(this);
+              Motion.enter(v, 0, dp(20));
+            }
+          });
+    }
+  }
+
+  private void applySystemBars() {
+    Window w = getWindow();
+    if (w == null) return;
+    w.setDecorFitsSystemWindows(false);
+    w.setStatusBarColor(Color.TRANSPARENT);
+    w.setNavigationBarColor(Color.TRANSPARENT);
+    w.setNavigationBarContrastEnforced(false);
+    w.setBackgroundDrawable(new ColorDrawable(bg));
+    WindowInsetsController ic = w.getInsetsController();
+    if (ic != null) {
+      int light =
+          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+      ic.setSystemBarsAppearance(dark ? 0 : light, light);
     }
   }
 
   private File resolveInitialDir(Intent intent) {
     try {
       Uri initial = intent.getParcelableExtra(DocumentsContract.EXTRA_INITIAL_URI);
-      if (initial != null && "com.android.externalstorage.documents".equals(initial.getAuthority())) {
+      if (initial != null
+          && ("com.android.externalstorage.documents".equals(initial.getAuthority())
+              || LilacDocumentsProvider.AUTHORITY.equals(initial.getAuthority()))) {
         String id = DocumentsContract.getDocumentId(initial);
         if (id != null && id.startsWith("primary:")) {
           File candidate = new File(root, id.substring(8));
-          if (candidate.isDirectory()) return candidate;
+          if (candidate.isDirectory()) return candidate.getCanonicalFile();
         }
       }
       Uri data = intent.getData();
       if (data != null && "file".equals(data.getScheme()) && data.getPath() != null) {
         File candidate = new File(data.getPath());
-        if (candidate.isDirectory()) return candidate;
+        if (candidate.isDirectory()) return candidate.getCanonicalFile();
         if (candidate.getParentFile() != null && candidate.getParentFile().isDirectory()) {
-          return candidate.getParentFile();
+          return candidate.getParentFile().getCanonicalFile();
         }
       }
     } catch (Exception ignored) {
@@ -126,7 +162,7 @@ public final class FilePickerActivity extends Activity {
   protected void onResume() {
     super.onResume();
     if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() && items.isEmpty()) {
-      loadDir(dir);
+      loadDir(dir, 0);
     }
   }
 
@@ -138,15 +174,26 @@ public final class FilePickerActivity extends Activity {
 
   @Override
   public void onBackPressed() {
+    handleBack();
+  }
+
+  private void handleBack() {
     if (dir != null && root != null && !dir.equals(root)) {
       File parent = dir.getParentFile();
       if (parent != null && parent.getAbsolutePath().startsWith(root.getAbsolutePath())) {
-        loadDir(parent);
+        loadDir(parent, -1);
         return;
       }
     }
     setResult(RESULT_CANCELED);
-    super.onBackPressed();
+    finish();
+  }
+
+  private static int blend(int a, int b, float t) {
+    return Color.rgb(
+        (int) (Color.red(a) * (1 - t) + Color.red(b) * t),
+        (int) (Color.green(a) * (1 - t) + Color.green(b) * t),
+        (int) (Color.blue(a) * (1 - t) + Color.blue(b) * t));
   }
 
   private void initPalette() {
@@ -156,121 +203,172 @@ public final class FilePickerActivity extends Activity {
         (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
             == Configuration.UI_MODE_NIGHT_YES;
     dark = mode == 0 ? sysDark : mode >= 2;
-    boolean amoled = mode >= 3;
+    amoled = mode >= 3;
+    boolean dyn = mode != 4 && prefs.getBoolean("dyn", false);
+    int accentIdx =
+        Math.max(0, Math.min(Main.ACCENT_NAMES.length - 1, prefs.getInt("accentColor", 0)));
+
+    bg = dark ? 0xff17141d : 0xfffaf8fc;
+    fg = dark ? 0xffedeaf3 : 0xff201c29;
+    sub = dark ? 0xffc9c3d2 : 0xff625d6b;
+    accent = dark ? Main.ACCENTS_DARK[accentIdx] : Main.ACCENTS_LIGHT[accentIdx];
+    if (dyn) {
+      bg =
+          getColor(
+              dark ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_10);
+      bg =
+          blend(
+              bg,
+              dark ? Color.BLACK : getColor(android.R.color.system_accent1_100),
+              dark ? .33f : .15f);
+      accent =
+          getColor(dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600);
+      fg =
+          getColor(
+              dark ? android.R.color.system_neutral1_100 : android.R.color.system_neutral1_900);
+      sub =
+          getColor(
+              dark ? android.R.color.system_neutral2_200 : android.R.color.system_neutral2_700);
+    }
     if (amoled) {
       bg = Color.BLACK;
-      panel = 0xFF141414;
-      fg = 0xFFEEEEEE;
-      sub = 0xFFBDBDBD;
-      accent = mode == 4 ? 0xFFD8D8D8 : 0xFFD5BCED;
-      onAccent = 0xFF161616;
-      chip = 0xFF282828;
-      line = 0xFF2C2C2C;
-    } else if (dark) {
-      bg = 0xFF17141D;
-      panel = 0xFF231F2A;
-      fg = 0xFFEDEAF3;
-      sub = 0xFFC9C3D2;
-      accent = 0xFFD5BCED;
-      onAccent = 0xFF211931;
-      chip = 0xFF332D3F;
-      line = 0xFF363240;
-    } else {
-      bg = 0xFFFAF8FC;
-      panel = 0xFFFFFFFF;
-      fg = 0xFF201C29;
-      sub = 0xFF625D6B;
-      accent = 0xFF70538F;
-      onAccent = 0xFFFFFFFF;
-      chip = 0xFFE5DCF0;
-      line = 0xFFE6E0E9;
+      fg = 0xffeeeeee;
+      sub = 0xffbdbdbd;
     }
-    Window w = getWindow();
-    if (w != null) {
-      w.setStatusBarColor(panel);
-      w.setNavigationBarColor(bg);
-    }
+    if (mode == 4) accent = 0xffd8d8d8;
+    panel = dark ? blend(bg, fg, .065f) : Color.WHITE;
+    raised = amoled ? 0xff1a1a1a : blend(bg, accent, dark ? .12f : .07f);
+    line = blend(bg, fg, .14f);
+    chip = amoled ? 0xff343434 : blend(bg, accent, dark ? .25f : .19f);
+    onChip = amoled ? fg : blend(fg, accent, .38f);
+    onAccent =
+        amoled
+            ? 0xff161616
+            : dark ? (dyn ? 0xff161616 : Main.ON_ACCENTS_DARK[accentIdx]) : Color.WHITE;
   }
 
   private int dp(int v) {
     return Math.round(v * getResources().getDisplayMetrics().density);
   }
 
+  private GradientDrawable shape(int color, int radiusDp) {
+    GradientDrawable d = new GradientDrawable();
+    d.setColor(color);
+    d.setCornerRadius(dp(radiusDp));
+    return d;
+  }
+
+  private void touch(View v, int color, int radiusDp, Runnable click) {
+    v.setBackground(
+        new RippleDrawable(
+            ColorStateList.valueOf(dark ? 0x30ffffff : 0x20000000),
+            shape(color, radiusDp),
+            shape(Color.WHITE, radiusDp)));
+    v.setOnClickListener(x -> click.run());
+  }
+
+  private TextView makeLabel(String text, float sp, int color, boolean medium) {
+    TextView tv = new TextView(this);
+    tv.setText(text);
+    tv.setTextSize(sp);
+    tv.setTextColor(color);
+    tv.setSingleLine(true);
+    tv.setEllipsize(TextUtils.TruncateAt.END);
+    tv.setIncludeFontPadding(false);
+    tv.setTypeface(Typeface.create(Typeface.SANS_SERIF, medium ? 550 : 400, false));
+    return tv;
+  }
+
+  private ImageView makeIcon(int res, int tint) {
+    ImageView iv = new ImageView(this);
+    iv.setImageResource(res);
+    iv.setColorFilter(tint);
+    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    return iv;
+  }
+
   private View buildUi(Intent intent) {
-    LinearLayout rootView = new LinearLayout(this);
+    rootView = new LinearLayout(this);
     rootView.setOrientation(LinearLayout.VERTICAL);
     rootView.setBackgroundColor(bg);
 
-    // Header
+    // Top chrome (padded cleanly below status bar & display cutout via insets)
+    topChrome = new LinearLayout(this);
+    topChrome.setOrientation(LinearLayout.VERTICAL);
+    topChrome.setPadding(dp(14), dp(8), dp(14), dp(6));
+
+    // Header row
     LinearLayout header = new LinearLayout(this);
     header.setOrientation(LinearLayout.HORIZONTAL);
     header.setGravity(Gravity.CENTER_VERTICAL);
-    header.setBackgroundColor(panel);
-    header.setPadding(dp(8), dp(10), dp(12), dp(10));
 
-    ImageButton closeBtn = new ImageButton(this);
-    closeBtn.setImageResource(R.drawable.ic_arrow_back);
-    closeBtn.setColorFilter(fg);
-    closeBtn.setBackgroundColor(Color.TRANSPARENT);
-    closeBtn.setContentDescription("Cancel");
-    closeBtn.setOnClickListener(v -> onBackPressed());
-    header.addView(closeBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
+    ImageView backBtn = makeIcon(ic_arrow_back, fg);
+    backBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
+    backBtn.setContentDescription("Back");
+    touch(backBtn, panel, 21, this::handleBack);
+    Motion.press(backBtn, .9f);
+    header.addView(backBtn, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
     LinearLayout titleBox = new LinearLayout(this);
     titleBox.setOrientation(LinearLayout.VERTICAL);
-    titleBox.setPadding(dp(8), 0, dp(8), 0);
+    titleBox.setPadding(dp(12), 0, dp(8), 0);
 
-    TextView title = new TextView(this);
-    title.setText(
-        createMode
-            ? "Save file"
-            : treeMode ? "Select folder" : allowMultiple ? "Select files" : "Select a file");
-    title.setTextColor(fg);
-    title.setTextSize(18);
-    title.setTypeface(Typeface.DEFAULT_BOLD);
+    TextView title =
+        makeLabel(
+            createMode
+                ? "Save file"
+                : treeMode ? "Select folder" : allowMultiple ? "Select files" : "Select a file",
+            20,
+            fg,
+            true);
     titleBox.addView(title);
 
-    subtitleView = new TextView(this);
-    subtitleView.setTextColor(sub);
-    subtitleView.setTextSize(12);
-    subtitleView.setSingleLine(true);
+    subtitleView = makeLabel("", 12, sub, false);
     subtitleView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+    subtitleView.setPadding(0, dp(2), 0, 0);
     titleBox.addView(subtitleView);
 
     header.addView(
         titleBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-    ImageButton sortBtn = new ImageButton(this);
-    sortBtn.setImageResource(R.drawable.ic_sort);
-    sortBtn.setColorFilter(fg);
-    sortBtn.setBackgroundColor(Color.TRANSPARENT);
+    ImageView sortBtn = makeIcon(ic_sort, fg);
+    sortBtn.setPadding(dp(10), dp(10), dp(10), dp(10));
     sortBtn.setContentDescription("Sort");
-    sortBtn.setOnClickListener(this::showSortMenu);
-    header.addView(sortBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+    touch(sortBtn, panel, 21, () -> showSortMenu(sortBtn));
+    Motion.press(sortBtn, .9f);
+    header.addView(sortBtn, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
     if (allowMultiple) {
-      doneBtn = new Button(this);
-      doneBtn.setText("Done");
-      doneBtn.setAllCaps(false);
-      doneBtn.setTextColor(onAccent);
-      doneBtn.setBackground(pill(accent, dp(20)));
+      doneBtn = new LinearLayout(this);
+      doneBtn.setOrientation(LinearLayout.HORIZONTAL);
+      doneBtn.setGravity(Gravity.CENTER);
+      doneBtn.setPadding(dp(16), dp(9), dp(16), dp(9));
+      doneBtnText = makeLabel("Done", 14, onAccent, true);
+      doneBtn.addView(doneBtnText);
+      touch(doneBtn, accent, 20, () -> finishWithSelection(new ArrayList<>(selected)));
+      Motion.press(doneBtn, .95f);
       doneBtn.setEnabled(false);
-      doneBtn.setAlpha(0.5f);
-      doneBtn.setPadding(dp(16), 0, dp(16), 0);
-      doneBtn.setOnClickListener(v -> finishWithSelection(new ArrayList<>(selected)));
-      LinearLayout.LayoutParams lp =
-          new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
-      lp.leftMargin = dp(6);
-      header.addView(doneBtn, lp);
+      doneBtn.setAlpha(0.45f);
+      LinearLayout.LayoutParams dlp =
+          new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+      dlp.setMarginStart(dp(8));
+      header.addView(doneBtn, dlp);
     }
 
-    rootView.addView(header);
+    topChrome.addView(header);
 
     // Search bar
     LinearLayout searchWrap = new LinearLayout(this);
     searchWrap.setOrientation(LinearLayout.HORIZONTAL);
-    searchWrap.setBackgroundColor(panel);
-    searchWrap.setPadding(dp(12), 0, dp(12), dp(8));
+    searchWrap.setGravity(Gravity.CENTER_VERTICAL);
+    searchWrap.setBackground(shape(panel, 22));
+    searchWrap.setPadding(dp(14), 0, dp(8), 0);
+    LinearLayout.LayoutParams slp =
+        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+    slp.topMargin = dp(10);
+
+    ImageView searchIc = makeIcon(ic_search, sub);
+    searchWrap.addView(searchIc, new LinearLayout.LayoutParams(dp(19), dp(19)));
 
     EditText search = new EditText(this);
     search.setHint("Filter this folder…");
@@ -278,8 +376,16 @@ public final class FilePickerActivity extends Activity {
     search.setTextColor(fg);
     search.setTextSize(14);
     search.setSingleLine(true);
-    search.setBackground(pill(bg, dp(20)));
-    search.setPadding(dp(16), dp(8), dp(16), dp(8));
+    search.setBackground(null);
+    search.setPadding(dp(10), 0, dp(8), 0);
+    searchWrap.addView(search, new LinearLayout.LayoutParams(0, dp(44), 1));
+
+    ImageView clearSearch = makeIcon(ic_close, sub);
+    clearSearch.setPadding(dp(6), dp(6), dp(6), dp(6));
+    clearSearch.setVisibility(View.GONE);
+    touch(clearSearch, 0, 16, () -> search.setText(""));
+    searchWrap.addView(clearSearch, new LinearLayout.LayoutParams(dp(32), dp(32)));
+
     search.addTextChangedListener(
         new TextWatcher() {
           public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -288,66 +394,72 @@ public final class FilePickerActivity extends Activity {
 
           public void afterTextChanged(Editable s) {
             query = s.toString().trim().toLowerCase(Locale.ROOT);
-            refreshList();
+            clearSearch.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+            refreshList(0);
           }
         });
-    searchWrap.addView(
-        search, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
-    rootView.addView(searchWrap);
+    topChrome.addView(searchWrap, slp);
 
     // Quick location chips
     HorizontalScrollView chipScroll = new HorizontalScrollView(this);
     chipScroll.setHorizontalScrollBarEnabled(false);
-    chipScroll.setBackgroundColor(panel);
-    chipScroll.setPadding(dp(12), dp(2), dp(12), dp(10));
-
+    LinearLayout.LayoutParams clp =
+        new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    clp.topMargin = dp(10);
     chipsRow = new LinearLayout(this);
     chipsRow.setOrientation(LinearLayout.HORIZONTAL);
     chipScroll.addView(chipsRow);
-    rootView.addView(chipScroll);
-    rebuildChips();
+    topChrome.addView(chipScroll, clp);
 
-    // Path bar
-    pathView = new TextView(this);
-    pathView.setTextColor(sub);
-    pathView.setTextSize(12);
-    pathView.setPadding(dp(16), dp(8), dp(16), dp(6));
-    pathView.setSingleLine(true);
-    pathView.setEllipsize(TextUtils.TruncateAt.START);
-    rootView.addView(pathView);
+    // Interactive Breadcrumb trail
+    HorizontalScrollView crumbScroll = new HorizontalScrollView(this);
+    crumbScroll.setHorizontalScrollBarEnabled(false);
+    LinearLayout.LayoutParams blp =
+        new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    blp.topMargin = dp(8);
+    crumbRow = new LinearLayout(this);
+    crumbRow.setOrientation(LinearLayout.HORIZONTAL);
+    crumbRow.setGravity(Gravity.CENTER_VERTICAL);
+    crumbScroll.addView(crumbRow);
+    topChrome.addView(crumbScroll, blp);
 
-    View divider = new View(this);
-    divider.setBackgroundColor(line);
-    rootView.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+    rootView.addView(topChrome);
 
-    // List + empty state
+    // File list + empty state
     FrameLayout content = new FrameLayout(this);
     listView = new ListView(this);
-    listView.setDivider(null);
-    listView.setDividerHeight(0);
+    listView.setDivider(new ColorDrawable(0));
+    listView.setDividerHeight(dp(6));
+    listView.setSelector(new ColorDrawable(0));
+    listView.setClipToPadding(false);
+    listView.setPadding(dp(14), dp(4), dp(14), dp(18));
     adapter = new PickerAdapter();
     listView.setAdapter(adapter);
     listView.setOnItemClickListener(
         (parent, view, position, id) -> onItemClick(items.get(position)));
     content.addView(listView);
 
-    emptyView = new TextView(this);
-    emptyView.setText(treeMode ? "No subfolders" : "No matching files in this folder");
-    emptyView.setTextColor(sub);
-    emptyView.setTextSize(14);
+    emptyView = makeLabel(treeMode ? "No subfolders" : "No matching files", 14, sub, false);
     emptyView.setGravity(Gravity.CENTER);
     emptyView.setVisibility(View.GONE);
-    content.addView(emptyView);
+    content.addView(
+        emptyView,
+        new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
     rootView.addView(
         content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
+    // Optional bottom action bar (Save file / Select folder)
     if (createMode) {
-      LinearLayout saveBar = new LinearLayout(this);
-      saveBar.setOrientation(LinearLayout.HORIZONTAL);
-      saveBar.setGravity(Gravity.CENTER_VERTICAL);
-      saveBar.setBackgroundColor(panel);
-      saveBar.setPadding(dp(14), dp(10), dp(14), dp(12));
+      bottomBar = new LinearLayout(this);
+      bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+      bottomBar.setGravity(Gravity.CENTER_VERTICAL);
+      bottomBar.setBackgroundColor(panel);
+      bottomBar.setElevation(dp(6));
+      bottomBar.setPadding(dp(14), dp(12), dp(14), dp(12));
 
       createNameInput = new EditText(this);
       String suggested = intent != null ? intent.getStringExtra(Intent.EXTRA_TITLE) : null;
@@ -357,112 +469,187 @@ public final class FilePickerActivity extends Activity {
       createNameInput.setHintTextColor(sub);
       createNameInput.setHint("File name");
       createNameInput.setTextSize(15);
-      createNameInput.setBackground(pill(bg, dp(16)));
+      createNameInput.setBackground(shape(raised, 16));
       createNameInput.setPadding(dp(14), dp(10), dp(14), dp(10));
-      saveBar.addView(
-          createNameInput, new LinearLayout.LayoutParams(0, dp(44), 1));
+      createNameInput.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+      createNameInput.setOnEditorActionListener(
+          (v, a, e) -> {
+            finishWithCreatedFile();
+            return true;
+          });
+      bottomBar.addView(createNameInput, new LinearLayout.LayoutParams(0, dp(46), 1));
 
-      Button saveBtn = new Button(this);
-      saveBtn.setText("Save");
+      LinearLayout saveBtn = new LinearLayout(this);
+      saveBtn.setOrientation(LinearLayout.HORIZONTAL);
+      saveBtn.setGravity(Gravity.CENTER);
+      saveBtn.setPadding(dp(20), dp(10), dp(20), dp(10));
       saveBtn.setContentDescription("Save");
-      saveBtn.setAllCaps(false);
-      saveBtn.setTextColor(onAccent);
-      saveBtn.setBackground(pill(accent, dp(22)));
-      saveBtn.setPadding(dp(20), 0, dp(20), 0);
-      saveBtn.setOnClickListener(v -> finishWithCreatedFile());
+      saveBtn.addView(makeLabel("Save", 14, onAccent, true));
+      touch(saveBtn, accent, 23, this::finishWithCreatedFile);
+      Motion.press(saveBtn, .95f);
       LinearLayout.LayoutParams sLp =
-          new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
-      sLp.leftMargin = dp(10);
-      saveBar.addView(saveBtn, sLp);
-      rootView.addView(saveBar);
+          new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46));
+      sLp.setMarginStart(dp(10));
+      bottomBar.addView(saveBtn, sLp);
+      rootView.addView(bottomBar);
     } else if (treeMode) {
-      LinearLayout treeBar = new LinearLayout(this);
-      treeBar.setOrientation(LinearLayout.HORIZONTAL);
-      treeBar.setGravity(Gravity.CENTER_VERTICAL);
-      treeBar.setBackgroundColor(panel);
-      treeBar.setPadding(dp(16), dp(10), dp(16), dp(12));
+      bottomBar = new LinearLayout(this);
+      bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+      bottomBar.setGravity(Gravity.CENTER_VERTICAL);
+      bottomBar.setBackgroundColor(panel);
+      bottomBar.setElevation(dp(6));
+      bottomBar.setPadding(dp(16), dp(12), dp(16), dp(12));
 
-      Button pickFolderBtn = new Button(this);
-      pickFolderBtn.setText("Use this folder");
-      pickFolderBtn.setAllCaps(false);
-      pickFolderBtn.setTextColor(onAccent);
-      pickFolderBtn.setBackground(pill(accent, dp(22)));
-      pickFolderBtn.setOnClickListener(v -> finishWithTreeFolder());
-      treeBar.addView(
-          pickFolderBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
-      rootView.addView(treeBar);
+      LinearLayout pickFolderBtn = new LinearLayout(this);
+      pickFolderBtn.setOrientation(LinearLayout.HORIZONTAL);
+      pickFolderBtn.setGravity(Gravity.CENTER);
+      pickFolderBtn.setContentDescription("Use this folder");
+      ImageView checkIc = makeIcon(ic_check, onAccent);
+      pickFolderBtn.addView(checkIc, new LinearLayout.LayoutParams(dp(19), dp(19)));
+      Space sp = new Space(this);
+      pickFolderBtn.addView(sp, new LinearLayout.LayoutParams(dp(8), dp(1)));
+      pickFolderBtn.addView(makeLabel("Use this folder", 15, onAccent, true));
+      touch(pickFolderBtn, accent, 24, this::finishWithTreeFolder);
+      Motion.press(pickFolderBtn, .96f);
+      bottomBar.addView(
+          pickFolderBtn,
+          new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+      rootView.addView(bottomBar);
     }
 
+    // Proper edge-to-edge WindowInsets so nothing ever overlaps status bar, cutout, or nav bar
+    rootView.setOnApplyWindowInsetsListener(
+        (v, insets) -> {
+          Insets safe =
+              insets.getInsets(
+                  WindowInsets.Type.systemBars()
+                      | WindowInsets.Type.displayCutout()
+                      | WindowInsets.Type.ime());
+          topChrome.setPadding(
+              safe.left + dp(14), safe.top + dp(8), safe.right + dp(14), dp(6));
+          if (bottomBar != null) {
+            bottomBar.setPadding(
+                safe.left + dp(14), dp(12), safe.right + dp(14), safe.bottom + dp(12));
+            listView.setPadding(safe.left + dp(14), dp(4), safe.right + dp(14), dp(12));
+          } else {
+            listView.setPadding(
+                safe.left + dp(14), dp(4), safe.right + dp(14), safe.bottom + dp(18));
+          }
+          return insets;
+        });
+
+    rebuildChips();
     return rootView;
   }
 
   private void rebuildChips() {
     chipsRow.removeAllViews();
-    addChip("Internal", root, false);
+    addChip("Internal", root);
     addChip(
         "Downloads",
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-        false);
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
     addChip(
         "Documents",
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-        false);
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS));
     addChip(
-        "Pictures",
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-        false);
-    addChip(
-        "Music", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), false);
-    addChip(
-        "Movies",
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
-        false);
+        "Pictures", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES));
+    addChip("Music", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC));
+    addChip("Movies", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES));
     if (!createMode && !treeMode && mimeFilters.length > 0) {
       addFilterChip();
     }
   }
 
-  private void addChip(String label, File target, boolean active) {
-    if (target == null || !target.exists()) return;
-    TextView tv = new TextView(this);
-    tv.setText(label);
-    tv.setTextSize(13);
-    tv.setTextColor(active ? onAccent : fg);
-    tv.setBackground(pill(active ? accent : chip, dp(16)));
-    tv.setPadding(dp(14), dp(6), dp(14), dp(6));
-    tv.setOnClickListener(v -> loadDir(target));
+  private void addChip(String label, File rawTarget) {
+    if (rawTarget == null || !rawTarget.exists()) return;
+    File target;
+    try {
+      target = rawTarget.getCanonicalFile();
+    } catch (Exception e) {
+      target = rawTarget;
+    }
+    boolean active = dir != null && dir.equals(target);
+    TextView tv = makeLabel(label, 13, active ? onChip : sub, active);
+    tv.setPadding(dp(14), dp(8), dp(14), dp(8));
+    final File dest = target;
+    touch(
+        tv,
+        active ? chip : panel,
+        18,
+        () -> {
+          if (!dest.equals(dir)) loadDir(dest, 0);
+        });
+    Motion.press(tv, .95f);
     LinearLayout.LayoutParams lp =
         new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    lp.rightMargin = dp(8);
+    lp.setMarginEnd(dp(8));
     chipsRow.addView(tv, lp);
   }
 
   private void addFilterChip() {
-    TextView tv = new TextView(this);
-    tv.setText(filterActive ? "Matching types" : "All files");
-    tv.setTextSize(13);
-    tv.setTextColor(filterActive ? onAccent : fg);
-    tv.setBackground(pill(filterActive ? accent : chip, dp(16)));
-    tv.setPadding(dp(14), dp(6), dp(14), dp(6));
-    tv.setOnClickListener(
-        v -> {
+    TextView tv =
+        makeLabel(
+            filterActive ? "Matching types" : "All files",
+            13,
+            filterActive ? onAccent : sub,
+            true);
+    tv.setPadding(dp(14), dp(8), dp(14), dp(8));
+    touch(
+        tv,
+        filterActive ? accent : panel,
+        18,
+        () -> {
           filterActive = !filterActive;
           rebuildChips();
-          refreshList();
+          refreshList(0);
         });
+    Motion.press(tv, .95f);
     LinearLayout.LayoutParams lp =
         new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    lp.rightMargin = dp(8);
+    lp.setMarginEnd(dp(8));
     chipsRow.addView(tv, lp);
   }
 
-  private GradientDrawable pill(int color, int radius) {
-    GradientDrawable d = new GradientDrawable();
-    d.setColor(color);
-    d.setCornerRadius(radius);
-    return d;
+  private void rebuildBreadcrumbs() {
+    crumbRow.removeAllViews();
+    if (dir == null || root == null) return;
+    addCrumb("Internal storage", dir.equals(root), () -> {
+      if (!dir.equals(root)) loadDir(root, -1);
+    });
+    if (!dir.equals(root) && dir.getAbsolutePath().startsWith(root.getAbsolutePath())) {
+      ArrayList<File> chain = new ArrayList<>();
+      for (File cur = dir; cur != null && !cur.equals(root); cur = cur.getParentFile()) {
+        chain.add(cur);
+      }
+      Collections.reverse(chain);
+      for (File step : chain) {
+        ImageView sep = makeIcon(ic_chevron_right, sub);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        slp.setMarginStart(dp(3));
+        slp.setMarginEnd(dp(3));
+        crumbRow.addView(sep, slp);
+        boolean last = step.equals(dir);
+        addCrumb(
+            step.getName(),
+            last,
+            () -> {
+              if (!last) loadDir(step, -1);
+            });
+      }
+    }
+    if (crumbRow.getParent() instanceof HorizontalScrollView) {
+      HorizontalScrollView hs = (HorizontalScrollView) crumbRow.getParent();
+      hs.post(() -> hs.fullScroll(View.FOCUS_RIGHT));
+    }
+  }
+
+  private void addCrumb(String label, boolean active, Runnable click) {
+    TextView tv = makeLabel(label, 12, active ? fg : sub, active);
+    tv.setPadding(dp(10), dp(5), dp(10), dp(5));
+    touch(tv, active ? raised : 0, 14, click);
+    crumbRow.addView(tv);
   }
 
   private void showSortMenu(View anchor) {
@@ -473,7 +660,7 @@ public final class FilePickerActivity extends Activity {
     menu.setOnMenuItemClickListener(
         item -> {
           sortMode = item.getItemId();
-          refreshList();
+          refreshList(0);
           return true;
         });
     menu.show();
@@ -500,22 +687,23 @@ public final class FilePickerActivity extends Activity {
         .show();
   }
 
-  private void loadDir(File target) {
+  private void loadDir(File target, int navDir) {
     if (target == null || !target.isDirectory()) return;
-    dir = target;
-    String rel = target.getAbsolutePath();
-    if (rel.startsWith(root.getAbsolutePath())) {
-      rel = "Internal storage" + rel.substring(root.getAbsolutePath().length());
+    try {
+      dir = target.getCanonicalFile();
+    } catch (Exception e) {
+      dir = target;
     }
-    pathView.setText(rel);
     subtitleView.setText(
         filterActive && mimeFilters.length > 0
             ? TextUtils.join(", ", mimeFilters)
-            : target.getName());
-    refreshList();
+            : dir.equals(root) ? "Internal storage" : dir.getName());
+    rebuildChips();
+    rebuildBreadcrumbs();
+    refreshList(navDir);
   }
 
-  private void refreshList() {
+  private void refreshList(int navDir) {
     items.clear();
     if (dir != null) {
       File[] files = dir.listFiles();
@@ -538,13 +726,32 @@ public final class FilePickerActivity extends Activity {
           return a.getName().compareToIgnoreCase(b.getName());
         });
     adapter.notifyDataSetChanged();
+    listView.setSelection(0);
     emptyView.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
     updateDoneButton();
+
+    if (Motion.enabled()) {
+      if (navDir != 0) {
+        int rtlSign = rootView.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1;
+        listView.animate().cancel();
+        listView.setTranslationX(dp(24) * navDir * rtlSign);
+        listView.setAlpha(0.35f);
+        listView
+            .animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(190)
+            .setInterpolator(Motion.EASE)
+            .start();
+      } else {
+        Motion.fade(listView);
+      }
+    }
   }
 
   private void onItemClick(File f) {
     if (f.isDirectory()) {
-      loadDir(f);
+      loadDir(f, 1);
       return;
     }
     if (createMode) {
@@ -564,11 +771,11 @@ public final class FilePickerActivity extends Activity {
   }
 
   private void updateDoneButton() {
-    if (doneBtn == null) return;
+    if (doneBtn == null || doneBtnText == null) return;
     int n = selected.size();
-    doneBtn.setText(n > 0 ? "Done (" + n + ")" : "Done");
+    doneBtnText.setText(n > 0 ? "Done (" + n + ")" : "Done");
     doneBtn.setEnabled(n > 0);
-    doneBtn.setAlpha(n > 0 ? 1f : 0.5f);
+    doneBtn.animate().alpha(n > 0 ? 1f : 0.45f).setDuration(140).start();
   }
 
   private void finishWithCreatedFile() {
@@ -684,6 +891,19 @@ public final class FilePickerActivity extends Activity {
     return false;
   }
 
+  private static int iconFor(File f) {
+    if (f.isDirectory()) return ic_folder_fill;
+    String ext = Disk.ext(f);
+    if (ext.equals("apk")) return ic_android;
+    if (ext.equals("pdf")) return ic_picture_as_pdf;
+    if (ext.matches("zip|tar|gz|tgz|rar|7z|jar")) return ic_folder_zip_fill;
+    int kind = Disk.kind(f);
+    if (kind == 0) return ic_image_fill;
+    if (kind == 1) return ic_movie_fill;
+    if (kind == 2) return ic_music_note_fill;
+    return ic_description_fill;
+  }
+
   private static String humanSize(long bytes) {
     if (bytes < 1024) return bytes + " B";
     double kb = bytes / 1024.0;
@@ -694,9 +914,8 @@ public final class FilePickerActivity extends Activity {
   }
 
   private static final class Holder {
-    ImageView icon;
+    ImageView icon, trail;
     TextView name, meta;
-    CheckBox check;
   }
 
   private final class PickerAdapter extends BaseAdapter {
@@ -724,53 +943,66 @@ public final class FilePickerActivity extends Activity {
         row = new LinearLayout(FilePickerActivity.this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(10), dp(16), dp(10));
+        row.setMinimumHeight(dp(58));
+        row.setPadding(dp(14), dp(11), dp(14), dp(11));
 
         h = new Holder();
         h.icon = new ImageView(FilePickerActivity.this);
-        row.addView(h.icon, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        h.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        h.icon.setPadding(dp(8), dp(8), dp(8), dp(8));
+        row.addView(h.icon, new LinearLayout.LayoutParams(dp(38), dp(38)));
 
         LinearLayout textBox = new LinearLayout(FilePickerActivity.this);
         textBox.setOrientation(LinearLayout.VERTICAL);
-        textBox.setPadding(dp(14), 0, dp(8), 0);
+        textBox.setPadding(dp(13), 0, dp(8), 0);
 
-        h.name = new TextView(FilePickerActivity.this);
-        h.name.setTextColor(fg);
-        h.name.setTextSize(15);
-        h.name.setSingleLine(true);
+        h.name = makeLabel("", 15, fg, true);
         h.name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         textBox.addView(h.name);
 
-        h.meta = new TextView(FilePickerActivity.this);
-        h.meta.setTextColor(sub);
-        h.meta.setTextSize(12);
-        h.meta.setSingleLine(true);
+        h.meta = makeLabel("", 12, sub, false);
+        h.meta.setPadding(0, dp(2), 0, 0);
         textBox.addView(h.meta);
 
         row.addView(
             textBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        h.check = new CheckBox(FilePickerActivity.this);
-        h.check.setClickable(false);
-        h.check.setFocusable(false);
-        row.addView(h.check);
+        h.trail = new ImageView(FilePickerActivity.this);
+        h.trail.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        row.addView(h.trail, new LinearLayout.LayoutParams(dp(20), dp(20)));
 
         row.setTag(h);
       }
 
       boolean isDir = f.isDirectory();
-      h.icon.setImageResource(isDir ? R.drawable.ic_folder_fill : R.drawable.ic_description_fill);
-      h.icon.setColorFilter(isDir ? accent : sub);
-      h.name.setText(f.getName());
-      if (isDir) {
-        h.meta.setText("Folder · " + dateFmt.format(new Date(f.lastModified())));
-      } else {
-        h.meta.setText(humanSize(f.length()) + " · " + dateFmt.format(new Date(f.lastModified())));
-      }
       boolean isSelected = selected.contains(f);
-      h.check.setVisibility(allowMultiple && !isDir ? View.VISIBLE : View.GONE);
-      h.check.setChecked(isSelected);
-      row.setBackgroundColor(isSelected ? chip : Color.TRANSPARENT);
+      h.icon.setImageResource(isSelected ? ic_check_circle_fill : iconFor(f));
+      h.icon.setColorFilter(isSelected ? onAccent : isDir ? accent : sub);
+      h.icon.setBackground(shape(isSelected ? accent : isDir ? chip : raised, 12));
+
+      h.name.setText(f.getName());
+      h.meta.setText(
+          isDir
+              ? "Folder · " + dateFmt.format(new Date(f.lastModified()))
+              : humanSize(f.length()) + " · " + dateFmt.format(new Date(f.lastModified())));
+
+      if (isDir) {
+        h.trail.setVisibility(View.VISIBLE);
+        h.trail.setImageResource(ic_chevron_right);
+        h.trail.setColorFilter(sub);
+      } else if (allowMultiple) {
+        h.trail.setVisibility(View.VISIBLE);
+        h.trail.setImageResource(isSelected ? ic_check_circle_fill : ic_radio_button_unchecked);
+        h.trail.setColorFilter(isSelected ? accent : sub);
+      } else {
+        h.trail.setVisibility(View.GONE);
+      }
+
+      row.setBackground(
+          new RippleDrawable(
+              ColorStateList.valueOf(dark ? 0x26ffffff : 0x16000000),
+              shape(isSelected ? chip : panel, 18),
+              shape(Color.WHITE, 18)));
       return row;
     }
   }
