@@ -1175,7 +1175,10 @@ final class Preferences {
                         if (m.dialog == owner) show(2);
                       } else {
                         sw.setChecked(!wantOverride);
-                        m.toast("Needs Root (su) or running Shizuku permission");
+                        m.toast(
+                            ShizukuBridge.isRunning(m)
+                                ? "Grant permission in Shizuku, then tap again"
+                                : "Needs Root (su) or running Shizuku permission");
                       }
                     });
               });

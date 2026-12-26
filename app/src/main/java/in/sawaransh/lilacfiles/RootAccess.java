@@ -135,9 +135,13 @@ final class RootAccess {
     init(c);
     if (activeBackend == BACKEND_SHIZUKU && c != null && ShizukuBridge.hasPermission(c)) return true;
     if (activeBackend == BACKEND_ROOT && isPersistentSuAlive()) return true;
-    if (c != null && ShizukuBridge.isRunning(c) && ShizukuBridge.hasPermission(c)) {
-      activeBackend = BACKEND_SHIZUKU;
-      return true;
+    if (c != null && ShizukuBridge.isRunning(c)) {
+      if (ShizukuBridge.hasPermission(c)) {
+        activeBackend = BACKEND_SHIZUKU;
+        return true;
+      }
+      ShizukuBridge.requestPermission(c, 7301);
+      return false;
     }
     return requestRoot();
   }
