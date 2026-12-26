@@ -5057,4 +5057,25 @@ public class RunTest {
         (request.getFlags() & android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0);
     Assert.assertFalse(m.valid(new File("/data/data/com.termux/files/home")));
   }
+
+  @Test
+  public void mediaAllFileActionsClearsMenuClipBounds() throws Exception {
+    Main m = start();
+    File clip = new File(m.root, "Sample.mp4");
+    Assert.assertTrue(clip.createNewFile());
+    m.open(clip);
+    MediaStage stage = (MediaStage) m.dialog;
+    idle();
+    click(m, "File actions");
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+    android.widget.ScrollView panel = (android.widget.ScrollView) stage.menu.getChildAt(0);
+    Assert.assertNull(panel.getClipBounds());
+    click(m, "All file actions");
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+    Assert.assertNull(panel.getClipBounds());
+    Assert.assertTrue(panel.getClipToOutline());
+    Assert.assertTrue(panel.getBottom() <= stage.bottom.getTop());
+    Assert.assertNotNull(action(stage.menu, "Copy path"));
+    Assert.assertNotNull(action(stage.menu, "Details"));
+  }
 }
