@@ -76,13 +76,31 @@ final class Dock extends LinearLayout {
     "Share",
     "Create archive"
   };
-  static final int[] fileActions = {13, 15, 22, 4, 23, 14};
+  static final int[] fileActions = {13, 15, 22, 4, 14};
+  static final int[] allFileActions = {13, 15, 22, 4, 23, 7, 17, 16, 14};
   static final int[] binActions = {16, 7, 17, 18, 19};
   static final int[] browse = {0, 13, 6, 14, 4};
   static final int MAX_TOOLS = 7;
   static final String TOOL_KEY = "browseSlot";
 
-  static final int[] allTools = {0, 13, 20, 6, 21, 14, 4, 7, 5, 9, 11, 12};
+  static final int[] allTools = {0, 13, 20, 6, 21, 14, 4, 23, 7, 5, 9, 11, 12};
+
+  static int[] selectionOrder(Main m) {
+    String saved = m.prefs.getString("selectionLayout", null);
+    if (saved == null) return fileActions.clone();
+    try {
+      int[] result =
+          Arrays.stream(saved.split(","))
+              .mapToInt(Integer::parseInt)
+              .distinct()
+              .toArray();
+      if (result.length < 1 || result.length > MAX_TOOLS) return fileActions.clone();
+      for (int id : result) if (!contains(allFileActions, id)) return fileActions.clone();
+      return result;
+    } catch (NumberFormatException e) {
+      return fileActions.clone();
+    }
+  }
 
   static String key(boolean tools) {
     return tools ? "browseLayout" : "mainLayout";
@@ -182,7 +200,7 @@ final class Dock extends LinearLayout {
     super(m);
     this.m = m;
     tools = false;
-    actions = m.page == 3 ? binActions : fileActions;
+    actions = m.page == 3 ? binActions : selectionOrder(m);
     picking = m.selecting;
     actionMix = picking ? 1 : 0;
     destinations = order(m, false);

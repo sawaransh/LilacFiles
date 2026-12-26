@@ -30,7 +30,7 @@ final class WorkspaceScreen {
   final FrameLayout host;
   final LinearLayout root, header, actions, content;
   final TextView titleView;
-  Runnable onBack;
+  Runnable onBack, onDismissed;
 
   WorkspaceScreen(Main m, String title, Runnable backAction) {
     this.m = m;
@@ -122,6 +122,7 @@ final class WorkspaceScreen {
         d -> {
           ACTIVE.remove(d);
           if (m.dialog == d) m.dialog = null;
+          if (onDismissed != null) onDismissed.run();
         });
     dialog.show();
     m.systemBars(w);

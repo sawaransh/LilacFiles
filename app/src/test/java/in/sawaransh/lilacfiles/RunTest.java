@@ -5201,4 +5201,137 @@ public class RunTest {
     Assert.assertTrue(WorkspaceScreen.isWorkspaceDialog(m.dialog));
     m.close();
   }
+
+  @Test
+  public void folderPickerKeepsConstantHeightAcrossSubfolderNavigation() throws Exception {
+    Main m = start();
+    File big = new File(m.root, "Many");
+    Assert.assertTrue(big.mkdirs());
+    for (int i = 0; i < 14; i++) {
+      File sub = new File(big, "Folder_" + i);
+      Assert.assertTrue(sub.mkdirs());
+    }
+    File leaf = new File(big, "Folder_0/EmptyLeaf");
+    Assert.assertTrue(leaf.mkdirs());
+
+    Folders.choose(m, m.root, "Move to", "Move here", picked -> {});
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertNotNull(Folders.activeModal);
+    int initialHeight = Folders.activeModal.modalPanel.getHeight();
+    Assert.assertTrue(initialHeight > 0);
+
+    // Navigate into folder with 14 subfolders (+ filter bar)
+    click(m, "Many");
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS);
+    Assert.assertEquals(initialHeight, Folders.activeModal.modalPanel.getHeight());
+
+    // Navigate into folder with 1 subfolder
+    click(m, "Folder_0");
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS);
+    Assert.assertEquals(initialHeight, Folders.activeModal.modalPanel.getHeight());
+
+    // Navigate into empty leaf folder (0 subfolders)
+    click(m, "EmptyLeaf");
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS);
+    Assert.assertEquals(initialHeight, Folders.activeModal.modalPanel.getHeight());
+    m.close();
+  }
+
+  @Test
+  public void folderCompareSurvivesRotationAndReturnsFromOpenedFiles() throws Exception {
+    Main m = start();
+    File alpha = new File(m.root, "Alpha");
+    File beta = new File(m.root, "Beta");
+    Assert.assertTrue(alpha.mkdirs());
+    Assert.assertTrue(beta.mkdirs());
+    File onlyText = new File(alpha, "readme.txt");
+    File onlyVideo = new File(beta, "clip.mp4");
+    java.nio.file.Files.writeString(onlyText.toPath(), "notes");
+    Assert.assertTrue(onlyVideo.createNewFile());
+
+    FolderCompare.run(m, alpha, beta);
+    m.images.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertNotNull(m.activeCompare);
+    Assert.assertEquals(2, m.activeCompare.getCount());
+
+    // 1. Opening a text file starts DocumentActivity while keeping Compare Folders alive underneath
+    click(m, "readme.txt");
+    idle();
+    android.content.Intent docIntent = Shadows.shadowOf(m).getNextStartedActivity();
+    Assert.assertNotNull(docIntent);
+    Assert.assertTrue(WorkspaceScreen.isWorkspaceDialog(m.dialog));
+
+    // 2. Opening a media file opens MediaStage, and backing out returns to Compare Folders results
+    click(m, "clip.mp4");
+    idle();
+    Assert.assertTrue(m.dialog instanceof MediaStage);
+    ((MediaStage) m.dialog).back();
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(350, TimeUnit.MILLISECONDS);
+    Assert.assertNotNull(m.activeCompare);
+    Assert.assertTrue(WorkspaceScreen.isWorkspaceDialog(m.dialog));
+    Assert.assertEquals(2, m.activeCompare.getCount());
+
+    // 3. Screen rotation / configuration recreation preserves Compare Folders and its results
+    controller.recreate();
+    m = controller.get();
+    idle();
+    Assert.assertNotNull(m.activeCompare);
+    Assert.assertTrue(WorkspaceScreen.isWorkspaceDialog(m.dialog));
+    Assert.assertEquals(alpha, m.activeCompare.left);
+    Assert.assertEquals(beta, m.activeCompare.right);
+    Assert.assertEquals(2, m.activeCompare.getCount());
+    m.close();
+  }
+
+  @Test
+  @Config(qualifiers = "w892dp-h412dp-land-420dpi", sdk = 37)
+  public void landscapeFolderCompareUsesTwoPaneSplitLayout() throws Exception {
+    Main m = start();
+    File alpha = new File(m.root, "Alpha");
+    File beta = new File(m.root, "Beta");
+    Assert.assertTrue(alpha.mkdirs());
+    Assert.assertTrue(beta.mkdirs());
+    java.nio.file.Files.writeString(new File(alpha, "item.txt").toPath(), "hello");
+
+    FolderCompare.run(m, alpha, beta);
+    m.images.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertNotNull(m.activeCompare);
+    Assert.assertTrue(SideSheet.landscape(m));
+    Assert.assertTrue(m.activeCompare.listView.getLeft() > 0 || ((View) m.activeCompare.listView.getParent()).getLeft() > m.dp(180));
+    m.close();
+  }
+
+  @Test
+  public void selectionBarExcludesArchiveByDefaultAndAllowsCustomization() throws Exception {
+    Main m = start();
+    File f = new File(m.root, "Report.txt");
+    java.nio.file.Files.writeString(f.toPath(), "data");
+    m.openDir(m.root);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    m.toggle(f);
+    idle();
+
+    Assert.assertFalse(Dock.contains(Dock.selectionOrder(m), 23));
+    Assert.assertEquals(5, dock(m).getChildCount());
+    m.clearSelection();
+
+    // Customize Selection bar in Settings -> Navigation bars -> Selection bar
+    m.settings();
+    click(m, "Navigation bars");
+    click(m, "Selection bar");
+    click(m, "Create archive");
+    Assert.assertTrue(Dock.contains(Dock.selectionOrder(m), 23));
+    m.close();
+
+    m.toggle(f);
+    idle();
+    Assert.assertEquals(6, dock(m).getChildCount());
+  }
 }

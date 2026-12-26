@@ -3,9 +3,11 @@ package in.sawaransh.lilacfiles;
 import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
+import android.app.Dialog;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.text.TextUtils;
+import android.os.Bundle;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
@@ -15,8 +17,8 @@ import java.security.MessageDigest;
 import java.util.*;
 
 /**
- * Compact, organized Folder Comparison workspace with paired Left/Right folder selector,
- * quick-pick suggestions, scrollable filter chips, virtualized results list, and text diff viewer.
+ * Relaxed, self-explanatory Folder Comparison workspace with responsive 2-pane landscape layout,
+ * smooth transitions, rotation persistence, and seamless return from opened files.
  */
 final class FolderCompare extends BaseAdapter {
   static final int MAX_FILES = 10000;
@@ -136,15 +138,17 @@ final class FolderCompare extends BaseAdapter {
   File left, right;
   Result result;
   WorkspaceScreen screen;
-  LinearLayout mainPage, diffPage, filterHolder, emptyGuideHolder;
-  LinearLayout statusRow, syncActionsBox;
+  LinearLayout mainPage, diffPage, filterHolder, suggestionsHolder, syncActionsBox, statusRow;
   TextView summaryView;
   FastScroll.List listView;
   final List<Row> visible = new ArrayList<>();
   int filter = 0; // 0 = All diffs, 1 = Only left, 2 = Only right, 3 = Modified, 4 = Identical
   boolean showingDiff = false;
+  String currentDiffRel;
   int savedPos, savedTop;
   int scanId;
+  int pickingSide = 0; // 0 = none, 1 = Folder 1, 2 = Folder 2
+  boolean suspendedForViewer = false;
 
   FolderCompare(Main m, File left, File right) {
     this.m = m;
@@ -158,7 +162,9 @@ final class FolderCompare extends BaseAdapter {
       return;
     }
     File l =
-        initialLeft != null && initialLeft.isDirectory() && (!m.volumes.atRoot(initialLeft) || m.page == 1)
+        initialLeft != null
+                && initialLeft.isDirectory()
+                && (!m.volumes.atRoot(initialLeft) || m.page == 1)
             ? initialLeft
             : m.valid(m.dir) && m.dir.isDirectory() && !m.volumes.atRoot(m.dir) ? m.dir : null;
     File r =
@@ -175,7 +181,66 @@ final class FolderCompare extends BaseAdapter {
     new FolderCompare(m, left, right).show();
   }
 
-  private void show() {
+  static void restore(Main m, Bundle state, Result retainedResult) {
+    if (!m.all) return;
+    File l =
+        state.containsKey("compareLeft") ? new File(state.getString("compareLeft")) : null;
+    File r =
+        state.containsKey("compareRight") ? new File(state.getString("compareRight")) : null;
+    if (l != null && (!m.valid(l) || !l.isDirectory())) l = null;
+    if (r != null && (!m.valid(r) || !r.isDirectory())) r = null;
+
+    FolderCompare fc = new FolderCompare(m, l, r);
+    fc.filter = state.getInt("compareFilter", 0);
+    fc.savedPos = state.getInt("comparePos", 0);
+    fc.savedTop = state.getInt("compareTop", 0);
+    fc.result = retainedResult;
+    String diffRel = state.getString("compareDiff", null);
+
+    if (state.containsKey("media")) {
+      // A media viewer will open immediately on top; keep fc suspended so Back returns to fc.
+      fc.suspendedForViewer = true;
+      fc.currentDiffRel = diffRel;
+      fc.showingDiff = diffRel != null;
+      m.activeCompare = fc;
+      return;
+    }
+
+    fc.showRestored(diffRel);
+
+    int pickSide = state.getInt("comparePickSide", 0);
+    if (pickSide == 1 || pickSide == 2) {
+      File pickDir =
+          state.containsKey("comparePickDir") ? new File(state.getString("comparePickDir")) : null;
+      fc.pickSide(pickSide == 1, pickDir);
+    }
+  }
+
+  void saveState(Bundle b) {
+    b.putBoolean("compareOpen", true);
+    if (left != null) b.putString("compareLeft", left.getPath());
+    if (right != null) b.putString("compareRight", right.getPath());
+    b.putInt("compareFilter", filter);
+    if (showingDiff && currentDiffRel != null) b.putString("compareDiff", currentDiffRel);
+    captureScrollState();
+    b.putInt("comparePos", savedPos);
+    b.putInt("compareTop", savedTop);
+    if (pickingSide != 0 && Folders.activeModal != null && Folders.activeModal.currentDir != null) {
+      b.putInt("comparePickSide", pickingSide);
+      b.putString("comparePickDir", Folders.activeModal.currentDir.getPath());
+    }
+  }
+
+  void captureScrollState() {
+    if (listView != null && listView.getVisibility() == View.VISIBLE && !showingDiff) {
+      savedPos = listView.getFirstVisiblePosition();
+      savedTop = listView.getChildCount() > 0 ? listView.getChildAt(0).getTop() : 0;
+    }
+  }
+
+  private void createWorkspaceShell() {
+    m.activeCompare = this;
+    suspendedForViewer = false;
     screen = new WorkspaceScreen(m, "Compare folders", this::handleBack);
     screen.addHeaderAction(
         ic_refresh,
@@ -183,22 +248,117 @@ final class FolderCompare extends BaseAdapter {
         () -> {
           if (!showingDiff && left != null && right != null) startScan();
         });
+    screen.onDismissed =
+        () -> {
+          if (!suspendedForViewer && !m.isChangingConfigurations() && m.activeCompare == this) {
+            m.activeCompare = null;
+          }
+        };
     mainPage = m.put(screen.content, m.col(), MATCH, 0, 1);
     diffPage = m.put(screen.content, m.col(), MATCH, 0, 1);
     diffPage.setVisibility(View.GONE);
+  }
+
+  void show() {
+    createWorkspaceShell();
     renderMain();
     if (left != null && right != null) startScan();
+  }
+
+  private void showRestored(String diffRel) {
+    createWorkspaceShell();
+    renderMain();
+    if (left != null && right != null) {
+      if (result != null) {
+        rebuildFiltersAndList(false);
+        if (listView != null) listView.setSelectionFromTop(savedPos, savedTop);
+      } else {
+        startScan();
+      }
+      if (diffRel != null) {
+        File a = new File(left, diffRel), b = new File(right, diffRel);
+        if (a.isFile() && b.isFile()) openDiffView(diffRel, false);
+      }
+    }
+  }
+
+  private void reopenAfterViewer() {
+    if (m.isDestroyed() || m.isFinishing() || m.activeCompare != this) return;
+    String diffRel = showingDiff ? currentDiffRel : null;
+    showingDiff = false;
+    showRestored(diffRel);
+  }
+
+  void watchViewerUntilReturn(Dialog viewerDialog) {
+    if (viewerDialog == null) return;
+    m.ui.post(
+        new Runnable() {
+          @Override
+          public void run() {
+            if (m.isDestroyed()
+                || m.isFinishing()
+                || m.isChangingConfigurations()
+                || m.activeCompare != FolderCompare.this
+                || !suspendedForViewer) {
+              return;
+            }
+            if (m.dialog != null && (screen == null || m.dialog != screen.dialog)) {
+              m.ui.postDelayed(this, 60);
+              return;
+            }
+            if (m.dialog == null) {
+              reopenAfterViewer();
+            }
+          }
+        });
+  }
+
+  private void openFileAndReturn(File target) {
+    if (target == null || !target.isFile()) return;
+    captureScrollState();
+    suspendedForViewer = true;
+    m.open(target);
+    if (screen != null && m.dialog == screen.dialog) {
+      // Target opened in an external Activity (e.g. DocumentActivity); workspace stays open below.
+      suspendedForViewer = false;
+    } else if (m.dialog != null) {
+      // Target opened an in-Activity viewer Dialog (e.g. MediaStage, PDF, Archive); reopen on exit.
+      watchViewerUntilReturn(m.dialog);
+    } else {
+      suspendedForViewer = false;
+    }
   }
 
   private void handleBack() {
     if (showingDiff) {
       showingDiff = false;
+      currentDiffRel = null;
       screen.setTitle("Compare folders");
-      diffPage.setVisibility(View.GONE);
-      mainPage.setVisibility(View.VISIBLE);
-      if (listView != null) listView.setSelectionFromTop(savedPos, savedTop);
+      if (Motion.enabled()) {
+        diffPage
+            .animate()
+            .alpha(0f)
+            .translationX(m.dp(20))
+            .setDuration(150)
+            .setInterpolator(Motion.EASE)
+            .withEndAction(
+                () -> {
+                  diffPage.setVisibility(View.GONE);
+                  diffPage.setAlpha(1f);
+                  diffPage.setTranslationX(0f);
+                  mainPage.setVisibility(View.VISIBLE);
+                  Motion.enter(mainPage, -m.dp(16), 0);
+                  if (listView != null) listView.setSelectionFromTop(savedPos, savedTop);
+                })
+            .start();
+      } else {
+        diffPage.setVisibility(View.GONE);
+        mainPage.setVisibility(View.VISIBLE);
+        if (listView != null) listView.setSelectionFromTop(savedPos, savedTop);
+      }
       return;
     }
+    m.activeCompare = null;
     screen.close();
   }
 
@@ -211,18 +371,31 @@ final class FolderCompare extends BaseAdapter {
   }
 
   private void pickSide(boolean first) {
-    File start = first ? suggestedStartDir(left, right) : suggestedStartDir(right, left);
+    pickSide(first, null);
+  }
+
+  private void pickSide(boolean first, File explicitStart) {
+    pickingSide = first ? 1 : 2;
+    File start =
+        explicitStart != null && m.valid(explicitStart) && explicitStart.isDirectory()
+            ? explicitStart
+            : first ? suggestedStartDir(left, right) : suggestedStartDir(right, left);
     Folders.choose(
         m,
         start,
-        first ? "Choose Folder 1" : "Choose Folder 2",
+        first ? "Folder 1" : "Folder 2",
         "Select",
         picked -> {
+          pickingSide = 0;
           if (first) left = picked;
           else right = picked;
           renderMain();
           if (left != null && right != null) startScan();
         });
+    if (m.dialog != null && screen != null && m.dialog != screen.dialog) {
+      Dialog picker = m.dialog;
+      picker.setOnCancelListener(d -> pickingSide = 0);
+    }
   }
 
   private void swapSides() {
@@ -231,198 +404,206 @@ final class FolderCompare extends BaseAdapter {
     left = right;
     right = tmp;
     renderMain();
+    if (Motion.enabled()) Motion.fade(mainPage);
     if (left != null && right != null) startScan();
   }
 
   private void renderMain() {
     mainPage.removeAllViews();
+    boolean land = SideSheet.landscape(m);
+    if (land) {
+      renderLandscapeMain();
+    } else {
+      renderPortraitMain();
+    }
+  }
+
+  private void renderPortraitMain() {
     LinearLayout top = m.add(mainPage, m.col());
-    m.pad(top, 14, 4);
+    m.pad(top, 16, 8);
 
-    // Unified paired selector card: [Folder 1] [Swap] [Folder 2]
-    LinearLayout selectorCard = m.add(top, m.row());
-    selectorCard.setGravity(Gravity.CENTER_VERTICAL);
-    selectorCard.setBackground(m.shape(m.panel, 20));
-    m.pad(selectorCard, 8, 8);
-
-    folderSlot(selectorCard, "FOLDER 1", "Choose Folder 1", left, () -> pickSide(true));
-    m.gap(selectorCard, 6);
-
-    boolean canSwap = left != null || right != null;
-    ImageView swapBtn =
-        m.put(selectorCard, m.icon(ic_swap_horiz, canSwap ? m.onChip : m.sub), 34, 34, 0);
-    m.pad(swapBtn, 8, 8);
-    swapBtn.setContentDescription("Swap folders");
-    swapBtn.setTooltipText("Swap folders");
-    m.touch(swapBtn, canSwap ? m.chip : m.raised, 17, this::swapSides);
-    Motion.press(swapBtn, .9f);
-
-    m.gap(selectorCard, 6);
-    folderSlot(selectorCard, "FOLDER 2", "Choose Folder 2", right, () -> pickSide(false));
+    // Relaxed, self-explanatory Folder 1 / Swap / Folder 2 row
+    LinearLayout pair = m.add(top, m.row());
+    pair.setGravity(Gravity.CENTER_VERTICAL);
+    folderButton(pair, "Folder 1", "Choose Folder 1", left, false, () -> pickSide(true));
+    m.gap(pair, 10);
+    swapButton(pair, false);
+    m.gap(pair, 10);
+    folderButton(pair, "Folder 2", "Choose Folder 2", right, false, () -> pickSide(false));
 
     filterHolder = m.add(top, m.col());
 
     statusRow = m.add(top, m.row());
     statusRow.setGravity(Gravity.CENTER_VERTICAL);
-    m.pad(statusRow, 4, 6);
-    summaryView = m.put(statusRow, m.one("", 12, m.sub, false), 0, WRAP, 1);
+    m.pad(statusRow, 4, 8);
+    summaryView = m.put(statusRow, m.one("", 13, m.sub, false), 0, WRAP, 1);
     syncActionsBox = m.put(statusRow, m.row(), WRAP, WRAP, 0);
 
-    emptyGuideHolder = m.add(mainPage, m.col());
-    m.pad(emptyGuideHolder, 14, 4);
+    suggestionsHolder = m.put(mainPage, m.col(), MATCH, 0, 1);
+    m.pad(suggestionsHolder, 16, 6);
 
     listView = m.put(mainPage, new FastScroll.List(m), MATCH, 0, 1);
-    listView.setDivider(new ColorDrawable(0));
-    listView.setDividerHeight(m.dp(4));
-    listView.setSelector(new ColorDrawable(0));
-    listView.setPadding(m.dp(14), 0, m.dp(14), m.dp(16));
-    listView.setClipToPadding(false);
-    listView.setAdapter(this);
+    styleResultsList(listView);
 
+    bindInitialVisibility();
+  }
+
+  private void renderLandscapeMain() {
+    LinearLayout split = m.put(mainPage, m.row(), MATCH, 0, 1);
+    split.setGravity(Gravity.TOP);
+    m.pad(split, 16, 6);
+
+    Rect bounds = m.getWindowManager().getCurrentWindowMetrics().getBounds();
+    int winW =
+        bounds.width() > 0 ? bounds.width() : m.getResources().getDisplayMetrics().widthPixels;
+    int leftPaneW = Math.min(m.dp(276), Math.max(m.dp(216), Math.round(winW * 0.34f / m.dp(1)) * m.dp(1)));
+
+    ScrollView leftScroll = new ScrollView(m);
+    leftScroll.setVerticalScrollBarEnabled(false);
+    split.addView(leftScroll, new LinearLayout.LayoutParams(leftPaneW, MATCH));
+    LinearLayout leftCol = m.col();
+    leftScroll.addView(leftCol);
+
+    folderButton(leftCol, "Folder 1", "Choose Folder 1", left, true, () -> pickSide(true));
+    m.gap(leftCol, 8);
+    LinearLayout swapWrap = m.add(leftCol, m.row());
+    swapWrap.setGravity(Gravity.CENTER);
+    swapButton(swapWrap, true);
+    m.gap(leftCol, 8);
+    folderButton(leftCol, "Folder 2", "Choose Folder 2", right, true, () -> pickSide(false));
+
+    m.gap(leftCol, 12);
+    statusRow = m.add(leftCol, m.col());
+    summaryView = m.add(statusRow, m.label("", 13, m.sub, false));
+    m.pad(summaryView, 4, 4);
+    m.gap(statusRow, 6);
+    syncActionsBox = m.add(statusRow, m.col());
+
+    m.gap(split, 16);
+
+    // Right pane gets the full vertical height for suggestions or filter chips + results list
+    LinearLayout rightCol = m.put(split, m.col(), 0, MATCH, 1);
+    filterHolder = m.add(rightCol, m.col());
+    suggestionsHolder = m.put(rightCol, m.col(), MATCH, 0, 1);
+    listView = m.put(rightCol, new FastScroll.List(m), MATCH, 0, 1);
+    styleResultsList(listView);
+    listView.setPadding(0, m.dp(4), 0, m.dp(14));
+
+    bindInitialVisibility();
+  }
+
+  private void styleResultsList(FastScroll.List lv) {
+    lv.setDivider(new ColorDrawable(0));
+    lv.setDividerHeight(m.dp(6));
+    lv.setSelector(new ColorDrawable(0));
+    lv.setPadding(m.dp(16), m.dp(2), m.dp(16), m.dp(18));
+    lv.setClipToPadding(false);
+    lv.setAdapter(this);
+  }
+
+  private void bindInitialVisibility() {
     if (left == null || right == null) {
       statusRow.setVisibility(View.GONE);
       listView.setVisibility(View.GONE);
-      renderQuickPickGuide();
+      suggestionsHolder.setVisibility(View.VISIBLE);
+      renderSuggestedFolders();
     } else {
-      emptyGuideHolder.setVisibility(View.GONE);
+      suggestionsHolder.setVisibility(View.GONE);
       statusRow.setVisibility(View.VISIBLE);
       listView.setVisibility(View.VISIBLE);
-      summaryView.setText("Ready to compare");
     }
   }
 
-  private void folderSlot(
-      LinearLayout parent, String tag, String a11yLabel, File folder, Runnable pick) {
-    LinearLayout slot = m.put(parent, m.col(), 0, WRAP, 1);
-    m.pad(slot, 11, 8);
-    LinearLayout head = m.add(slot, m.row());
-    head.setGravity(Gravity.CENTER_VERTICAL);
-    m.put(
-        head,
-        m.icon(folder == null ? ic_create_new_folder : ic_folder_open, m.accent),
-        13,
-        13,
-        0);
-    m.gap(head, 4);
-    m.put(head, m.one(tag, 10, m.accent, true), 0, WRAP, 1);
-
-    m.gap(slot, 2);
-    m.add(
-        slot,
-        m.one(
-            folder == null ? "Select folder…" : m.title(folder),
-            14,
-            folder == null ? m.sub : m.fg,
-            true));
-
-    String parentLine;
-    if (folder == null) {
-      parentLine = "Tap to browse";
-    } else {
-      File vol = m.volumes.rootFor(folder);
-      parentLine =
-          vol == null || folder.equals(vol)
-              ? "Storage root"
-              : folder.getParentFile().equals(vol)
-                  ? m.title(vol)
-                  : m.title(vol) + "/" + vol.toPath().relativize(folder.getParentFile().toPath());
-    }
-    TextView subTv = m.add(slot, m.one(parentLine, 11, m.sub, false));
-    subTv.setEllipsize(TextUtils.TruncateAt.START);
-
-    slot.setContentDescription(a11yLabel);
-    m.touch(slot, m.raised, 14, pick);
-    Motion.press(slot, .97f);
+  private void swapButton(LinearLayout parent, boolean verticalIcon) {
+    boolean canSwap = left != null || right != null;
+    ImageView swapBtn =
+        m.put(
+            parent,
+            m.icon(verticalIcon ? ic_swap_vert : ic_swap_horiz, canSwap ? m.onChip : m.sub),
+            40,
+            40,
+            0);
+    m.pad(swapBtn, 9, 9);
+    swapBtn.setContentDescription("Swap folders");
+    swapBtn.setTooltipText("Swap folders");
+    m.touch(swapBtn, canSwap ? m.chip : m.panel, 20, this::swapSides);
+    Motion.press(swapBtn, .9f);
   }
 
-  private void renderQuickPickGuide() {
-    emptyGuideHolder.removeAllViews();
-    emptyGuideHolder.setVisibility(View.VISIBLE);
-    boolean needLeft = left == null;
-
-    LinearLayout card = m.add(emptyGuideHolder, m.col());
-    card.setBackground(m.shape(m.panel, 20));
+  private void folderButton(
+      LinearLayout parent,
+      String label,
+      String a11yLabel,
+      File folder,
+      boolean fullWidth,
+      Runnable pick) {
+    LinearLayout card =
+        fullWidth ? m.add(parent, m.col()) : m.put(parent, m.col(), 0, WRAP, 1);
+    card.setMinimumHeight(m.dp(66));
+    card.setGravity(Gravity.CENTER_VERTICAL);
     m.pad(card, 16, 14);
 
-    LinearLayout head = m.add(card, m.row());
-    head.setGravity(Gravity.CENTER_VERTICAL);
-    ImageView badge = m.put(head, m.icon(ic_compare_arrows, m.accent), 34, 34, 0);
-    badge.setBackground(m.shape(m.chip, 11));
-    m.pad(badge, 7, 7);
-    m.gap(head, 11);
-    LinearLayout titles = m.put(head, m.col(), 0, WRAP, 1);
-    m.add(
-        titles,
-        m.one(
-            needLeft ? "Pick Folder 1 to start" : "Pick Folder 2 to compare",
-            15,
-            m.fg,
-            true));
-    m.add(
-        titles,
-        m.one(
-            needLeft
-                ? "Select two folders to compare files by size & SHA-256"
-                : "Comparing against " + m.title(left),
-            12,
-            m.sub,
-            false));
-
-    List<File> suggestions = collectSuggestions();
-    if (!suggestions.isEmpty()) {
-      m.gap(card, 12);
-      m.add(card, m.one("Quick select", 11, m.accent, true));
-      m.gap(card, 6);
-      LinearLayout list = m.add(card, m.col());
-      list.setBackground(m.shape(m.raised, 15));
-      list.setClipToOutline(true);
-      for (int i = 0; i < suggestions.size(); i++) {
-        File cand = suggestions.get(i);
-        LinearLayout row = m.add(list, m.row());
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        m.pad(row, 12, 9);
-        m.put(row, m.icon(ic_folder_open, m.accent), 18, 18, 0);
-        m.gap(row, 10);
-        LinearLayout txt = m.put(row, m.col(), 0, WRAP, 1);
-        m.add(txt, m.one(m.title(cand), 13, m.fg, true));
-        File vol = m.volumes.rootFor(cand);
-        String rel =
-            vol != null && !cand.equals(vol)
-                ? m.title(vol) + " / " + vol.toPath().relativize(cand.toPath())
-                : cand.getPath();
-        m.add(txt, m.one(rel, 11, m.sub, false));
-        m.put(row, m.icon(ic_add, m.sub), 16, 16, 0);
-        m.touch(
-            row,
-            0,
-            0,
-            () -> {
-              if (left == null) left = cand;
-              else right = cand;
-              renderMain();
-              if (left != null && right != null) startScan();
-            });
-        if (i + 1 < suggestions.size()) {
-          View div = new View(m);
-          div.setBackgroundColor(m.blend(m.raised, m.line, .5f));
-          LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(MATCH, 1);
-          dlp.setMarginStart(m.dp(40));
-          list.addView(div, dlp);
-        }
-      }
+    if (folder == null) {
+      LinearLayout row = m.add(card, m.row());
+      row.setGravity(Gravity.CENTER_VERTICAL);
+      m.put(row, m.icon(ic_folder_open, m.accent), 21, 21, 0);
+      m.gap(row, 10);
+      m.put(row, m.one(label, 15, m.fg, true), 0, WRAP, 1);
+    } else {
+      m.add(card, m.one(label, 12, m.accent, true));
+      m.gap(card, 3);
+      m.add(card, m.one(m.title(folder), 15, m.fg, true));
     }
 
-    m.gap(card, 12);
-    LinearLayout browseBtn =
-        m.pill(
-            ic_folder_open,
-            needLeft ? "Browse for Folder 1…" : "Browse for Folder 2…",
-            m.chip,
-            m.onChip,
-            () -> pickSide(needLeft));
-    browseBtn.setMinimumHeight(m.dp(42));
-    m.pad(browseBtn, 14, 9);
-    m.add(card, browseBtn);
+    card.setContentDescription(a11yLabel);
+    m.touch(card, m.panel, 20, pick);
+    Motion.press(card, .97f);
+  }
+
+  private void renderSuggestedFolders() {
+    suggestionsHolder.removeAllViews();
+    List<File> suggestions = collectSuggestions();
+    if (suggestions.isEmpty()) return;
+
+    ScrollView sc = m.put(suggestionsHolder, new ScrollView(m), MATCH, 0, 1);
+    sc.setVerticalScrollBarEnabled(false);
+    LinearLayout wrap = m.col();
+    sc.addView(wrap);
+
+    if (!SideSheet.landscape(m)) m.gap(wrap, 8);
+    LinearLayout card = m.add(wrap, m.col());
+    card.setBackground(m.shape(m.panel, 22));
+    card.setClipToOutline(true);
+
+    for (int i = 0; i < suggestions.size(); i++) {
+      File cand = suggestions.get(i);
+      LinearLayout row = m.add(card, m.row());
+      row.setGravity(Gravity.CENTER_VERTICAL);
+      row.setMinimumHeight(m.dp(56));
+      m.pad(row, 18, 13);
+      m.put(row, m.icon(ic_folder_open, m.accent), 22, 22, 0);
+      m.gap(row, 14);
+      m.put(row, m.one(m.title(cand), 15, m.fg, true), 0, WRAP, 1);
+      m.put(row, m.icon(ic_chevron_right, m.sub), 18, 18, 0);
+      m.touch(
+          row,
+          0,
+          0,
+          () -> {
+            if (left == null) left = cand;
+            else right = cand;
+            renderMain();
+            if (Motion.enabled()) Motion.fade(mainPage);
+            if (left != null && right != null) startScan();
+          });
+      if (i + 1 < suggestions.size()) {
+        View div = new View(m);
+        div.setBackgroundColor(m.blend(m.panel, m.line, .45f));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(MATCH, 1);
+        dlp.setMarginStart(m.dp(54));
+        card.addView(div, dlp);
+      }
+    }
   }
 
   private List<File> collectSuggestions() {
@@ -431,7 +612,7 @@ final class FolderCompare extends BaseAdapter {
       if (usableSuggestion(t)) out.add(t);
     }
     for (File p : m.navx.past) {
-      if (out.size() >= 5) break;
+      if (out.size() >= 6) break;
       if (usableSuggestion(p)) out.add(p);
     }
     File other = left != null ? left : right;
@@ -440,13 +621,13 @@ final class FolderCompare extends BaseAdapter {
       if (siblings != null) {
         Arrays.sort(siblings, Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
         for (File s : siblings) {
-          if (out.size() >= 5) break;
-          if (usableSuggestion(s) && !s.isHidden()) out.add(s);
+          if (out.size() >= 6) break;
+          if (usableSuggestion(s)) out.add(s);
         }
       }
     }
     for (String common : new String[] {"Documents", "Download", "Pictures", "DCIM", "Music"}) {
-      if (out.size() >= 5) break;
+      if (out.size() >= 6) break;
       File f = new File(m.root, common);
       if (usableSuggestion(f)) out.add(f);
     }
@@ -454,12 +635,20 @@ final class FolderCompare extends BaseAdapter {
   }
 
   private boolean usableSuggestion(File f) {
-    return f != null
-        && m.valid(f)
-        && f.isDirectory()
-        && !m.volumes.atRoot(f)
-        && !f.equals(left)
-        && !f.equals(right);
+    if (f == null
+        || !m.valid(f)
+        || !f.isDirectory()
+        || f.isHidden()
+        || m.volumes.atRoot(f)
+        || f.equals(left)
+        || f.equals(right)) {
+      return false;
+    }
+    File androidDir = new File(m.root, "Android");
+    if (f.equals(androidDir) || f.getPath().startsWith(androidDir.getPath() + "/")) {
+      return false;
+    }
+    return true;
   }
 
   private void startScan() {
@@ -470,7 +659,7 @@ final class FolderCompare extends BaseAdapter {
       filterHolder.removeAllViews();
       syncActionsBox.removeAllViews();
       statusRow.setVisibility(View.VISIBLE);
-      summaryView.setText("Both slots point to the same folder — choose a different second folder.");
+      summaryView.setText("Same folder selected");
       return;
     }
     int ticket = ++scanId;
@@ -481,8 +670,8 @@ final class FolderCompare extends BaseAdapter {
     syncActionsBox.removeAllViews();
     statusRow.setVisibility(View.VISIBLE);
     listView.setVisibility(View.VISIBLE);
-    emptyGuideHolder.setVisibility(View.GONE);
-    summaryView.setText("Comparing files by size & SHA-256…");
+    suggestionsHolder.setVisibility(View.GONE);
+    summaryView.setText("Comparing…");
 
     File l = left, r = right;
     m.images.submit(
@@ -493,29 +682,33 @@ final class FolderCompare extends BaseAdapter {
                 () -> {
                   if (ticket != scanId || screen == null || !screen.dialog.isShowing()) return;
                   result = res;
-                  rebuildFiltersAndList();
+                  savedPos = 0;
+                  savedTop = 0;
+                  rebuildFiltersAndList(true);
                 });
           } catch (Exception e) {
             m.ui.post(
                 () -> {
                   if (ticket != scanId || screen == null || !screen.dialog.isShowing()) return;
-                  summaryView.setText("Error: " + m.error(e));
+                  summaryView.setText(m.error(e));
                 });
           }
         });
   }
 
-  private void rebuildFiltersAndList() {
+  private void rebuildFiltersAndList(boolean animateList) {
     if (result == null) return;
     filterHolder.removeAllViews();
-    m.gap(filterHolder, 8);
+    boolean land = SideSheet.landscape(m);
+    if (!land) m.gap(filterHolder, 10);
+
     int diffs = result.onlyLeft.size() + result.onlyRight.size() + result.different.size();
     String[] labels = {
-      "All changes · " + diffs,
-      "Only 1 · " + result.onlyLeft.size(),
-      "Only 2 · " + result.onlyRight.size(),
+      "All · " + diffs,
+      "Folder 1 · " + result.onlyLeft.size(),
+      "Folder 2 · " + result.onlyRight.size(),
       "Modified · " + result.different.size(),
-      "Identical · " + result.identical.size()
+      "Same · " + result.identical.size()
     };
 
     HorizontalScrollView chipScroll = m.add(filterHolder, new HorizontalScrollView(m));
@@ -527,45 +720,47 @@ final class FolderCompare extends BaseAdapter {
       boolean active = filter == i;
       LinearLayout chip = m.row();
       chip.setGravity(Gravity.CENTER);
-      m.pad(chip, 13, 6);
-      chip.setMinimumHeight(m.dp(33));
-      m.put(
-          chip,
-          m.one(labels[i], 12, active ? m.onAccent : m.sub, active),
-          WRAP,
-          WRAP,
-          0);
+      m.pad(chip, 15, 8);
+      chip.setMinimumHeight(m.dp(36));
+      m.put(chip, m.one(labels[i], 13, active ? m.onAccent : m.sub, active), WRAP, WRAP, 0);
       chip.setSelected(active);
       m.touch(
           chip,
           active ? m.accent : m.panel,
-          17,
+          18,
           () -> {
             if (filter != idx) {
               filter = idx;
-              rebuildFiltersAndList();
+              savedPos = 0;
+              savedTop = 0;
+              rebuildFiltersAndList(true);
             }
           });
       m.put(chipRow, chip, WRAP, WRAP, 0);
-      if (i + 1 < labels.length) m.gap(chipRow, 6);
+      if (i + 1 < labels.length) m.gap(chipRow, 8);
     }
+    if (land) m.gap(filterHolder, 8);
 
     syncActionsBox.removeAllViews();
     if (!result.onlyLeft.isEmpty()) {
-      addCompactSyncBtn(
+      addSyncButton(
           syncActionsBox,
           ic_arrow_forward,
           "Copy " + result.onlyLeft.size() + " → 2",
           "Copy " + result.onlyLeft.size() + " → " + m.title(right),
+          land,
           () -> syncFiles(left, right, result.onlyLeft));
     }
-    if (!result.onlyLeft.isEmpty() && !result.onlyRight.isEmpty()) m.gap(syncActionsBox, 6);
+    if (!result.onlyLeft.isEmpty() && !result.onlyRight.isEmpty()) {
+      m.gap(syncActionsBox, 6);
+    }
     if (!result.onlyRight.isEmpty()) {
-      addCompactSyncBtn(
+      addSyncButton(
           syncActionsBox,
           ic_arrow_back,
           "Copy " + result.onlyRight.size() + " → 1",
           "Copy " + result.onlyRight.size() + " → " + m.title(left),
+          land,
           () -> syncFiles(right, left, result.onlyRight));
     }
 
@@ -577,29 +772,39 @@ final class FolderCompare extends BaseAdapter {
 
     summaryView.setText(
         diffs == 0 && filter == 0
-            ? "Identical (" + result.identical.size() + " files)"
+            ? "Identical · " + result.identical.size() + " files"
             : visible.size() + (visible.size() == 1 ? " file" : " files"));
     notifyDataSetChanged();
+    if (animateList && Motion.enabled() && listView != null) {
+      Motion.fade(listView);
+    }
   }
 
-  private void addCompactSyncBtn(
-      LinearLayout parent, int icon, String shortText, String desc, Runnable action) {
+  private void addSyncButton(
+      LinearLayout parent,
+      int icon,
+      String shortText,
+      String desc,
+      boolean fullWidth,
+      Runnable action) {
     LinearLayout btn = m.row();
-    btn.setGravity(Gravity.CENTER_VERTICAL);
-    m.pad(btn, 10, 5);
-    btn.setMinimumHeight(m.dp(30));
-    m.put(btn, m.icon(icon, m.onChip), 14, 14, 0);
-    m.gap(btn, 4);
-    m.put(btn, m.one(shortText, 11, m.onChip, true), WRAP, WRAP, 0);
+    btn.setGravity(Gravity.CENTER);
+    m.pad(btn, 12, 7);
+    btn.setMinimumHeight(m.dp(34));
+    m.put(btn, m.icon(icon, m.onChip), 15, 15, 0);
+    m.gap(btn, 5);
+    m.put(btn, m.one(shortText, 12, m.onChip, true), WRAP, WRAP, 0);
     btn.setContentDescription(desc);
     btn.setTooltipText(desc);
-    m.touch(btn, m.chip, 15, action);
+    m.touch(btn, m.chip, 17, action);
     Motion.press(btn, .95f);
-    m.put(parent, btn, WRAP, WRAP, 0);
+    if (fullWidth) m.add(parent, btn);
+    else m.put(parent, btn, WRAP, WRAP, 0);
   }
 
   private void syncFiles(File from, File to, List<String> paths) {
     List<String> copy = new ArrayList<>(paths);
+    m.activeCompare = null;
     screen.close();
     m.transfer(
         "Syncing missing files",
@@ -629,7 +834,8 @@ final class FolderCompare extends BaseAdapter {
   public View getView(int pos, View convertView, ViewGroup parent) {
     LinearLayout row = m.row();
     row.setGravity(Gravity.CENTER_VERTICAL);
-    m.pad(row, 12, 9);
+    row.setMinimumHeight(m.dp(56));
+    m.pad(row, 15, 12);
     Row item = getItem(pos);
     int icon =
         item.kind == 3
@@ -643,76 +849,83 @@ final class FolderCompare extends BaseAdapter {
     String dirPrefix = slash >= 0 ? item.rel.substring(0, slash) + "  ·  " : "";
     String statusText =
         item.kind == 3
-            ? "Modified · View diff"
+            ? "Modified"
             : item.kind == 1
-                ? "Only in " + m.title(left)
-                : item.kind == 2 ? "Only in " + m.title(right) : "Identical";
+                ? m.title(left)
+                : item.kind == 2 ? m.title(right) : "Same";
 
     ImageView badge =
-        m.put(row, m.icon(icon, item.kind == 4 ? m.sub : m.accent), 30, 30, 0);
-    badge.setBackground(m.shape(item.kind == 3 ? m.chip : m.raised, 10));
-    m.pad(badge, 6, 6);
-    m.gap(row, 10);
+        m.put(row, m.icon(icon, item.kind == 4 ? m.sub : m.accent), 34, 34, 0);
+    badge.setBackground(m.shape(item.kind == 3 ? m.chip : m.raised, 12));
+    m.pad(badge, 7, 7);
+    m.gap(row, 12);
 
     LinearLayout col = m.put(row, m.col(), 0, WRAP, 1);
-    m.add(col, m.one(leaf, 14, m.fg, true));
-    m.add(col, m.one(dirPrefix + statusText, 11, item.kind == 3 ? m.accent : m.sub, false));
+    m.add(col, m.one(leaf, 15, m.fg, true));
+    m.gap(col, 2);
+    m.add(col, m.one(dirPrefix + statusText, 12, item.kind == 3 ? m.accent : m.sub, false));
 
-    m.gap(row, 6);
-    m.put(row, m.icon(ic_chevron_right, m.sub), 16, 16, 0);
+    m.gap(row, 8);
+    m.put(row, m.icon(ic_chevron_right, m.sub), 18, 18, 0);
+    row.setContentDescription(item.rel);
 
     m.touch(
         row,
         m.panel,
-        15,
+        18,
         () -> {
           if (item.kind == 3) {
-            savedPos = listView.getFirstVisiblePosition();
-            savedTop = listView.getChildCount() > 0 ? listView.getChildAt(0).getTop() : 0;
-            openDiffView(item.rel);
+            captureScrollState();
+            openDiffView(item.rel, true);
           } else {
             File target = new File(item.kind == 2 ? right : left, item.rel);
-            if (target.isFile()) {
-              screen.close();
-              m.open(target);
-            }
+            openFileAndReturn(target);
           }
         });
     row.setLayoutParams(new AbsListView.LayoutParams(MATCH, WRAP));
     return row;
   }
 
-  private void openDiffView(String rel) {
+  private void openDiffView(String rel, boolean animate) {
     showingDiff = true;
+    currentDiffRel = rel;
     screen.setTitle(rel);
     mainPage.setVisibility(View.GONE);
     diffPage.removeAllViews();
     diffPage.setVisibility(View.VISIBLE);
+    if (animate && Motion.enabled()) {
+      Motion.enter(diffPage, m.dp(20), 0);
+    }
 
     ScrollView sc = m.put(diffPage, new ScrollView(m), MATCH, 0, 1);
     LinearLayout body = m.col();
-    m.pad(body, 14, 8);
+    m.pad(body, 16, 10);
     sc.addView(body);
 
     File a = new File(left, rel);
     File b = new File(right, rel);
     LinearLayout meta = m.add(body, m.row());
-    meta.setBackground(m.shape(m.panel, 18));
-    m.pad(meta, 14, 10);
-    LinearLayout leftMeta = m.put(meta, m.col(), 0, WRAP, 1);
-    m.add(leftMeta, m.one("FOLDER 1 · " + m.title(left), 10, m.accent, true));
-    m.add(leftMeta, m.one(m.size(a.length()), 14, m.fg, true));
+    meta.setGravity(Gravity.CENTER_VERTICAL);
+    m.put(
+        meta,
+        diffFileCard("Folder 1 · " + m.title(left), m.size(a.length()), () -> openFileAndReturn(a)),
+        0,
+        WRAP,
+        1);
     m.gap(meta, 10);
-    LinearLayout rightMeta = m.put(meta, m.col(), 0, WRAP, 1);
-    m.add(rightMeta, m.one("FOLDER 2 · " + m.title(right), 10, m.accent, true));
-    m.add(rightMeta, m.one(m.size(b.length()), 14, m.fg, true));
-    m.gap(body, 8);
+    m.put(
+        meta,
+        diffFileCard("Folder 2 · " + m.title(right), m.size(b.length()), () -> openFileAndReturn(b)),
+        0,
+        WRAP,
+        1);
+    m.gap(body, 12);
 
     LinearLayout diffCard = screen.card(body);
     if (!DocumentActivity.textFile(a) || a.length() > 512 * 1024 || b.length() > 512 * 1024) {
       m.add(
           diffCard,
-          m.label("Binary or large file — contents differ by SHA-256.", 13, m.fg, false));
+          m.label("Binary or large file — contents differ by SHA-256.", 14, m.fg, false));
       return;
     }
     try {
@@ -720,20 +933,33 @@ final class FolderCompare extends BaseAdapter {
       if (lines.isEmpty()) {
         m.add(
             diffCard,
-            m.label("No line differences found (line endings may differ).", 13, m.sub, false));
+            m.label("Line endings differ.", 14, m.sub, false));
       } else {
         for (String line : lines) {
           boolean add = line.startsWith("+");
-          TextView tv = m.add(diffCard, m.label(line, 12, add ? m.onChip : m.sub, add));
+          TextView tv = m.add(diffCard, m.label(line, 12.5f < 13 ? 13 : 13, add ? m.onChip : m.sub, add));
           tv.setTypeface(Typeface.MONOSPACE);
-          if (add) tv.setBackground(m.shape(m.chip, 6));
-          else tv.setBackground(m.shape(m.raised, 6));
-          m.pad(tv, 8, 3);
-          m.gap(diffCard, 2);
+          tv.setBackground(m.shape(add ? m.chip : m.raised, 8));
+          m.pad(tv, 10, 4);
+          m.gap(diffCard, 3);
         }
       }
     } catch (Exception e) {
-      m.add(diffCard, m.label("Unable to read text diff: " + m.error(e), 13, m.sub, false));
+      m.add(diffCard, m.label(m.error(e), 14, m.sub, false));
     }
+  }
+
+  private LinearLayout diffFileCard(String header, String sizeLabel, Runnable openFile) {
+    LinearLayout card = m.col();
+    m.pad(card, 14, 12);
+    m.add(card, m.one(header, 12, m.accent, true));
+    m.gap(card, 3);
+    LinearLayout bottom = m.add(card, m.row());
+    bottom.setGravity(Gravity.CENTER_VERTICAL);
+    m.put(bottom, m.one(sizeLabel, 15, m.fg, true), 0, WRAP, 1);
+    m.put(bottom, m.icon(ic_open_in_new, m.sub), 17, 17, 0);
+    m.touch(card, m.panel, 18, openFile);
+    Motion.press(card, .97f);
+    return card;
   }
 }

@@ -20,7 +20,7 @@ final class Preferences {
   Dialog owner;
   int screen = -1;
   boolean refreshOnClose;
-  final int[] scrollPositions = new int[26];
+  final int[] scrollPositions = new int[27];
   int viewerType;
 
   final Feedback feedback;
@@ -178,7 +178,9 @@ final class Preferences {
                           ? 19
                           : screen >= 15 && screen <= 18
                               ? 14
-                              : screen == 13 ? 3 : screen == 8 || screen == 9 ? 5 : 0);
+                              : screen == 13
+                                  ? 3
+                                  : screen == 8 || screen == 9 || screen == 26 ? 5 : 0);
   }
 
   void group(String title) {
@@ -597,7 +599,8 @@ final class Preferences {
                     "Start page",
                     "Choose start folder",
                     m.getString(R.string.advanced),
-                    m.getString(R.string.language)
+                    m.getString(R.string.language),
+                    "Selection bar"
                   }
                   [page],
               20,
@@ -782,7 +785,8 @@ final class Preferences {
           m.navx.toggle(box, "dockLabels", "Label the current page", true);
           m.navx.toggle(box, "dockSwipe", "Slide between sections", true);
           group("Arrange buttons");
-          link(ic_home, "Main navigation", 3, 8);
+          link(ic_home, "Main navigation", 1, 8);
+          link(ic_check_box, "Selection bar", 2, 26);
           group("Folder navigation");
           m.navx.toggle(box, "tabs", "Show tab bar", true);
           m.navx.toggle(box, "closeTab", "Show tab close buttons", true);
@@ -870,6 +874,9 @@ final class Preferences {
           m.navx.preferences(box);
           group("Lilac Videos");
           VideoSettings.draw(m, box, box);
+          break;
+        case 26:
+          new BarEditor(this, 2).show();
           break;
         default:
           configure(page == 9);

@@ -406,6 +406,11 @@ public class Main extends Activity {
       providers.current = new CloudFolder(this, state.getParcelable("cloud"));
       providers.current.restore(state);
     }
+    if (state != null && state.getBoolean("compareOpen")) {
+      FolderCompare.Result retainedCompare =
+          retained instanceof Rotation ? ((Rotation) retained).compareResult : null;
+      FolderCompare.restore(this, state, retainedCompare);
+    }
     if (state != null && state.containsKey("media")) {
       File media = new File(state.getString("media"));
       if (all && valid(media) && media.isFile()) {
@@ -414,6 +419,9 @@ public class Main extends Activity {
         open(media);
         resumeAt = 0;
         autoplay = true;
+        if (activeCompare != null && activeCompare.suspendedForViewer && dialog != null) {
+          activeCompare.watchViewerUntilReturn(dialog);
+        }
         if (state.containsKey("videoOptions") && dialog instanceof MediaStage) {
           MediaStage stage = (MediaStage) dialog;
           VideoSettings.show(stage);
@@ -462,6 +470,7 @@ public class Main extends Activity {
         b.putBoolean("autoplay", stage.movie.savedPlaying);
       }
     }
+    if (activeCompare != null) activeCompare.saveState(b);
     if (navx.other != null) b.putString("other", navx.other.getPath());
     if (providers.current != null && dialog == providers.current.dialog) providers.current.save(b);
     b.putBoolean("searchRecursive", tools.recursive);
@@ -2535,6 +2544,13 @@ public class Main extends Activity {
       }
     }
     option(items, ic_edit, "Rename", () -> renameFile(target));
+    if (!Dock.contains(Dock.selectionOrder(this), 23)) {
+      option(
+          items,
+          ic_folder_zip_fill,
+          Modules.installed(this, Modules.ARCHIVES) ? "Create archive…" : "Compress to ZIP",
+          () -> compress(one));
+    }
     option(items, ic_tag_outline, "Tags", () -> organize.edit(one));
     option(items, ic_content_copy, "Copy path", () -> tools.copyPath(target));
     option(items, ic_info, "Details", () -> showFileDetails(target));
@@ -3196,7 +3212,7 @@ public class Main extends Activity {
     } else if (Modules.installed(this, Modules.COMPARE)) {
       option(l, ic_compare_arrows, "Compare folder…", () -> FolderCompare.open(this, f));
     }
-    if (!fromDock)
+    if (!fromDock || !Dock.contains(Dock.selectionOrder(this), 23))
       option(
           l,
           ic_folder_zip_fill,
@@ -3743,6 +3759,7 @@ public class Main extends Activity {
   Deletion deletion;
   DeleteBanner banner;
   Duplicates comparing;
+  FolderCompare activeCompare;
 
   TextView noticeText;
   final Runnable hideStatus = () -> noticeText.setVisibility(View.GONE);
@@ -3750,17 +3767,20 @@ public class Main extends Activity {
   static final class Rotation {
     final File dir;
     final List<File> selected;
+    final FolderCompare.Result compareResult;
 
     Rotation(Main m) {
       dir = m.dir;
       selected = new ArrayList<>(m.selected);
+      compareResult = m.activeCompare != null ? m.activeCompare.result : null;
     }
   }
 
   @Override
   public Object onRetainNonConfigurationInstance() {
     if (deletion != null && deletion.owner == this) deletion.owner = null;
-    if (deletion == null && !selected.isEmpty() && page != 6) return new Rotation(this);
+    if (deletion == null && (!selected.isEmpty() && page != 6 || activeCompare != null))
+      return new Rotation(this);
     return deletion;
   }
 

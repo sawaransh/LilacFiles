@@ -146,6 +146,13 @@ final class Tools {
   void populateBatch(LinearLayout l, List<File> files, boolean compact) {
     if (!compact) m.hint(l, "Organize");
     m.option(l, ic_edit, "Batch rename", () -> rename(files, "File"));
+    if (!Dock.contains(Dock.selectionOrder(m), 23)) {
+      m.option(
+          l,
+          ic_folder_zip_fill,
+          Modules.installed(m, Modules.ARCHIVES) ? "Create archive…" : "Compress to ZIP",
+          () -> m.compress(files));
+    }
     m.option(l, ic_tag_outline, "Tags", () -> m.organize.edit(files));
     m.option(l, ic_content_copy, "Copy path", () -> copyPaths(files));
     if (Modules.installed(m, Modules.PDF)) {

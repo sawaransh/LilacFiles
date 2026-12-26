@@ -10,27 +10,55 @@ import java.util.*;
 final class BarEditor {
   final Preferences screen;
   final Main m;
-  final boolean tools;
+  final int mode; // 0 = Main navigation, 1 = Browse tools, 2 = Selection bar
   final LinearLayout list;
   final ArrayList<Integer> enabled = new ArrayList<>();
 
   BarEditor(Preferences screen, boolean tools) {
+    this(screen, tools ? 1 : 0);
+  }
+
+  BarEditor(Preferences screen, int mode) {
     this.screen = screen;
     this.m = screen.m;
-    this.tools = tools;
+    this.mode = mode;
     list = m.col();
-    for (int id : Dock.order(m, tools)) enabled.add(id);
+    int[] initial =
+        mode == 2 ? Dock.selectionOrder(m) : Dock.order(m, mode == 1);
+    for (int id : initial) enabled.add(id);
+  }
+
+  private int[] choices() {
+    return mode == 2 ? Dock.allFileActions : mode == 1 ? Dock.allTools : Dock.mainDestinations;
+  }
+
+  private int[] defaults() {
+    return mode == 2 ? Dock.fileActions : mode == 1 ? Dock.browse : Dock.mainDestinations;
+  }
+
+  private String prefKey() {
+    return mode == 2 ? "selectionLayout" : Dock.key(mode == 1);
+  }
+
+  private int screenId() {
+    return mode == 2 ? 26 : mode == 1 ? 9 : 8;
+  }
+
+  private int maxCount() {
+    return mode == 0 ? Dock.mainDestinations.length : Dock.MAX_TOOLS;
   }
 
   void show() {
     m.hint(
         screen.box,
-        tools
-            ? "Drag the handles to reorder. Choose up to seven tools."
-            : "Drag the handles to reorder. Home and Browse stay available.");
+        mode == 2
+            ? "Drag the handles to reorder selection actions. Choose up to seven buttons."
+            : mode == 1
+                ? "Drag the handles to reorder. Choose up to seven tools."
+                : "Drag the handles to reorder. Home and Browse stay available.");
     m.add(screen.box, list);
     for (int id : enabled) row(list, id, true);
-    int[] choices = tools ? Dock.allTools : Dock.mainDestinations;
+    int[] choices = choices();
     if (enabled.size() < choices.length) screen.group("Available");
     for (int id : choices) if (!enabled.contains(id)) row(screen.box, id, false);
     m.gap(screen.box, 12);
@@ -40,15 +68,15 @@ final class BarEditor {
         3,
         () -> {
           enabled.clear();
-          for (int id : tools ? Dock.browse : Dock.mainDestinations) enabled.add(id);
+          for (int id : defaults()) enabled.add(id);
           save();
         });
   }
 
   void save() {
-    m.prefs.edit().putString(Dock.key(tools), android.text.TextUtils.join(",", enabled)).apply();
+    m.prefs.edit().putString(prefKey(), android.text.TextUtils.join(",", enabled)).apply();
     m.updateFooter(false);
-    screen.show(tools ? 9 : 8);
+    screen.show(screenId());
   }
 
   void row(LinearLayout parent, int id, boolean on) {
@@ -71,20 +99,20 @@ final class BarEditor {
     } else m.gap(line, 12);
     m.put(line, m.icon(Dock.icons[id], on ? m.accent : m.sub), 22, 22, 0);
     m.gap(line, 12);
-    m.put(line, m.one(Dock.labels[id], 15, m.fg, true), 0, WRAP, 1);
+    String title = mode == 2 && id == 4 ? "Move to bin" : Dock.labels[id];
+    m.put(line, m.one(title, 15, m.fg, true), 0, WRAP, 1);
     Switch toggle = m.put(line, new Switch(m), 60, 48, 0);
-    toggle.setContentDescription(Dock.labels[id]);
+    toggle.setContentDescription(title);
     toggle.setChecked(on);
-    boolean required = !tools && (id == 0 || id == 1);
+    boolean required = mode == 0 && (id == 0 || id == 1);
     toggle.setEnabled(!required);
     if (required) return;
     line.setOnClickListener(v -> toggle.performClick());
     toggle.setOnClickListener(
         v -> {
-          if (on && enabled.size() == 1
-              || !on && enabled.size() == (tools ? Dock.MAX_TOOLS : Dock.mainDestinations.length)) {
+          if (on && enabled.size() == 1 || !on && enabled.size() == maxCount()) {
             toggle.setChecked(on);
-            m.toast(on ? "Keep at least one tool" : "Turn off a tool before adding another");
+            m.toast(on ? "Keep at least one button" : "Turn off a button before adding another");
             return;
           }
           if (on) enabled.remove(Integer.valueOf(id));
