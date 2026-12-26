@@ -6,17 +6,17 @@ import android.net.Uri;
 import android.os.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import rikka.shizuku.BinderContainer;
+import moe.shizuku.api.BinderContainer;
 
 /**
- * Zero-dependency Shizuku IPC bridge speaking directly to moe.shizuku.server.IShizukuService
- * and moe.shizuku.server.IRemoteProcess over Android Binder.
+ * Zero-dependency Shizuku IPC bridge speaking directly to moe.shizuku.server.IShizukuService,
+ * moe.shizuku.server.IShizukuApplication, and moe.shizuku.server.IRemoteProcess over Binder.
  */
 public final class ShizukuBridge {
   private static final String SHIZUKU_PKG = "moe.shizuku.privileged.api";
-  private static final String SHIZUKU_AUTHORITY = "moe.shizuku.privileged.api.shizuku";
   private static final String EXTRA_BINDER = "moe.shizuku.privileged.api.intent.extra.BINDER";
   private static final String DESC_SERVICE = "moe.shizuku.server.IShizukuService";
+  private static final String DESC_APP = "moe.shizuku.server.IShizukuApplication";
   private static final String DESC_PROCESS = "moe.shizuku.server.IRemoteProcess";
 
   private static final int TX_GET_VERSION = IBinder.FIRST_CALL_TRANSACTION + 2;
@@ -24,9 +24,12 @@ public final class ShizukuBridge {
   private static final int TX_NEW_PROCESS = IBinder.FIRST_CALL_TRANSACTION + 7;
   private static final int TX_REQUEST_PERMISSION = IBinder.FIRST_CALL_TRANSACTION + 14;
   private static final int TX_CHECK_SELF_PERMISSION = IBinder.FIRST_CALL_TRANSACTION + 15;
-  private static final int TX_ATTACH_APPLICATION = IBinder.FIRST_CALL_TRANSACTION + 17;
+  private static final int TX_ATTACH_APPLICATION_V11 = IBinder.FIRST_CALL_TRANSACTION + 13;
+  private static final int TX_ATTACH_APPLICATION_V13 = IBinder.FIRST_CALL_TRANSACTION + 17;
 
-  private static final int TX_PROC_OUTPUT = IBinder.FIRST_CALL_TRANSACTION + 0;
+  private static final int TX_APP_BIND = IBinder.FIRST_CALL_TRANSACTION + 1;
+  private static final int TX_APP_PERMISSION_RESULT = IBinder.FIRST_CALL_TRANSACTION + 2;
+
   private static final int TX_PROC_INPUT = IBinder.FIRST_CALL_TRANSACTION + 1;
   private static final int TX_PROC_ERROR = IBinder.FIRST_CALL_TRANSACTION + 2;
   private static final int TX_PROC_WAIT_FOR = IBinder.FIRST_CALL_TRANSACTION + 3;
@@ -34,25 +37,57 @@ public final class ShizukuBridge {
 
   private static volatile IBinder serviceBinder;
   private static volatile boolean attached;
+  private static volatile boolean permissionGranted;
+  private static volatile int serverUid = -1;
+  private static volatile int serverVersion = -1;
 
   private static final Binder appCallback =
       new Binder() {
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags)
             throws RemoteException {
-          if (code == IBinder.FIRST_CALL_TRANSACTION + 2
-              || code == IBinder.FIRST_CALL_TRANSACTION + 3) {
+          if (code == TX_APP_BIND) {
+            data.enforceInterface(DESC_APP);
+            if (data.readInt() != 0) {
+              Bundle b = Bundle.CREATOR.createFromParcel(data);
+              serverUid = b.getInt("shizuku:attach-reply-uid", -1);
+              serverVersion = b.getInt("shizuku:attach-reply-version", -1);
+              permissionGranted = b.getBoolean("shizuku:attach-reply-permission-granted", false);
+            }
+            return true;
+          }
+          if (code == TX_APP_PERMISSION_RESULT) {
+            data.enforceInterface(DESC_APP);
+            data.readInt(); // requestCode
+            if (data.readInt() != 0) {
+              Bundle b = Bundle.CREATOR.createFromParcel(data);
+              permissionGranted = b.getBoolean("shizuku:request-permission-reply-allowed", false);
+            }
             return true;
           }
           return super.onTransact(code, data, reply, flags);
         }
       };
 
-  static void receiveBinder(IBinder binder) {
-    if (binder != null && binder.pingBinder()) {
-      serviceBinder = binder;
-      attached = false;
+  static void receiveBinder(Context c, IBinder binder) {
+    if (binder == null || !binder.pingBinder()) return;
+    serviceBinder = binder;
+    attached = false;
+    try {
+      binder.linkToDeath(
+          () -> {
+            if (serviceBinder == binder) {
+              serviceBinder = null;
+              attached = false;
+              permissionGranted = false;
+              serverUid = -1;
+              serverVersion = -1;
+            }
+          },
+          0);
+    } catch (Throwable ignored) {
     }
+    if (c != null) ensureAttached(c, binder);
   }
 
   static boolean isInstalled(Context c) {
@@ -70,41 +105,50 @@ public final class ShizukuBridge {
       ensureAttached(c, b);
       return b;
     }
-    try {
-      Bundle reply =
-          c.getContentResolver()
-              .call(Uri.parse("content://" + SHIZUKU_AUTHORITY), "getBinder", null, new Bundle());
-      if (reply != null) {
-        reply.setClassLoader(BinderContainer.class.getClassLoader());
-        BinderContainer container = reply.getParcelable(EXTRA_BINDER);
-        if (container != null && container.binder != null && container.binder.pingBinder()) {
-          serviceBinder = container.binder;
-          attached = false;
-          ensureAttached(c, serviceBinder);
-          return serviceBinder;
-        }
-      }
-    } catch (Throwable ignored) {
-    }
     return null;
   }
 
-  private static void ensureAttached(Context c, IBinder b) {
-    if (attached) return;
+  private static synchronized void ensureAttached(Context c, IBinder b) {
+    if (attached || c == null || b == null) return;
+    if (attachV13(c.getPackageName(), b) || attachV11(c.getPackageName(), b)) {
+      attached = true;
+    }
+  }
+
+  private static boolean attachV13(String pkg, IBinder b) {
     Parcel data = Parcel.obtain();
     Parcel reply = Parcel.obtain();
     try {
       data.writeInterfaceToken(DESC_SERVICE);
       data.writeStrongBinder(appCallback);
       Bundle args = new Bundle();
-      args.putString("shizuku:attach-api-package-name", c.getPackageName());
       args.putInt("shizuku:attach-api-version", 13);
+      args.putString("shizuku:attach-package-name", pkg);
       data.writeInt(1);
       args.writeToParcel(data, 0);
-      b.transact(TX_ATTACH_APPLICATION, data, reply, 0);
+      boolean ok = b.transact(TX_ATTACH_APPLICATION_V13, data, reply, 0);
       reply.readException();
-      attached = true;
-    } catch (Throwable ignored) {
+      return ok;
+    } catch (Throwable e) {
+      return false;
+    } finally {
+      data.recycle();
+      reply.recycle();
+    }
+  }
+
+  private static boolean attachV11(String pkg, IBinder b) {
+    Parcel data = Parcel.obtain();
+    Parcel reply = Parcel.obtain();
+    try {
+      data.writeInterfaceToken(DESC_SERVICE);
+      data.writeStrongBinder(appCallback);
+      data.writeString(pkg);
+      boolean ok = b.transact(TX_ATTACH_APPLICATION_V11, data, reply, 0);
+      reply.readException();
+      return ok;
+    } catch (Throwable e) {
+      return false;
     } finally {
       data.recycle();
       reply.recycle();
@@ -114,13 +158,15 @@ public final class ShizukuBridge {
   static boolean isRunning(Context c) {
     IBinder b = getBinder(c);
     if (b == null) return false;
+    if (serverVersion >= 11) return true;
     Parcel data = Parcel.obtain();
     Parcel reply = Parcel.obtain();
     try {
       data.writeInterfaceToken(DESC_SERVICE);
       b.transact(TX_GET_VERSION, data, reply, 0);
       reply.readException();
-      return reply.readInt() >= 11;
+      serverVersion = reply.readInt();
+      return serverVersion >= 11;
     } catch (Throwable e) {
       return false;
     } finally {
@@ -132,13 +178,15 @@ public final class ShizukuBridge {
   static int getUid(Context c) {
     IBinder b = getBinder(c);
     if (b == null) return -1;
+    if (serverUid >= 0) return serverUid;
     Parcel data = Parcel.obtain();
     Parcel reply = Parcel.obtain();
     try {
       data.writeInterfaceToken(DESC_SERVICE);
       b.transact(TX_GET_UID, data, reply, 0);
       reply.readException();
-      return reply.readInt();
+      serverUid = reply.readInt();
+      return serverUid;
     } catch (Throwable e) {
       return -1;
     } finally {
@@ -150,13 +198,15 @@ public final class ShizukuBridge {
   static boolean hasPermission(Context c) {
     IBinder b = getBinder(c);
     if (b == null) return false;
+    if (permissionGranted) return true;
     Parcel data = Parcel.obtain();
     Parcel reply = Parcel.obtain();
     try {
       data.writeInterfaceToken(DESC_SERVICE);
       b.transact(TX_CHECK_SELF_PERMISSION, data, reply, 0);
       reply.readException();
-      return reply.readInt() != 0;
+      permissionGranted = reply.readInt() != 0;
+      return permissionGranted;
     } catch (Throwable e) {
       return false;
     } finally {
@@ -285,7 +335,7 @@ public final class ShizukuBridge {
 
   /**
    * Receives incoming Shizuku binder via ContentProvider.call("sendBinder") just like
-   * rikka.shizuku.ShizukuProvider, with zero external dependencies.
+   * rikka.shizuku.ShizukuProvider, using Shizuku's wire-compatible moe.shizuku.api.BinderContainer.
    */
   public static final class ReceiverProvider extends ContentProvider {
     @Override
@@ -299,7 +349,7 @@ public final class ShizukuBridge {
         extras.setClassLoader(BinderContainer.class.getClassLoader());
         BinderContainer container = extras.getParcelable(EXTRA_BINDER);
         if (container != null && container.binder != null) {
-          receiveBinder(container.binder);
+          receiveBinder(getContext(), container.binder);
         }
         return new Bundle();
       }

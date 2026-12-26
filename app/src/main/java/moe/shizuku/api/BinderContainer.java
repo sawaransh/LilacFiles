@@ -1,10 +1,10 @@
-package rikka.shizuku;
+package moe.shizuku.api;
 
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.Parcelable;
 
-/** Wire-compatible BinderContainer for receiving Shizuku's IShizukuService IBinder. */
+/** Wire-compatible BinderContainer matching Shizuku server's moe.shizuku.api.BinderContainer. */
 public final class BinderContainer implements Parcelable {
   public final IBinder binder;
 
