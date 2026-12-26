@@ -202,7 +202,7 @@ final class Modules {
             () -> new RemoteBrowser(m).open());
         break;
       case COMPARE:
-        FolderCompare.open(m, folder);
+        FolderCompare.open(m, m.page == 1 && m.valid(m.dir) ? m.dir : null);
         break;
       case SEARCH:
         new SmartSearch(m).open(folder);

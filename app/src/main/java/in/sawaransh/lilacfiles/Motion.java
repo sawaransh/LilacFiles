@@ -28,6 +28,146 @@ final class Motion {
       v.animate().translationX(0).translationY(0).setDuration(190).setInterpolator(EASE).start();
   }
 
+  static void animatePopupOpen(
+      View panel,
+      int startPx,
+      int radiusPx,
+      boolean fromBottom,
+      boolean rtl,
+      java.util.function.Consumer<Animator> tracker) {
+    panel.addOnLayoutChangeListener(
+        new View.OnLayoutChangeListener() {
+          @Override
+          public void onLayoutChange(
+              View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+            v.removeOnLayoutChangeListener(this);
+            int w = r - l, h = b - t;
+            if (!enabled() || w <= 0 || h <= 0) {
+              v.setClipBounds(null);
+              v.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+              return;
+            }
+            int sw = Math.min(w, startPx), sh = Math.min(h, startPx);
+            int sLeft = rtl ? 0 : w - sw;
+            int sRight = rtl ? sw : w;
+            int sTop = fromBottom ? h - sh : 0;
+            int sBottom = fromBottom ? h : sh;
+            final android.graphics.Rect cur = new android.graphics.Rect(sLeft, sTop, sRight, sBottom);
+            v.setClipBounds(null);
+            v.setOutlineProvider(
+                new android.view.ViewOutlineProvider() {
+                  @Override
+                  public void getOutline(View view, android.graphics.Outline outline) {
+                    outline.setRoundRect(cur, radiusPx);
+                  }
+                });
+            v.invalidateOutline();
+            v.setAlpha(0.45f);
+            v.animate().alpha(1f).setDuration(140).setInterpolator(EASE).start();
+
+            ValueAnimator reveal = ValueAnimator.ofFloat(0f, 1f);
+            reveal.setDuration(210);
+            reveal.setInterpolator(EASE);
+            reveal.addUpdateListener(
+                anim -> {
+                  float f = (float) anim.getAnimatedValue();
+                  cur.set(
+                      Math.round(sLeft * (1f - f)),
+                      Math.round(sTop * (1f - f)),
+                      Math.round(sRight + (v.getWidth() - sRight) * f),
+                      Math.round(sBottom + (v.getHeight() - sBottom) * f));
+                  v.invalidateOutline();
+                });
+            reveal.addListener(
+                new AnimatorListenerAdapter() {
+                  @Override
+                  public void onAnimationEnd(Animator animation) {
+                    v.setAlpha(1f);
+                    v.setClipBounds(null);
+                    v.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+                    v.invalidateOutline();
+                    if (tracker != null) tracker.accept(null);
+                  }
+                });
+            if (tracker != null) tracker.accept(reveal);
+            reveal.start();
+          }
+        });
+  }
+
+  static void animatePopupExpand(
+      View panel,
+      View content,
+      int oldH,
+      int radiusPx,
+      boolean fromBottom,
+      java.util.function.Consumer<Animator> tracker) {
+    if (!enabled() || oldH <= 0) {
+      panel.setClipBounds(null);
+      panel.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+      content.setTranslationY(0f);
+      return;
+    }
+    panel.addOnLayoutChangeListener(
+        new View.OnLayoutChangeListener() {
+          @Override
+          public void onLayoutChange(
+              View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+            v.removeOnLayoutChangeListener(this);
+            int newW = r - l, newH = b - t;
+            if (!enabled() || newW <= 0 || newH <= oldH) {
+              v.setClipBounds(null);
+              v.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+              content.setTranslationY(0f);
+              fade(content);
+              return;
+            }
+            final int[] edge = {fromBottom ? (newH - oldH) : oldH};
+            v.setClipBounds(null);
+            v.setOutlineProvider(
+                new android.view.ViewOutlineProvider() {
+                  @Override
+                  public void getOutline(View view, android.graphics.Outline outline) {
+                    if (fromBottom) {
+                      outline.setRoundRect(
+                          0, edge[0], view.getWidth(), view.getHeight(), radiusPx);
+                    } else {
+                      outline.setRoundRect(0, 0, view.getWidth(), edge[0], radiusPx);
+                    }
+                  }
+                });
+            v.invalidateOutline();
+            if (fromBottom) content.setTranslationY(newH - oldH);
+
+            ValueAnimator expand =
+                ValueAnimator.ofInt(fromBottom ? (newH - oldH) : oldH, fromBottom ? 0 : newH);
+            expand.setDuration(225);
+            expand.setInterpolator(EASE);
+            expand.addUpdateListener(
+                anim -> {
+                  int val = (int) anim.getAnimatedValue();
+                  edge[0] = val;
+                  v.invalidateOutline();
+                  if (fromBottom) content.setTranslationY(val);
+                });
+            expand.addListener(
+                new AnimatorListenerAdapter() {
+                  @Override
+                  public void onAnimationEnd(Animator animation) {
+                    content.setTranslationY(0f);
+                    v.setClipBounds(null);
+                    v.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+                    v.invalidateOutline();
+                    if (tracker != null) tracker.accept(null);
+                  }
+                });
+            if (tracker != null) tracker.accept(expand);
+            fade(content);
+            expand.start();
+          }
+        });
+  }
+
   static void press(View view, float scale) {
     if (!enabled()) return;
     StateListAnimator states = new StateListAnimator();

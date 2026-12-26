@@ -581,7 +581,7 @@ final class Dock extends LinearLayout {
         m.go(7);
         break;
       case 14:
-        if (!m.selected.isEmpty()) m.selectionOptions();
+        if (!m.selected.isEmpty()) m.selectionOptions(getChildAt(i));
         else m.options();
         break;
     }

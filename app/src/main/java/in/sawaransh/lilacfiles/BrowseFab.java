@@ -14,8 +14,8 @@ import java.io.File;
 import java.util.*;
 
 /**
- * Expressive floating '+' action button for the Browse tab with a staggered spring
- * speed-dial menu tailored to the active folder context.
+ * Material 3 Expressive floating '+' action button for the Browse tab with a staggered spring
+ * tonal pill menu tailored to the active folder context.
  */
 final class BrowseFab {
   final Main m;
@@ -73,7 +73,7 @@ final class BrowseFab {
       fab.setImageResource(ic_add);
       fab.setContentDescription("Quick actions");
       fab.setTooltipText("Quick actions");
-      fab.setElevation(m.dp(10));
+      fab.setElevation(m.dp(4));
       int size = m.dp(56);
       FrameLayout.LayoutParams lp =
           new FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.END);
@@ -108,12 +108,15 @@ final class BrowseFab {
 
   private void styleFab(boolean active) {
     if (fab == null) return;
-    int bg = active ? m.chip : m.accent;
-    int ink = active ? m.onChip : m.onAccent;
-    GradientDrawable shape = m.shape(bg, 18);
+    int bg = active ? m.dockMotion.surface() : m.dockMotion.highlight;
+    int ink = active ? m.fg : m.dockMotion.onHighlight;
+    int radius = active ? 28 : 17;
+    GradientDrawable shape = m.shape(bg, radius);
     fab.setBackground(
         new RippleDrawable(
-            ColorStateList.valueOf(m.dark ? 0x33ffffff : 0x22000000), shape, m.shape(Color.WHITE, 18)));
+            ColorStateList.valueOf(m.dark ? 0x30ffffff : 0x20000000),
+            shape,
+            m.shape(Color.WHITE, radius)));
     fab.setColorFilter(ink);
     m.pad(fab, 15, 15);
   }
@@ -128,7 +131,7 @@ final class BrowseFab {
     fab.setTranslationY(targetY);
     if (menuCol != null && menuCol.getLayoutParams() instanceof FrameLayout.LayoutParams) {
       FrameLayout.LayoutParams mlp = (FrameLayout.LayoutParams) menuCol.getLayoutParams();
-      int bottom = inset + footerH + gap + m.dp(64);
+      int bottom = inset + footerH + gap + m.dp(66);
       if (mlp.bottomMargin != bottom) {
         mlp.bottomMargin = bottom;
         menuCol.setLayoutParams(mlp);
@@ -180,17 +183,18 @@ final class BrowseFab {
           .scaleY(1.06f)
           .setDuration(240)
           .setInterpolator(new OvershootInterpolator(2.2f))
-          .withEndAction(() -> {
-            if (fab != null) fab.animate().scaleX(1f).scaleY(1f).setDuration(110).start();
-          })
+          .withEndAction(
+              () -> {
+                if (fab != null) fab.animate().scaleX(1f).scaleY(1f).setDuration(110).start();
+              })
           .start();
     } else {
       fab.setRotation(45f);
     }
 
     scrim = new FrameLayout(m);
-    scrim.setBackgroundColor(m.dark ? 0x72000000 : 0x48000000);
-    scrim.setElevation(m.dp(8));
+    scrim.setBackgroundColor(m.amoled() ? 0x62000000 : m.dark ? 0x560e0917 : 0x360e0917);
+    scrim.setElevation(m.dp(4));
     scrim.setClipChildren(false);
     scrim.setClipToPadding(false);
     scrim.setClickable(true);
@@ -200,14 +204,14 @@ final class BrowseFab {
     menuCol.setGravity(Gravity.END);
     menuCol.setClipChildren(false);
     menuCol.setClipToPadding(false);
-    m.pad(menuCol, 8, 8);
+    menuCol.setPadding(m.dp(12), m.dp(8), 0, m.dp(4));
     int inset = m.frame != null ? m.frame.getPaddingBottom() : 0;
     int footerH = m.footer != null ? Math.max(m.dp(68), m.footer.getHeight()) : m.dp(68);
     int gap = m.dock == null || m.dockMotion.fixed == 1 ? m.dp(14) : m.dp(8);
     FrameLayout.LayoutParams mlp =
         new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.END);
-    mlp.setMarginEnd(m.dp(10));
-    mlp.bottomMargin = inset + footerH + gap + m.dp(64);
+    mlp.setMarginEnd(m.dp(18));
+    mlp.bottomMargin = inset + footerH + gap + m.dp(66);
     scrim.addView(menuCol, mlp);
 
     File targetDir = m.valid(m.dir) && m.dir.isDirectory() ? m.dir : m.root;
@@ -217,7 +221,7 @@ final class BrowseFab {
       LinearLayout pill = buildSpeedDialItem(item);
       LinearLayout.LayoutParams itemLp = new LinearLayout.LayoutParams(WRAP, WRAP);
       itemLp.gravity = Gravity.END;
-      if (i < actions.size() - 1) itemLp.bottomMargin = m.dp(10);
+      if (i < actions.size() - 1) itemLp.bottomMargin = m.dp(8);
       menuCol.addView(pill, itemLp);
 
       if (Motion.enabled()) {
@@ -290,21 +294,23 @@ final class BrowseFab {
   private LinearLayout buildSpeedDialItem(ActionItem item) {
     LinearLayout row = m.row();
     row.setGravity(Gravity.CENTER_VERTICAL);
-    GradientDrawable bg = m.shape(m.panel, 24);
-    bg.setStroke(m.dp(1), m.line);
+    int bgCol = item.primary ? m.dockMotion.highlight : m.chip;
+    int inkCol = item.primary ? m.dockMotion.onHighlight : m.onChip;
     row.setBackground(
         new RippleDrawable(
-            ColorStateList.valueOf(m.dark ? 0x26ffffff : 0x16000000), bg, m.shape(Color.WHITE, 24)));
-    row.setElevation(m.dp(5));
-    m.pad(row, 16, 10);
+            ColorStateList.valueOf(m.dark ? 0x30ffffff : 0x20000000),
+            m.shape(bgCol, 26),
+            m.shape(Color.WHITE, 26)));
+    row.setElevation(m.dp(3));
+    row.setMinimumHeight(m.dp(48));
+    m.pad(row, 18, 12);
 
-    TextView label = m.label(item.label, 14, m.fg, true);
-    label.setMaxLines(1);
+    m.put(row, m.icon(item.icon, inkCol), 20, 20, 0);
+    m.gap(row, 11);
+    TextView label = m.one(item.label, 14, inkCol, true);
     m.put(row, label, WRAP, WRAP, 0);
-    m.gap(row, 12);
-    ImageView icon = m.put(row, m.icon(item.icon, item.primary ? m.onAccent : m.accent), 34, 34, 0);
-    icon.setBackground(m.shape(item.primary ? m.accent : m.chip, 17));
-    m.pad(icon, 8, 8);
+    row.setContentDescription(item.label);
+    Motion.press(row, .96f);
 
     row.setOnClickListener(
         v -> {

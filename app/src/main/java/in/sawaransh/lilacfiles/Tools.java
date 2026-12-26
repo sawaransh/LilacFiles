@@ -140,8 +140,11 @@ final class Tools {
   }
 
   void batch(List<File> files) {
-    LinearLayout l = m.sheet("Selection");
-    m.hint(l, "Organize");
+    populateBatch(m.sheet("Selection"), files, false);
+  }
+
+  void populateBatch(LinearLayout l, List<File> files, boolean compact) {
+    if (!compact) m.hint(l, "Organize");
     m.option(l, ic_edit, "Batch rename", () -> rename(files, "File"));
     m.option(l, ic_tag_outline, "Tags", () -> m.organize.edit(files));
     m.option(l, ic_content_copy, "Copy path", () -> copyPaths(files));
@@ -151,12 +154,12 @@ final class Tools {
         if (!f.isFile() || Disk.kind(f) != 0) allImages = false;
         if (!f.isFile() || !Disk.ext(f).equals("pdf")) allPdfs = false;
       }
-      if (allImages || (allPdfs && files.size() >= 2)) m.hint(l, "PDF tools");
+      if (!compact && (allImages || (allPdfs && files.size() >= 2))) m.hint(l, "PDF tools");
       if (allImages) m.option(l, ic_article_fill, "Images to PDF", () -> PdfTools.imagesToPdf(m, files));
       if (allPdfs && files.size() >= 2)
         m.option(l, ic_article_fill, "Merge PDFs", () -> PdfTools.mergePdfs(m, files));
     }
-    m.hint(l, "Selection");
+    if (!compact) m.hint(l, "Selection");
     if (m.page == 0 || m.selectionScope() != null)
       m.option(l, ic_select_all, "Invert selection", this::invert);
     m.option(l, ic_info, "Details", () -> SelectionDetails.show(m, files));

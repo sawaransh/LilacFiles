@@ -18,6 +18,13 @@ import android.widget.*;
  * segmented chips, rounded inputs, and styled switches.
  */
 final class WorkspaceScreen {
+  private static final java.util.Set<Dialog> ACTIVE =
+      java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+  static boolean isWorkspaceDialog(Dialog d) {
+    return d != null && ACTIVE.contains(d);
+  }
+
   final Main m;
   final Dialog dialog;
   final FrameLayout host;
@@ -83,6 +90,7 @@ final class WorkspaceScreen {
         };
 
     m.dialog = dialog;
+    ACTIVE.add(dialog);
     Window w = dialog.getWindow();
     w.setBackgroundDrawable(new ColorDrawable(m.bg));
     w.setDecorFitsSystemWindows(false);
@@ -112,6 +120,7 @@ final class WorkspaceScreen {
 
     dialog.setOnDismissListener(
         d -> {
+          ACTIVE.remove(d);
           if (m.dialog == d) m.dialog = null;
         });
     dialog.show();

@@ -1431,7 +1431,10 @@ public class Main extends Activity {
       // Preserve access to batch operations if More was customized away.
       boolean hasMore = false;
       for (int id : Dock.order(this, true)) if (id == 14) hasMore = true;
-      if (!hasMore) button(selectionBar, ic_more_vert, "Selection options", this::selectionOptions);
+      if (!hasMore) {
+        ImageView more = button(selectionBar, ic_more_vert, "Selection options", () -> {});
+        more.setOnClickListener(this::selectionOptions);
+      }
     }
     showSelectionHeader();
   }
@@ -2357,9 +2360,216 @@ public class Main extends Activity {
   }
 
   void selectionOptions() {
+    View anchor = null;
+    if (dock != null && dock.getChildCount() > 0) {
+      int[] slots = dock.picking ? dock.actions : dock.ids;
+      for (int i = 0; i < Math.min(slots.length, dock.getChildCount()); i++) {
+        if (slots[i] == 14) {
+          anchor = dock.getChildAt(i);
+          break;
+        }
+      }
+    }
+    selectionOptions(anchor);
+  }
+
+  void selectionOptions(View anchor) {
     if (selected.isEmpty()) return;
-    if (selected.size() == 1) menu(selected.iterator().next());
-    else tools.batch(new ArrayList<>(selected));
+    List<File> files = new ArrayList<>(selected);
+    if (SideSheet.landscape(this)) {
+      if (files.size() == 1) {
+        File target = files.get(0);
+        LinearLayout box = sheet(target.getName());
+        selectionSingleItems(box, (ScrollView) box.getParent(), target, true, true, null, null);
+      } else {
+        tools.batch(files);
+      }
+      return;
+    }
+
+    close();
+    ScrollView popupPanel = new ScrollView(this);
+    LinearLayout items = col();
+    pad(items, 6, 6);
+    popupPanel.setBackground(shape(panel, 23));
+    popupPanel.setClipToOutline(true);
+    popupPanel.setClickable(true);
+    popupPanel.setElevation(dp(12));
+    popupPanel.setScrollbarFadingEnabled(false);
+    popupPanel.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+    popupPanel.setVerticalFadingEdgeEnabled(true);
+    popupPanel.setFadingEdgeLength(dp(24));
+    popupPanel.addView(items);
+
+    Rect bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
+    int winW = bounds.width() > 0 ? bounds.width() : getResources().getDisplayMetrics().widthPixels;
+    int winH =
+        bounds.height() > 0 ? bounds.height() : getResources().getDisplayMetrics().heightPixels;
+    boolean rtl = frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+    int[] pos = new int[2];
+    boolean hasAnchor = anchor != null && anchor.isAttachedToWindow() && anchor.getWidth() > 0;
+    if (hasAnchor) anchor.getLocationInWindow(pos);
+    boolean fromTop = hasAnchor && pos[1] < winH / 2;
+
+    final android.animation.Animator[] popupReveal = {null};
+    Dialog popupDialog =
+        new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar) {
+          @Override
+          public void cancel() {
+            if (popupReveal[0] != null) {
+              popupReveal[0].cancel();
+              popupReveal[0] = null;
+            }
+            if (!Motion.enabled() || !popupPanel.isLaidOut()) {
+              super.cancel();
+              return;
+            }
+            popupPanel.setPivotX(rtl ? 0 : popupPanel.getWidth());
+            popupPanel.setPivotY(fromTop ? 0 : popupPanel.getHeight());
+            popupPanel
+                .animate()
+                .alpha(0f)
+                .scaleX(0.92f)
+                .scaleY(0.92f)
+                .setDuration(135)
+                .setInterpolator(Motion.EASE)
+                .withEndAction(
+                    () -> {
+                      if (dialog == this) close();
+                      else dismiss();
+                    })
+                .start();
+          }
+        };
+    dialog = popupDialog;
+
+    FrameLayout overlay = new FrameLayout(this);
+    overlay.setOnClickListener(v -> popupDialog.cancel());
+
+    int popupW = Math.min(winW - dp(24), dp(244));
+    FrameLayout.LayoutParams params =
+        new FrameLayout.LayoutParams(
+            popupW, WRAP, Gravity.END | (fromTop ? Gravity.TOP : Gravity.BOTTOM));
+    int footerH = Math.max(dp(68), footer != null ? footer.getHeight() : 0);
+    if (fromTop) {
+      params.topMargin = pos[1] + anchor.getHeight() + dp(6);
+      params.bottomMargin = frame.getPaddingBottom() + footerH + dp(12);
+    } else {
+      int dockClearance =
+          hasAnchor && pos[1] > 0
+              ? (winH - pos[1] + dp(10))
+              : (frame.getPaddingBottom() + footerH + dp(12));
+      params.bottomMargin = Math.max(dp(76), dockClearance);
+      int headerH =
+          selectionBar != null && selectionBar.getHeight() > 0 ? selectionBar.getHeight() : dp(56);
+      params.topMargin = Math.max(dp(64), frame.getPaddingTop() + headerH + dp(10));
+    }
+    int rawEnd = hasAnchor ? (rtl ? pos[0] : winW - pos[0] - anchor.getWidth()) : dp(14);
+    params.setMarginEnd(
+        Math.max(dp(12), Math.min(Math.max(dp(12), winW - popupW - dp(12)), rawEnd)));
+    overlay.addView(popupPanel, params);
+
+    if (files.size() == 1) {
+      selectionSingleItems(
+          items, popupPanel, files.get(0), false, fromTop, popupDialog::cancel, popupReveal);
+    } else if (page == 3) {
+      option(items, ic_history, "Restore", () -> restore(files));
+      option(items, ic_delete_forever, "Delete permanently", () -> remove(files, true));
+      option(items, ic_select_all, "Invert selection", tools::invert);
+      option(items, ic_info, "Details", () -> SelectionDetails.show(this, files));
+    } else {
+      tools.populateBatch(items, files, true);
+    }
+
+    Window w = popupDialog.getWindow();
+    w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+    w.setWindowAnimations(0);
+    w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+    w.setDecorFitsSystemWindows(false);
+    popupDialog.setContentView(overlay);
+    w.setLayout(MATCH, MATCH);
+    popupDialog.setOnDismissListener(
+        closed -> {
+          if (popupReveal[0] != null) {
+            popupReveal[0].cancel();
+            popupReveal[0] = null;
+          }
+          if (closed == dialog) dialog = null;
+        });
+    popupDialog.show();
+    systemBars(w);
+    Motion.animatePopupOpen(
+        popupPanel, dp(42), dp(23), !fromTop, rtl, anim -> popupReveal[0] = anim);
+  }
+
+  private void selectionSingleItems(
+      LinearLayout items,
+      ScrollView popupPanel,
+      File target,
+      boolean hasHeader,
+      boolean fromTop,
+      Runnable dismissPopup,
+      android.animation.Animator[] popupReveal) {
+    List<File> one = Collections.singletonList(target);
+    if (page == 3) {
+      populateMenu(items, target);
+      return;
+    }
+    if (!target.isDirectory()) {
+      if (Disk.ext(target).equals("apk")) {
+        option(items, ic_android, "Install app", () -> installApk(target));
+      }
+      option(items, ic_open_in_new, "Open with", () -> external(target, false));
+    } else {
+      option(
+          items,
+          ic_tab,
+          "Open in new tab",
+          () -> {
+            tabs.add(target);
+            tab = tabs.size() - 1;
+            openDir(target);
+          });
+      if (Modules.installed(this, Modules.COMPARE)) {
+        option(items, ic_compare_arrows, "Compare folder…", () -> FolderCompare.open(this, target));
+      }
+    }
+    option(items, ic_edit, "Rename", () -> renameFile(target));
+    option(items, ic_tag_outline, "Tags", () -> organize.edit(one));
+    option(items, ic_content_copy, "Copy path", () -> tools.copyPath(target));
+    option(items, ic_info, "Details", () -> showFileDetails(target));
+    optionRow(
+        items,
+        ic_more_horiz,
+        "All file actions",
+        () -> {
+          int oldH = popupPanel.getHeight();
+          if (popupReveal != null && popupReveal[0] != null) {
+            popupReveal[0].cancel();
+            popupReveal[0] = null;
+          }
+          popupPanel.setClipBounds(null);
+          popupPanel.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+          items.removeAllViews();
+          if (!hasHeader && dismissPopup != null) {
+            optionRow(items, ic_close, "Close actions", dismissPopup);
+          }
+          populateMenu(items, target);
+          popupPanel.scrollTo(0, 0);
+          if (hasHeader) {
+            Motion.fade(items);
+          } else {
+            Motion.animatePopupExpand(
+                popupPanel,
+                items,
+                oldH,
+                dp(23),
+                !fromTop,
+                anim -> {
+                  if (popupReveal != null) popupReveal[0] = anim;
+                });
+          }
+        });
   }
 
   void close() {
@@ -2994,60 +3204,7 @@ public class Main extends Activity {
           () -> compress(one));
 
     hint(l, "Info");
-    option(
-        l,
-        ic_info,
-        "Details",
-        () -> {
-          if (f.isDirectory()) {
-            SelectionDetails.show(this, one);
-            return;
-          }
-          LinearLayout info = sheet(f.getName());
-          Dialog owner = dialog;
-          TextView bodyText =
-              add(
-                  info,
-                  label(
-                      Reader.mime(f)
-                          + "   ·   "
-                          + size(f.length())
-                          + "\n\n"
-                          + f.getPath()
-                          + "\n\nModified "
-                          + java.text.DateFormat.getDateTimeInstance()
-                              .format(new Date(f.lastModified())),
-                      14,
-                      sub,
-                      false));
-          pad(bodyText, 9, 9);
-          bodyText.setLineSpacing(dp(3), 1);
-          option(info, ic_folder_open, "Show in folder", () -> openDir(f.getParentFile()));
-          if (Modules.installed(this, Modules.SEARCH)) {
-            images.submit(
-                () -> {
-                  try {
-                    FileTypeDetector.Result det = FileTypeDetector.detect(f);
-                    ui.post(
-                        () -> {
-                          if (dialog != owner) return;
-                          String extra =
-                              "\n\nDetected header: "
-                                  + det.label
-                                  + (!det.extensionMatches
-                                      ? " (extension ."
-                                          + Disk.ext(f)
-                                          + " does not match ."
-                                          + det.extension
-                                          + ")"
-                                      : "");
-                          bodyText.setText(bodyText.getText() + extra);
-                        });
-                  } catch (Exception ignored) {
-                  }
-                });
-          }
-        });
+    option(l, ic_info, "Details", () -> showFileDetails(f));
     if (dialog instanceof MediaStage) {
       MediaStage stage = (MediaStage) dialog;
       optionRow(
@@ -3059,6 +3216,57 @@ public class Main extends Activity {
             stage.confirmDelete();
           });
     } else if (!fromDock) option(l, ic_delete, "Move to bin", () -> remove(one, false));
+  }
+
+  void showFileDetails(File f) {
+    if (f.isDirectory()) {
+      SelectionDetails.show(this, Collections.singletonList(f));
+      return;
+    }
+    LinearLayout info = sheet(f.getName());
+    Dialog owner = dialog;
+    TextView bodyText =
+        add(
+            info,
+            label(
+                Reader.mime(f)
+                    + "   ·   "
+                    + size(f.length())
+                    + "\n\n"
+                    + f.getPath()
+                    + "\n\nModified "
+                    + java.text.DateFormat.getDateTimeInstance()
+                        .format(new Date(f.lastModified())),
+                14,
+                sub,
+                false));
+    pad(bodyText, 9, 9);
+    bodyText.setLineSpacing(dp(3), 1);
+    option(info, ic_folder_open, "Show in folder", () -> openDir(f.getParentFile()));
+    if (Modules.installed(this, Modules.SEARCH)) {
+      images.submit(
+          () -> {
+            try {
+              FileTypeDetector.Result det = FileTypeDetector.detect(f);
+              ui.post(
+                  () -> {
+                    if (dialog != owner) return;
+                    String extra =
+                        "\n\nDetected header: "
+                            + det.label
+                            + (!det.extensionMatches
+                                ? " (extension ."
+                                    + Disk.ext(f)
+                                    + " does not match ."
+                                    + det.extension
+                                    + ")"
+                                : "");
+                    bodyText.setText(bodyText.getText() + extra);
+                  });
+            } catch (Exception ignored) {
+            }
+          });
+    }
   }
 
   void toggleHideFile(File f) {

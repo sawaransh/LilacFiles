@@ -5070,12 +5070,135 @@ public class RunTest {
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
     android.widget.ScrollView panel = (android.widget.ScrollView) stage.menu.getChildAt(0);
     Assert.assertNull(panel.getClipBounds());
+    int beforeH = panel.getHeight();
     click(m, "All file actions");
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
     Assert.assertNull(panel.getClipBounds());
     Assert.assertTrue(panel.getClipToOutline());
+    Assert.assertTrue(panel.getHeight() >= beforeH);
     Assert.assertTrue(panel.getBottom() <= stage.bottom.getTop());
     Assert.assertNotNull(action(stage.menu, "Copy path"));
     Assert.assertNotNull(action(stage.menu, "Details"));
+  }
+
+  @Test
+  public void folderCompareKeepsWorkspaceWhenPickingOrCancelingFolders() throws Exception {
+    Main m = start();
+    File alpha = new File(m.root, "Alpha");
+    File beta = new File(m.root, "Beta");
+    Assert.assertTrue(alpha.mkdirs());
+    Assert.assertTrue(beta.mkdirs());
+    java.nio.file.Files.writeString(new File(alpha, "shared.txt").toPath(), "v1");
+    java.nio.file.Files.writeString(new File(beta, "shared.txt").toPath(), "v2");
+    java.nio.file.Files.writeString(new File(alpha, "only_a.txt").toPath(), "a");
+
+    // Launch from Toolbox tab to verify we never drop back to Home or lose the Compare workspace.
+    m.go(7);
+    Modules.launchTool(m, Modules.COMPARE);
+    idle();
+    android.app.Dialog workspaceDialog = m.dialog;
+    Assert.assertNotNull(workspaceDialog);
+    Assert.assertTrue(WorkspaceScreen.isWorkspaceDialog(workspaceDialog));
+
+    // Pick Folder 1 via overlay folder picker
+    click(m, "Choose Folder 1");
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertNotSame(workspaceDialog, m.dialog);
+    click(m, "Alpha");
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    click(m, "Select");
+    idle();
+    Assert.assertSame(workspaceDialog, m.dialog);
+    Assert.assertTrue(workspaceDialog.isShowing());
+
+    // Open Folder 2 picker and cancel — workspace must remain active
+    click(m, "Choose Folder 2");
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    m.dialog.dismiss();
+    idle();
+    Assert.assertSame(workspaceDialog, m.dialog);
+    Assert.assertTrue(workspaceDialog.isShowing());
+
+    // Pick Folder 2 and verify comparison results render inside the workspace
+    click(m, "Choose Folder 2");
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    click(m, "Beta");
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    click(m, "Select");
+    m.images.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertSame(workspaceDialog, m.dialog);
+    java.util.ArrayList<View> matches = new java.util.ArrayList<>();
+    workspaceDialog
+        .getWindow()
+        .getDecorView()
+        .findViewsWithText(matches, "shared.txt", View.FIND_VIEWS_WITH_TEXT);
+    Assert.assertFalse(matches.isEmpty());
+    m.close();
+  }
+
+  @Test
+  public void selectionMoreUsesFloatingPopupAndExpandsAllActions() throws Exception {
+    Main m = start();
+    File doc = new File(m.root, "Notes.txt");
+    java.nio.file.Files.writeString(doc.toPath(), "hello");
+    m.openDir(m.root);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    m.toggle(doc);
+    idle();
+
+    m.selectionOptions();
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+    Assert.assertNotNull(m.dialog);
+    ViewGroup overlay =
+        (ViewGroup) ((ViewGroup) m.dialog.getWindow().getDecorView()).findViewById(android.R.id.content);
+    android.widget.FrameLayout host = (android.widget.FrameLayout) overlay.getChildAt(0);
+    android.widget.ScrollView popup = (android.widget.ScrollView) host.getChildAt(0);
+    Assert.assertTrue(popup.getClipToOutline());
+    Assert.assertNull(popup.getClipBounds());
+    Assert.assertTrue(popup.getWidth() <= m.dp(250));
+    int compactHeight = popup.getHeight();
+    Assert.assertNotNull(action(popup, "Rename"));
+    Assert.assertNotNull(action(popup, "All file actions"));
+
+    click(m, "All file actions");
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+    Assert.assertNull(popup.getClipBounds());
+    Assert.assertTrue(popup.getHeight() > compactHeight);
+    Assert.assertNotNull(action(popup, "Hex viewer"));
+    Assert.assertNotNull(action(popup, "Checksums"));
+    m.close();
+  }
+
+  @Test
+  public void browseFabRendersMaterialTonalPillsAndLaunchesCompare() throws Exception {
+    Main m = start();
+    File projects = new File(m.root, "Projects");
+    Assert.assertTrue(projects.mkdirs());
+    m.openDir(projects);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+
+    Assert.assertNotNull(m.browseFab.fab);
+    Assert.assertEquals(View.VISIBLE, m.browseFab.fab.getVisibility());
+    m.browseFab.toggle();
+    idle();
+    Assert.assertTrue(m.browseFab.isOpen());
+    Assert.assertNotNull(m.browseFab.menuCol);
+    Assert.assertTrue(m.browseFab.menuCol.getChildCount() >= 4);
+
+    View compareAction = action(m.browseFab.menuCol, "Compare folder");
+    Assert.assertNotNull(compareAction);
+    compareAction.performClick();
+    idle();
+    Assert.assertFalse(m.browseFab.isOpen());
+    Assert.assertTrue(WorkspaceScreen.isWorkspaceDialog(m.dialog));
+    m.close();
   }
 }

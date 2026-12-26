@@ -25,7 +25,7 @@ final class MediaStage extends Dialog {
   FrameLayout menu;
   View sidePanel;
   ScrollView videoOptions;
-  android.animation.ObjectAnimator menuReveal;
+  android.animation.Animator menuReveal;
   boolean visible = true, closing;
   final Runnable hideNotice;
   static final int WHITE = 0xffffffff;
@@ -291,35 +291,13 @@ final class MediaStage extends Dialog {
     menu.addView(panel, params);
     root.addView(menu, new FrameLayout.LayoutParams(MATCH, MATCH));
     fileItems(items, panel, false);
-    panel.addOnLayoutChangeListener(
-        new View.OnLayoutChangeListener() {
-          public void onLayoutChange(
-              View v, int l, int t, int r, int b, int a, int c, int d, int e) {
-            v.removeOnLayoutChangeListener(this);
-            if (!Motion.enabled()) return;
-            int w = v.getWidth(), h = v.getHeight(), start = m.dp(42);
-            Rect small = new Rect(rtl ? 0 : w - start, 0, rtl ? start : w, start);
-            v.setClipBounds(small);
-            android.animation.ObjectAnimator reveal =
-                android.animation.ObjectAnimator.ofObject(
-                    v,
-                    "clipBounds",
-                    new android.animation.RectEvaluator(),
-                    small,
-                    new Rect(0, 0, w, h));
-            reveal.setInterpolator(Motion.EASE);
-            reveal.setDuration(210);
-            reveal.addListener(
-                new android.animation.AnimatorListenerAdapter() {
-                  public void onAnimationEnd(android.animation.Animator animation) {
-                    v.setClipBounds(null);
-                    if (menuReveal == animation) menuReveal = null;
-                  }
-                });
-            menuReveal = reveal;
-            reveal.start();
-          }
-        });
+    Motion.animatePopupOpen(
+        panel,
+        m.dp(42),
+        m.dp(23),
+        false,
+        rtl,
+        anim -> menuReveal = anim);
   }
 
   void fileItems(LinearLayout items, ScrollView panel, boolean hasHeader) {
@@ -375,16 +353,19 @@ final class MediaStage extends Dialog {
         ic_more_horiz,
         "All file actions",
         () -> {
+          int oldH = panel.getHeight();
           if (menuReveal != null) {
             menuReveal.cancel();
             menuReveal = null;
           }
           panel.setClipBounds(null);
+          panel.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
           items.removeAllViews();
           if (!hasHeader) m.optionRow(items, ic_close, "Close actions", this::hideMenu);
           m.populateMenu(items, target);
           panel.scrollTo(0, 0);
-          Motion.fade(items);
+          if (hasHeader) Motion.fade(items);
+          else Motion.animatePopupExpand(panel, items, oldH, m.dp(23), false, anim -> menuReveal = anim);
         });
   }
 
