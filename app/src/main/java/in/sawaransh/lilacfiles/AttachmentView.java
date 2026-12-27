@@ -306,6 +306,39 @@ final class AttachmentView {
         });
   }
 
+  private int sectionIndex;
+
+  private void showSections(ScrollView scroll, TextView content, java.util.List<OfficePreview.Section> sections) {
+    if (sections.isEmpty()) {
+      content.setText("No readable content. Try Open with.");
+      return;
+    }
+    LinearLayout bar = a.row();
+    ImageButton previous = a.button(bar, ic_chevron_left, "Previous section", () -> {});
+    TextView title = a.text(bar, "", 15, a.accent);
+    title.setGravity(Gravity.CENTER);
+    ImageButton next = a.button(bar, ic_chevron_right, "Next section", () -> {});
+    java.util.function.IntConsumer change = index -> {
+      if (index < 0 || index >= sections.size()) return;
+      OfficePreview.Section part = sections.get(index);
+      title.setText(part.title + "   ·   " + (index+1) + " / " + sections.size());
+      previous.setEnabled(index>0);
+      next.setEnabled(index+1<sections.size());
+      previous.setAlpha(previous.isEnabled()?1f:.35f);
+      next.setAlpha(next.isEnabled()?1f:.35f);
+      content.setTypeface(part.csv == null ? Typeface.DEFAULT : Typeface.MONOSPACE);
+      content.setText(part.text.trim().isEmpty() ? "No readable text here. Try Open with." : part.text);
+      scroll.scrollTo(0,0);
+      Motion.enter(content, a.dp(16)*Integer.compare(index,sectionIndex),0);
+      Motion.fade(title);
+      sectionIndex = index;
+    };
+    previous.setOnClickListener(v -> change.accept(sectionIndex-1));
+    next.setOnClickListener(v -> change.accept(sectionIndex+1));
+    if (sections.size()==1) bar.setVisibility(View.GONE);
+    change.accept(0);
+  }
+
   void details() {
     if (a.uri != null && a.header.getChildCount() == 3)
       a.button(a.header, ic_open_in_new, "Open with", a::openWith);
@@ -321,7 +354,7 @@ final class AttachmentView {
             + "\n"
             + a.type
             + "\n\nNo built-in preview for this format. Try Open with or save a copy.");
-    if (a.type.contains("openxmlformats") || Disk.ext(new File(a.name)).matches("docx|pptx|xlsx")) {
+    if (a.type.contains("openxmlformats") || Documents.preview(new File(a.name))) {
       content.setText("Preparing text preview…");
       a.io.execute(
           () -> {
@@ -329,14 +362,8 @@ final class AttachmentView {
                 a.uri == null
                     ? new FileInputStream(a.file)
                     : a.getContentResolver().openInputStream(a.uri)) {
-              String value = OfficePreview.read(in);
-              a.post(
-                  () ->
-                      content.setText(
-                          value.isEmpty()
-                              ? "No readable text found. The document may be empty, encrypted or"
-                                  + " damaged. Try Open with."
-                              : "Text preview\n\n" + value));
+              java.util.List<OfficePreview.Section> parts = OfficePreview.sections(in);
+              a.post(() -> showSections(scroll, content, parts));
             } catch (Exception | OutOfMemoryError e) {
               a.post(
                   () ->

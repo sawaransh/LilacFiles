@@ -73,7 +73,8 @@ final class DockMotion {
 
   private void inset(View view) {
     // Keep the last row reachable, including when the bar slides back into view.
-    view.setPadding(0, 0, 0, Math.round(m.dp(82) * (1 - fixed)));
+    int quickActions = m.page == 1 && view instanceof FastScroll.Grid ? m.dp(80) : 0;
+    view.setPadding(0, 0, 0, quickActions + Math.round(m.dp(82) * (1 - fixed)));
   }
 
   void layout() {

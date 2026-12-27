@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.20](https://github.com/sawaransh/LilacFiles/releases/tag/v2.5.20) · 2026-12-27
+
+- Choose **View document** from a file’s menu to read Office and OpenDocument text. Move between slides and XLSX sheets with animated controls.
+- **Convert** saves new files beside the original. Export document text to PDF or TXT, XLSX worksheets to CSV, images to JPEG, PNG, WebP or PDF, and PDF pages to PNG.
+- Copy compatible video and AAC tracks into MP4 or extract AAC audio to M4A. Use **Open with** for other codecs or full document formatting.
+- Scroll the last Browse row above the quick actions button.
+
 ## [2.5.19](https://github.com/sawaransh/LilacFiles/releases/tag/v2.5.19) · 2026-12-27
 
 ### Instant cold-start Home hydration, home screen shortcuts, PT-BR localization and folder picker fix

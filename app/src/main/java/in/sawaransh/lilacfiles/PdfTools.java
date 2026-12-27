@@ -122,7 +122,7 @@ final class PdfTools {
         () -> m.reveal(folder));
   }
 
-  private static void toImages(Main m, File pdf) {
+  static void toImages(Main m, File pdf) {
     File folder = pdf.getParentFile();
     File[] outDir = new File[1];
     m.transfer(
@@ -137,16 +137,21 @@ final class PdfTools {
             count = renderer.getPageCount();
             for (int i = 0; i < count; i++) {
               try (PdfRenderer.Page page = renderer.openPage(i)) {
-                int w = Math.max(1, page.getWidth() * 2);
-                int h = Math.max(1, page.getHeight() * 2);
+                float scale = Math.min(2f, 3000f / Math.max(page.getWidth(), page.getHeight()));
+                int w = Math.max(1, Math.round(page.getWidth() * scale));
+                int h = Math.max(1, Math.round(page.getHeight() * scale));
                 Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                 bmp.eraseColor(Color.WHITE);
                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
                 File png = new File(dest, String.format(Locale.US, "page-%03d.png", i + 1));
                 try (OutputStream out = new FileOutputStream(png)) {
-                  bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+                  Disk.check(bmp.compress(Bitmap.CompressFormat.PNG, 100, out), "Cannot export page");
+                } catch (IOException failure) {
+                  png.delete();
+                  throw failure;
+                } finally {
+                  bmp.recycle();
                 }
-                bmp.recycle();
               }
               Disk.checkpoint(1);
             }

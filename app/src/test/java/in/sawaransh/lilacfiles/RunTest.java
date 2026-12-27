@@ -4039,6 +4039,39 @@ public class RunTest {
     Assert.assertNull(action(m.settingsUi.box, "Vibrate on selection"));
   }
 
+  private static ByteArrayInputStream officeZip(String... entries) throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(out)) {
+      for (int i = 0; i < entries.length; i += 2) {
+        zip.putNextEntry(new java.util.zip.ZipEntry(entries[i]));
+        zip.write(entries[i + 1].getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        zip.closeEntry();
+      }
+    }
+    return new ByteArrayInputStream(out.toByteArray());
+  }
+
+  @Test
+  public void officeSheetsPreserveGapsAndQuotedValues() throws Exception {
+    var sections = OfficePreview.sections(officeZip(
+        "xl/sharedStrings.xml", "<sst><si><t>A,\"B\"</t></si></sst>",
+        "xl/worksheets/sheet1.xml",
+        "<sheet><row r='2'><c r='B2' t='s'><v>0</v></c><c r='D2'><v>42</v></c></row></sheet>"));
+    Assert.assertEquals("\r\n,\"A,\"\"B\"\"\",,\"42\"\r\n", sections.get(0).csv);
+    Assert.assertEquals("Hello world", OfficePreview.read(officeZip(
+        "content.xml", "<doc><p>Hello <span>world</span></p></doc>")));
+  }
+
+  @Test
+  public void officeSlidesKeepSeparateSections() throws Exception {
+    var slides = OfficePreview.sections(officeZip(
+        "ppt/slides/slide10.xml", "<slide><p><t>Ten</t></p></slide>",
+        "ppt/slides/slide2.xml", "<slide><p><t>Two</t></p></slide>"));
+    Assert.assertEquals("Two", slides.get(0).text);
+    Assert.assertEquals(2, slides.size());
+    Assert.assertEquals("Ten", slides.get(1).text);
+  }
+
   @Test
   public void previewOfficeText() throws Exception {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -4100,10 +4133,14 @@ public class RunTest {
     }
     Assert.assertEquals(-1, Viewers.type(new File("test.apk")));
     m.settings();
-    click(m, "Default apps");
+    click(m, "Behaviour");
     click(m, "Swipe to seek");
     Assert.assertFalse(m.navx.pref("videoSeek", true));
     Assert.assertTrue(m.navx.pref("videoVolume", true));
+    m.close();
+    m.settings();
+    click(m, "General");
+    click(m, "Default apps");
     click(m, "Text files");
     click(m, "Always ask");
     m.close();

@@ -2615,6 +2615,14 @@ public class Main extends Activity {
         popupPanel, dp(42), dp(23), !fromTop, rtl, anim -> popupReveal[0] = anim);
   }
 
+  private void viewingOptions(LinearLayout items, File f) {
+    if (Documents.preview(f))
+      option(items, ic_article_fill, "View document", () -> Documents.text(this, f));
+    option(items, ic_open_in_new, "Open with", () -> external(f, false));
+    if (Conversions.supports(f))
+      option(items, ic_file_save, "Convert", () -> Conversions.show(this, f));
+  }
+
   private void selectionSingleItems(
       LinearLayout items,
       ScrollView popupPanel,
@@ -2632,7 +2640,7 @@ public class Main extends Activity {
       if (Disk.ext(target).equals("apk")) {
         option(items, ic_android, "Install app", () -> installApk(target));
       }
-      option(items, ic_open_in_new, "Open with", () -> external(target, false));
+      viewingOptions(items, target);
     } else {
       option(
           items,
@@ -3243,7 +3251,7 @@ public class Main extends Activity {
         option(l, ic_android, "Install app", () -> installApk(f));
         option(l, ic_info, "Package details", () -> viewers.apk(f));
       }
-      option(l, ic_open_in_new, "Open with", () -> external(f, false));
+      viewingOptions(l, f);
       if (!fromDock) option(l, ic_share, "Share", () -> external(f, true));
       option(l, ic_file_save, "Save a copy to…", () -> providers.export(f));
       if (f.length() <= DocumentActivity.LIMIT)

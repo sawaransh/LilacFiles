@@ -221,23 +221,20 @@ final class MediaStudio {
     m.option(b, ic_tune, "Resize to 50%", () -> transform(m, image, 0, false, 0.5f));
   }
 
-  private static void convert(
-      Main m, File src, String ext, Bitmap.CompressFormat fmt, int quality) {
-    File folder = src.getParentFile();
-    m.transfer(
-        "Converting image",
-        () -> {
-          Bitmap bmp = BitmapFactory.decodeFile(src.getPath());
-          Disk.check(bmp != null, "Unable to decode image");
-          File dest = Disk.unique(folder, stripExt(src.getName()) + "." + ext);
-          try (OutputStream out = new FileOutputStream(dest)) {
-            Disk.check(bmp.compress(fmt, quality, out), "Compression failed");
-          } finally {
-            bmp.recycle();
-          }
-          return "Created " + dest.getName();
-        },
-        () -> m.reveal(folder));
+  static void convert(Main m, File src, String ext, Bitmap.CompressFormat fmt, int quality) {
+    Conversions.export(m, src, ext, dest -> {
+      Bitmap bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(src), (decoder, info, source) -> {
+        long pixels = (long)info.getSize().getWidth() * info.getSize().getHeight();
+        if (pixels > Math.min(24000000L, Runtime.getRuntime().maxMemory()/12))
+          throw new IllegalArgumentException("Image too large. Try Open with.");
+        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+      });
+      try (OutputStream out = new FileOutputStream(dest)) {
+        Disk.check(bmp.compress(fmt, quality, out), "Compression failed");
+      } finally {
+        bmp.recycle();
+      }
+    });
   }
 
   private static void transform(Main m, File src, float degrees, boolean flipX, float scale) {
