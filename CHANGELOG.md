@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.5.19](https://github.com/sawaransh/LilacFiles/releases/tag/v2.5.19) · 2026-12-27
+
+### Instant cold-start Home hydration, home screen shortcuts, PT-BR localization and folder picker fix
+
+- **Instant cold-start Home hydration (#79):** Persist a compact (`<1 KB`) Home summary snapshot in internal app storage so storage usage, category totals, and recent files hydrate synchronously on frame 1 without waiting for `SearchIndex` deserialization or Android FUSE directory walks. Optimized `SearchIndex.read`, replaced `File.listFiles()` stat bursts in `quickPreview` with bounded NIO attribute reads, and moved `JobScheduler` Bin sync off the UI thread.
+- **Pin files & folders to Android home screen (#76):** Added **Add to home screen** in single and batch selection menus with adaptive themed icons, direct launch routing to pinned folders and files, and automatic shortcut relocation on rename or move.
+- **Brazilian Portuguese (`pt-BR`) support (#77):** Added **Português (Brasil)** in **Settings → General → Language** and Android per-app language settings with full PT-BR translations.
+- **Folder picker storage switcher (#78):** Separated storage volume selector pills onto their own row above the selected storage’s folder breadcrumb trail so connected drives never look nested inside one another.
+
 ## [2.5.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.5.1) · 2026-12-25
 
 ### Languages, App Manager polish and picture-in-picture

@@ -26,20 +26,30 @@ public final class BinCleanup extends JobService {
 
   static void sync(Main m) {
     boolean active = m.all && m.prefs.getBoolean(ENABLED, true);
-    try {
-      JobScheduler scheduler = m.getSystemService(JobScheduler.class);
-      if (!active) scheduler.cancel(JOB);
-      else if (scheduler.getPendingJob(JOB) == null) {
-        scheduler.schedule(
-            new JobInfo.Builder(JOB, new ComponentName(m, BinCleanup.class))
-                .setPeriodic(TimeUnit.DAYS.toMillis(1))
-                .setPersisted(true)
-                .build());
-      }
-    } catch (RuntimeException ignored) {
-      // Foreground checks still work on devices that restrict scheduling.
-    }
-    if (active) check(m);
+    Context app = m.getApplicationContext();
+    SharedPreferences prefs = m.prefs;
+    List<File> roots = m.volumes.roots();
+    Main.writes.execute(
+        () -> {
+          try {
+            JobScheduler scheduler = app.getSystemService(JobScheduler.class);
+            if (scheduler != null) {
+              if (!active) scheduler.cancel(JOB);
+              else if (scheduler.getPendingJob(JOB) == null) {
+                scheduler.schedule(
+                    new JobInfo.Builder(JOB, new ComponentName(app, BinCleanup.class))
+                        .setPeriodic(TimeUnit.DAYS.toMillis(1))
+                        .setPersisted(true)
+                        .build());
+              }
+            }
+          } catch (RuntimeException ignored) {
+            // Foreground checks still work on devices that restrict scheduling.
+          }
+          if (active) {
+            for (File root : roots) expire(prefs, root, System.currentTimeMillis(), () -> true);
+          }
+        });
   }
 
   static void check(Main m) {

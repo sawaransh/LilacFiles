@@ -270,6 +270,13 @@ public class Main extends Activity {
   public void onCreate(Bundle state) {
     super.onCreate(state);
     RootAccess.init(this);
+    kinds[0] = getString(R.string.cat_images);
+    kinds[1] = getString(R.string.cat_videos);
+    kinds[2] = getString(R.string.cat_audio);
+    kinds[3] = getString(R.string.cat_documents);
+    kinds[4] = getString(R.string.cat_archives);
+    kinds[5] = getString(R.string.cat_apps);
+    kinds[6] = getString(R.string.cat_other);
     restoredAudioIntent = state != null;
     prefs = getSharedPreferences("lilac", 0);
     try {
@@ -296,12 +303,13 @@ public class Main extends Activity {
     dir = tabs.get(tab);
     navx.split = prefs.getBoolean("split", false);
     Uri startTree = null;
-    if (state == null
-        && !(this instanceof AttachmentPlayer)
-        && (getIntent() == null
-            || getIntent().getAction() == null
-            || Intent.ACTION_MAIN.equals(getIntent().getAction()))) {
-      startTree = StartPage.apply(this);
+    if (state == null && !(this instanceof AttachmentPlayer)) {
+      if (!HomeShortcuts.prepareColdLaunch(this, getIntent())
+          && (getIntent() == null
+              || getIntent().getAction() == null
+              || Intent.ACTION_MAIN.equals(getIntent().getAction()))) {
+        startTree = StartPage.apply(this);
+      }
     }
     if (state != null && state.containsKey("other")) {
       navx.other = new File(state.getString("other"));
@@ -497,6 +505,7 @@ public class Main extends Activity {
   }
 
   void receive(Intent intent) {
+    if (HomeShortcuts.handleIntent(this, intent, first)) return;
     music.receive(intent);
   }
 
@@ -528,10 +537,16 @@ public class Main extends Activity {
       close();
       resetStorage();
     } else if (all && !first && !busy && dialog == null && page == 5 && !selecting) {
-      homeIndex.invalidate();
+      if (!homeIndex.isInitialScanInFlight(root, hidden)
+          && !homeIndex.isRecentlyVerified(root, hidden, 15000)) {
+        homeIndex.invalidate();
+      }
       homeIndex.request(this);
     } else if (all && !first && !busy && dialog == null && page != 5) {
-      homeIndex.invalidate();
+      if (!homeIndex.isInitialScanInFlight(root, hidden)
+          && !homeIndex.isRecentlyVerified(root, hidden, 15000)) {
+        homeIndex.invalidate();
+      }
       if (page == 0 && hidden == homeIndex.hidden) {
         updateStorage(root.getTotalSpace(), root.getUsableSpace());
         homeIndex.request(this);
@@ -847,7 +862,9 @@ public class Main extends Activity {
 
   String title(File f) {
     Volumes.Drive drive = volumes.mounted.get(f);
-    return f.equals(root) ? "Internal storage" : drive != null ? drive.name : f.getName();
+    return f.equals(root)
+        ? getString(R.string.internal_storage)
+        : drive != null ? drive.name : f.getName();
   }
 
   @Override
@@ -1034,11 +1051,11 @@ public class Main extends Activity {
     for (DriveMeter meter : driveMeters) meter.refresh();
   }
 
-  TextView metric(LinearLayout parent, String title) {
+  TextView metric(LinearLayout parent, String title, boolean primary) {
     LinearLayout column = put(parent, col(), 0, WRAP, 1);
     LinearLayout line = add(column, row());
     put(line, new View(this), 9, 9, 0)
-        .setBackground(shape(title.equals("Used") ? accent : blend(panel, accent, .29f), 5));
+        .setBackground(shape(primary ? accent : blend(panel, accent, .29f), 5));
     gap(line, 6);
     put(line, label(title, 14, sub, false), WRAP, WRAP, 0);
     gap(column, 3);
@@ -1188,11 +1205,11 @@ public class Main extends Activity {
     Configuration config = getResources().getConfiguration();
     if (side.contentWidth() >= 380 && config.fontScale <= 1.1f) {
       LinearLayout heading = add(internalStorageRow, row());
-      put(heading, label("Internal storage", 18, fg, true), 0, WRAP, 1);
+      put(heading, label(getString(R.string.internal_storage), 18, fg, true), 0, WRAP, 1);
       gap(heading, 8);
       homeTotal = put(heading, label("", 14, sub, false), WRAP, WRAP, 0);
     } else {
-      add(internalStorageRow, label("Internal storage", 18, fg, true));
+      add(internalStorageRow, label(getString(R.string.internal_storage), 18, fg, true));
       gap(internalStorageRow, 4);
       homeTotal = add(internalStorageRow, label("", 14, sub, false));
     }
@@ -1207,11 +1224,11 @@ public class Main extends Activity {
     gauge.setMax(1000);
     gap(internalStorageRow, 10);
     LinearLayout values = add(internalStorageRow, row());
-    homeUsed = metric(values, "Used");
+    homeUsed = metric(values, getString(R.string.used), true);
     gap(values, 8);
     put(values, new View(this), 1, 34, 0).setBackground(shape(line, 1));
     gap(values, 16);
-    homeFree = metric(values, "Free");
+    homeFree = metric(values, getString(R.string.free), false);
     driveMeters.clear();
     if (layout.shows(HomeLayout.STORAGE) && !volumes.mounted.isEmpty()) {
 
@@ -1226,7 +1243,11 @@ public class Main extends Activity {
       }
     }
     styleStorage();
-    updateStorage(root.getTotalSpace(), root.getUsableSpace());
+    if (homeIndex.result != null && homeIndex.result.total > 0) {
+      updateStorage(homeIndex.result.total, homeIndex.result.free);
+    } else {
+      updateStorage(root.getTotalSpace(), root.getUsableSpace());
+    }
     layout.storageTools(parts[HomeLayout.TOOLS]);
     connectedRows = parts[HomeLayout.CONNECTED];
     if (layout.shows(HomeLayout.CONNECTED)) {
@@ -1238,7 +1259,7 @@ public class Main extends Activity {
     }
     LinearLayout categories = parts[HomeLayout.CATEGORIES];
     if (layout.categories != 0) {
-      add(categories, label("Categories", 17, fg, true));
+      add(categories, label(getString(R.string.categories), 17, fg, true));
       gap(categories, 10);
     }
     TextView[] counts = homeCounts = new TextView[6];
@@ -1283,7 +1304,7 @@ public class Main extends Activity {
     LinearLayout recent = parts[HomeLayout.RECENT];
     header = recentHead = add(recent, row());
     pad(recentHead, 4, 2);
-    put(recentHead, label("Recent files", 17, fg, true), 0, WRAP, 1);
+    put(recentHead, label(getString(R.string.recent_files), 17, fg, true), 0, WRAP, 1);
     button(
         recentHead,
         ic_arrow_forward,
@@ -1305,7 +1326,7 @@ public class Main extends Activity {
     if (data == displayedHome || (selecting && homeRecent.getChildCount() > 0)) return;
     HomeIndex.Result prior = displayedHome;
     displayedHome = data;
-    if (prior != null && (prior.total != data.total || prior.free != data.free))
+    if (data.total > 0 && (prior == null || prior.total != data.total || prior.free != data.free))
       updateStorage(data.total, data.free);
     for (int i = 0; i < 6; i++) {
       if (homeSizes[i] == null) continue;
@@ -1571,10 +1592,12 @@ public class Main extends Activity {
       gap(h, 8);
       String name =
           page == 1
-              ? (navx.dual() ? "Browse" : title(dir))
+              ? (navx.dual() ? getString(R.string.browse) : title(dir))
               : page == 2
-                  ? "Starred"
-                  : page == 3 ? "Bin" : category < 0 ? "Recent files" : kinds[category];
+                  ? getString(R.string.starred)
+                  : page == 3
+                      ? getString(R.string.bin)
+                      : category < 0 ? getString(R.string.recent_files) : kinds[category];
       TextView head = put(h, one(name, 21, fg, true), 0, WRAP, 1);
       if (page == 1) {
         touch(head, 0, 12, navx::path);
@@ -2633,6 +2656,11 @@ public class Main extends Activity {
           () -> compress(one));
     }
     option(items, ic_tag_outline, "Tags", () -> organize.edit(one));
+    option(
+        items,
+        ic_add_to_home,
+        getString(R.string.add_to_home_screen),
+        () -> HomeShortcuts.pin(this, target));
     option(items, ic_content_copy, "Copy path", () -> tools.copyPath(target));
     option(items, ic_info, "Details", () -> showFileDetails(target));
     optionRow(
@@ -3245,6 +3273,11 @@ public class Main extends Activity {
 
     hint(l, "Organize");
     option(l, ic_star, stars().contains(f.getPath()) ? "Remove star" : "Star", () -> star(one));
+    option(
+        l,
+        ic_add_to_home,
+        getString(R.string.add_to_home_screen),
+        () -> HomeShortcuts.pin(this, f));
     option(l, ic_edit, "Rename", () -> renameFile(f));
     boolean isHiddenFile = f.getName().startsWith(".");
     option(
@@ -3421,6 +3454,7 @@ public class Main extends Activity {
 
   void relink(Map<File, File> paths) {
     Organize.relocate(prefs, paths);
+    HomeShortcuts.relocate(this, paths);
     Set<String> updated = new HashSet<>();
     List<String> ordered = new ArrayList<>();
     outer:

@@ -223,8 +223,8 @@ final class Folders {
     newFolderBtn.setColorFilter(m.fg);
     m.button(headerRow, ic_close, "Close", pickerDialog::cancel);
 
-    crumbHost = m.put(topZone, m.col(), MATCH, 38, 0);
-    crumbHost.setGravity(Gravity.CENTER_VERTICAL);
+    crumbHost = m.add(topZone, m.col());
+    m.pad(crumbHost, 0, 2);
 
     newFolderBox = m.add(topZone, m.col());
     newFolderBox.setVisibility(View.GONE);
@@ -468,6 +468,43 @@ final class Folders {
 
   private void updateModalBreadcrumbs(File folder, File root) {
     crumbHost.removeAllViews();
+    List<File> drives = m.volumes.roots();
+
+    // Row 1 (above): Storage selector pills when multiple storages (e.g. Internal + SD card) exist
+    if (drives.size() > 1) {
+      HorizontalScrollView storageScroll =
+          m.put(crumbHost, new HorizontalScrollView(m), MATCH, WRAP, 0);
+      storageScroll.setHorizontalScrollBarEnabled(false);
+      LinearLayout storageStrip = m.row();
+      storageStrip.setGravity(Gravity.CENTER_VERTICAL);
+      storageScroll.addView(storageStrip);
+
+      int currentDriveIdx = Math.max(0, drives.indexOf(root));
+      for (int i = 0; i < drives.size(); i++) {
+        File drive = drives.get(i);
+        int targetIdx = i;
+        Volumes.Drive volume = m.volumes.mounted.get(drive);
+        Shortcut shortcut = volume != null ? Shortcut.drive(m, volume) : null;
+        int ic = shortcut == null ? ic_storage : shortcut.icon();
+        String label = shortcut == null ? m.title(drive) : shortcut.name();
+        boolean selectedStorage = drive.equals(root);
+        addStorageChip(
+            storageStrip,
+            ic,
+            label,
+            selectedStorage,
+            () -> {
+              if (!drive.equals(currentDir)) {
+                int dir = selectedStorage ? -1 : (targetIdx > currentDriveIdx ? 1 : -1);
+                navigateTo(drive, dir, true);
+              }
+            });
+        if (i + 1 < drives.size()) m.gap(storageStrip, 6);
+      }
+      m.gap(crumbHost, 6);
+    }
+
+    // Row 2 (below): Folder breadcrumb tree strictly for the currently selected storage
     HorizontalScrollView hScroll =
         m.put(crumbHost, new HorizontalScrollView(m), MATCH, WRAP, 0);
     hScroll.setHorizontalScrollBarEnabled(false);
@@ -475,26 +512,24 @@ final class Folders {
     strip.setGravity(Gravity.CENTER_VERTICAL);
     hScroll.addView(strip);
 
-    List<File> drives = m.volumes.roots();
-    for (int i = 0; i < drives.size(); i++) {
-      File drive = drives.get(i);
-      Volumes.Drive volume = m.volumes.mounted.get(drive);
-      Shortcut shortcut = volume != null ? Shortcut.drive(m, volume) : null;
-      int ic = shortcut == null ? ic_storage : shortcut.icon();
-      String label = shortcut == null ? m.title(drive) : shortcut.name();
-      boolean activeDrive = drive.equals(root) && folder.equals(root);
-      addCrumbChip(
-          strip,
-          ic,
-          label,
-          activeDrive,
-          () -> {
-            if (!drive.equals(currentDir)) navigateTo(drive, -1, true);
-          });
-      if (i + 1 < drives.size()) m.gap(strip, 6);
-    }
+    Volumes.Drive activeVolume = m.volumes.mounted.get(root);
+    Shortcut activeShortcut = activeVolume != null ? Shortcut.drive(m, activeVolume) : null;
+    int rootIcon =
+        drives.size() > 1
+            ? ic_folder_open
+            : (activeShortcut == null ? ic_storage : activeShortcut.icon());
+    String rootLabel = activeShortcut == null ? m.title(root) : activeShortcut.name();
+    boolean atStorageRoot = folder.equals(root);
+    addCrumbChip(
+        strip,
+        rootIcon,
+        rootLabel,
+        atStorageRoot,
+        () -> {
+          if (!atStorageRoot) navigateTo(root, -1, true);
+        });
 
-    if (!folder.equals(root)) {
+    if (!atStorageRoot) {
       ArrayList<File> chain = new ArrayList<>();
       for (File cur = folder; cur != null && !cur.equals(root); cur = cur.getParentFile()) {
         chain.add(cur);
@@ -516,6 +551,26 @@ final class Folders {
       }
       hScroll.post(() -> hScroll.fullScroll(View.FOCUS_RIGHT));
     }
+  }
+
+  private void addStorageChip(
+      LinearLayout strip, int iconRes, String label, boolean selectedStorage, Runnable click) {
+    LinearLayout chip = m.row();
+    chip.setGravity(Gravity.CENTER_VERTICAL);
+    m.pad(chip, 12, 5);
+    chip.setMinimumHeight(m.dp(30));
+    int bg = selectedStorage ? m.accent : m.raised;
+    int ink = selectedStorage ? m.onAccent : m.fg;
+    int iconColor = selectedStorage ? m.onAccent : m.accent;
+    if (iconRes != 0) {
+      m.put(chip, m.icon(iconRes, iconColor), 15, 15, 0);
+      m.gap(chip, 6);
+    }
+    m.put(chip, m.one(label, 12, ink, selectedStorage), WRAP, WRAP, 0);
+    chip.setContentDescription(label);
+    chip.setSelected(selectedStorage);
+    m.touch(chip, bg, 15, click);
+    m.put(strip, chip, WRAP, WRAP, 0);
   }
 
   private void addCrumbChip(

@@ -1,0 +1,1 @@
+Instant cold-start Home hydration, pin files & folders to Android home screen, Brazilian Portuguese (PT-BR) language support, and folder picker storage switcher fix.

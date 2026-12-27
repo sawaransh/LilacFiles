@@ -154,6 +154,12 @@ final class Tools {
           () -> m.compress(files));
     }
     m.option(l, ic_tag_outline, "Tags", () -> m.organize.edit(files));
+    if (m.page != 3)
+      m.option(
+          l,
+          ic_add_to_home,
+          m.getString(R.string.add_to_home_screen),
+          () -> HomeShortcuts.pin(m, files));
     m.option(l, ic_content_copy, "Copy path", () -> copyPaths(files));
     if (Modules.installed(m, Modules.PDF)) {
       boolean allImages = true, allPdfs = true;

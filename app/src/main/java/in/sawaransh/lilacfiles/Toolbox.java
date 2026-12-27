@@ -30,7 +30,7 @@ final class Toolbox {
     boolean grid = m.prefs.getBoolean("toolboxGrid", true);
     LinearLayout h = m.header = m.add(m.frame, m.row());
     m.pad(h, 16, 6);
-    m.put(h, m.one("Toolbox", 26, m.fg, true), 0, WRAP, 1);
+    m.put(h, m.one(m.getString(R.string.toolbox), 26, m.fg, true), 0, WRAP, 1);
     if (tab == 0) {
       m.button(
           h,

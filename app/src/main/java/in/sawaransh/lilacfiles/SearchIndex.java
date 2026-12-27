@@ -55,6 +55,19 @@ final class SearchIndex {
     }
   }
 
+  void ensureCapacity(int count) {
+    if (count > 0) ((ArrayList<Item>) items).ensureCapacity(count);
+  }
+
+  private static boolean unsafePath(String path) {
+    if (path == null || path.isEmpty() || path.charAt(0) == '/') return true;
+    int len = path.length();
+    if (path.equals("..")
+        || (len >= 3 && path.startsWith("../"))
+        || (len >= 3 && path.endsWith("/.."))) return true;
+    return path.indexOf("/../") >= 0;
+  }
+
   void add(Item item) {
     items.add(item);
     for (int i = 1; i < labels.length; i++)
@@ -119,7 +132,7 @@ final class SearchIndex {
     FileOutputStream stream = null;
     try {
       stream = file.startWrite();
-      DataOutputStream out = new DataOutputStream(new BufferedOutputStream(stream));
+      DataOutputStream out = new DataOutputStream(new BufferedOutputStream(stream, 65536));
       out.writeUTF(base.getPath());
       out.writeBoolean(hidden);
       out.writeBoolean(limited);
@@ -141,21 +154,20 @@ final class SearchIndex {
   static HomeIndex.Result read(File cache, File base, boolean hidden) {
     if (!cache.isFile() || System.currentTimeMillis() - cache.lastModified() > 7 * DAY) return null;
     try (DataInputStream in =
-        new DataInputStream(new BufferedInputStream(new AtomicFile(cache).openRead()))) {
+        new DataInputStream(new BufferedInputStream(new AtomicFile(cache).openRead(), 65536))) {
       if (!base.getPath().equals(in.readUTF()) || hidden != in.readBoolean()) return null;
       HomeIndex.Result result = new HomeIndex.Result();
       result.limited = in.readBoolean();
       int count = in.readInt();
       if (count < 0 || count > 60000) return null;
+      result.index.ensureCapacity(count);
       for (int j = 0; j < count; j++) {
         String path = in.readUTF();
-        if (path.startsWith("/")
-            || ("/" + path + "/").contains("/../")
-            || Thread.currentThread().isInterrupted()) return null;
+        if (unsafePath(path) || Thread.currentThread().isInterrupted()) return null;
         long size = in.readLong(), time = in.readLong();
         int kind = in.readByte();
         result.index.add(new Item(path, size, time, kind));
-        if (kind >= 0) result.accept(new File(base, path), time, size, kind);
+        if (kind >= 0) result.acceptLazy(base, path, time, size, kind);
       }
       result.free = base.getUsableSpace();
       result.total = Math.max(1, base.getTotalSpace());

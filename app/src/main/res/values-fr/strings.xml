@@ -11,9 +11,14 @@
     <string name="group_files">Fichiers et navigation</string>
     <string name="group_privacy">Confidentialité, synchro et outils</string>
     <string name="group_about">À propos</string>
+    <string name="about_updates">À propos et mises à jour</string>
+    <string name="about_github_updates">À propos et mises à jour GitHub</string>
     <string name="look_and_feel">Thème et couleurs</string>
     <string name="home_layout">Disposition de l’accueil</string>
     <string name="navigation_bars">Barres de navigation</string>
+    <string name="main_navigation">Navigation principale</string>
+    <string name="browse_tools">Outils de navigation</string>
+    <string name="selection_bar">Barre de sélection</string>
     <string name="behaviour">Comportement</string>
     <string name="default_apps">Applications par défaut</string>
     <string name="memory_storage">Mémoire et stockage</string>
@@ -22,6 +27,7 @@
     <string name="data_backup">Données et sauvegarde</string>
     <string name="advanced">Avancé</string>
     <string name="support">Soutenir</string>
+    <string name="support_lilac">Soutenir Lilac Files</string>
     <string name="feedback">Commentaires</string>
     <string name="close">Fermer</string>
     <string name="back">Retour</string>
@@ -32,7 +38,24 @@
     <string name="starred">Favoris</string>
     <string name="bin">Corbeille</string>
     <string name="secure">Sécurisé</string>
+    <string name="secure_folder">Dossier sécurisé</string>
+    <string name="toolbox">Boîte à outils</string>
     <string name="recent_files">Fichiers récents</string>
     <string name="internal_storage">Stockage interne</string>
+    <string name="quick_access">Accès rapide</string>
+    <string name="storage_tools">Outils de stockage</string>
+    <string name="categories">Catégories</string>
+    <string name="cat_images">Images</string>
+    <string name="cat_videos">Vidéos</string>
+    <string name="cat_audio">Audio</string>
+    <string name="cat_documents">Documents</string>
+    <string name="cat_archives">Archives</string>
+    <string name="cat_apps">Applications</string>
+    <string name="cat_other">Autres</string>
+    <string name="used">Utilisé</string>
+    <string name="free">Libre</string>
+    <string name="clean_up">Nettoyer</string>
+    <string name="storage">Stockage</string>
+    <string name="add_to_home_screen">Ajouter à l’écran d’accueil</string>
     <string name="no_settings_match">Aucun paramètre correspondant.</string>
 </resources>

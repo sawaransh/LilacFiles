@@ -11,9 +11,14 @@
     <string name="group_files">Files &amp; Browsing</string>
     <string name="group_privacy">Privacy, Sync &amp; Tools</string>
     <string name="group_about">About</string>
+    <string name="about_updates">About &amp; Updates</string>
+    <string name="about_github_updates">About &amp; GitHub updates</string>
     <string name="look_and_feel">Look &amp; Feel</string>
     <string name="home_layout">Home layout</string>
     <string name="navigation_bars">Navigation bars</string>
+    <string name="main_navigation">Main navigation</string>
+    <string name="browse_tools">Browse tools</string>
+    <string name="selection_bar">Selection bar</string>
     <string name="behaviour">Behaviour</string>
     <string name="default_apps">Default apps</string>
     <string name="memory_storage">Memory &amp; Storage</string>
@@ -22,6 +27,7 @@
     <string name="data_backup">Data &amp; Backup</string>
     <string name="advanced">Advanced</string>
     <string name="support">Support</string>
+    <string name="support_lilac">Support Lilac Files</string>
     <string name="feedback">Feedback</string>
     <string name="close">Close</string>
     <string name="back">Back</string>
@@ -32,7 +38,24 @@
     <string name="starred">Starred</string>
     <string name="bin">Bin</string>
     <string name="secure">Secure</string>
+    <string name="secure_folder">Secure Folder</string>
+    <string name="toolbox">Toolbox</string>
     <string name="recent_files">Recent files</string>
     <string name="internal_storage">Internal storage</string>
+    <string name="quick_access">Quick access</string>
+    <string name="storage_tools">Storage tools</string>
+    <string name="categories">Categories</string>
+    <string name="cat_images">Images</string>
+    <string name="cat_videos">Videos</string>
+    <string name="cat_audio">Audio</string>
+    <string name="cat_documents">Documents</string>
+    <string name="cat_archives">Archives</string>
+    <string name="cat_apps">Apps</string>
+    <string name="cat_other">Other</string>
+    <string name="used">Used</string>
+    <string name="free">Free</string>
+    <string name="clean_up">Clean up</string>
+    <string name="storage">Storage</string>
+    <string name="add_to_home_screen">Add to home screen</string>
     <string name="no_settings_match">No matching settings found.</string>
 </resources>

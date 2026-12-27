@@ -544,8 +544,14 @@ final class Preferences {
       link(ic_download, m.getString(R.string.background_activity), 0, 20);
       link(ic_folder_data, m.getString(R.string.data_backup), 2, 1);
 
-      group(Updates.STORE ? m.getString(R.string.group_about) : "About & Updates");
-      link(ic_info, Updates.STORE ? m.getString(R.string.group_about) : "About & GitHub updates", 3, 7);
+      group(Updates.STORE ? m.getString(R.string.group_about) : m.getString(R.string.about_updates));
+      link(
+          ic_info,
+          Updates.STORE
+              ? m.getString(R.string.group_about)
+              : m.getString(R.string.about_github_updates),
+          3,
+          7);
       box = prevBox;
 
       searchInput.addTextChangedListener(
@@ -569,38 +575,38 @@ final class Preferences {
           });
     } else {
       LinearLayout h = m.add(box, m.row());
-      m.button(h, ic_arrow_back, "Settings", this::back);
+      m.button(h, ic_arrow_back, m.getString(R.string.settings), this::back);
       m.put(
           h,
           m.one(
               new String[] {
                     "",
-                    "Data & Backup",
-                    "General",
-                    "Privacy & Security",
-                    "Look & Feel",
-                    "Navigation bars",
-                    "Memory & Storage",
-                    "About",
-                    "Main navigation",
-                    "Browse tools",
-                    "Behaviour",
-                    "Support Lilac Files",
-                    "Feedback",
-                    "Secure Folder",
-                    "Home layout",
-                    "Quick access",
-                    "Categories",
-                    "Storage tools",
-                    "Recent files",
-                    "Default apps",
-                    "Background activity",
+                    m.getString(R.string.data_backup),
+                    m.getString(R.string.general),
+                    m.getString(R.string.privacy_security),
+                    m.getString(R.string.look_and_feel),
+                    m.getString(R.string.navigation_bars),
+                    m.getString(R.string.memory_storage),
+                    m.getString(R.string.group_about),
+                    m.getString(R.string.main_navigation),
+                    m.getString(R.string.browse_tools),
+                    m.getString(R.string.behaviour),
+                    m.getString(R.string.support_lilac),
+                    m.getString(R.string.feedback),
+                    m.getString(R.string.secure_folder),
+                    m.getString(R.string.home_layout),
+                    m.getString(R.string.quick_access),
+                    m.getString(R.string.categories),
+                    m.getString(R.string.storage_tools),
+                    m.getString(R.string.recent_files),
+                    m.getString(R.string.default_apps),
+                    m.getString(R.string.background_activity),
                     Viewers.names[viewerType],
                     "Start page",
                     "Choose start folder",
                     m.getString(R.string.advanced),
                     m.getString(R.string.language),
-                    "Selection bar"
+                    m.getString(R.string.selection_bar)
                   }
                   [page],
               20,

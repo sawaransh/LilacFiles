@@ -88,18 +88,28 @@ final class HomeLayout {
     if ((tools & 3) == 0) return;
     LinearLayout row = m.add(box, m.row());
     if ((tools & 1) != 0)
-      m.put(row, m.pill(ic_storage, "Clean up", m.panel, m.fg, m.tools::insights), 0, WRAP, 1);
+      m.put(
+          row,
+          m.pill(ic_storage, m.getString(R.string.clean_up), m.panel, m.fg, m.tools::insights),
+          0,
+          WRAP,
+          1);
     if ((tools & 3) == 3) m.gap(row, 8);
     if ((tools & 2) != 0)
       m.put(
-          row, m.pill(ic_hard_drive, "Storage", m.panel, m.fg, m.providers::locations), 0, WRAP, 1);
+          row,
+          m.pill(
+              ic_hard_drive, m.getString(R.string.storage), m.panel, m.fg, m.providers::locations),
+          0,
+          WRAP,
+          1);
   }
 
   void starred(LinearLayout box) {
     if (!shows(STARS)) return;
     LinearLayout header = m.add(box, m.row());
     m.pad(header, 4, 2);
-    m.put(header, m.label("Starred", 17, m.fg, true), 0, WRAP, 1);
+    m.put(header, m.label(m.getString(R.string.starred), 17, m.fg, true), 0, WRAP, 1);
     List<String> paths = m.orderedStars();
     if (paths.size() > 1)
       m.button(header, ic_swap_vert, "Reorder starred", this::reorderSheet);

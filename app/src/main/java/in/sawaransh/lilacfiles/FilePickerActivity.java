@@ -37,6 +37,7 @@ public final class FilePickerActivity extends Activity {
   }
 
   private File root, dir;
+  private Map<File, Volumes.Drive> externalVolumes = Collections.emptyMap();
   private boolean allowMultiple, filterActive = true, dark, amoled;
   private boolean createMode, treeMode, openDocMode;
   private String[] mimeFilters = new String[0];
@@ -161,6 +162,7 @@ public final class FilePickerActivity extends Activity {
   @Override
   protected void onResume() {
     super.onResume();
+    externalVolumes = Volumes.discover(this);
     if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() && items.isEmpty()) {
       loadDir(dir, 0);
     }
@@ -177,10 +179,17 @@ public final class FilePickerActivity extends Activity {
     handleBack();
   }
 
+  private File activeVolumeRoot() {
+    if (dir == null || root == null) return root;
+    File found = Volumes.rootFor(root, externalVolumes.keySet(), dir);
+    return found != null ? found : root;
+  }
+
   private void handleBack() {
-    if (dir != null && root != null && !dir.equals(root)) {
+    File volRoot = activeVolumeRoot();
+    if (dir != null && volRoot != null && !dir.equals(volRoot)) {
       File parent = dir.getParentFile();
-      if (parent != null && parent.getAbsolutePath().startsWith(root.getAbsolutePath())) {
+      if (parent != null && parent.getAbsolutePath().startsWith(volRoot.getAbsolutePath())) {
         loadDir(parent, -1);
         return;
       }
@@ -544,7 +553,11 @@ public final class FilePickerActivity extends Activity {
 
   private void rebuildChips() {
     chipsRow.removeAllViews();
+    if (externalVolumes.isEmpty()) externalVolumes = Volumes.discover(this);
     addChip("Internal", root);
+    for (Volumes.Drive d : externalVolumes.values()) {
+      if (d.root != null) addChip(d.name, d.root);
+    }
     addChip(
         "Downloads",
         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
@@ -568,7 +581,12 @@ public final class FilePickerActivity extends Activity {
     } catch (Exception e) {
       target = rawTarget;
     }
-    boolean active = dir != null && dir.equals(target);
+    boolean active =
+        dir != null
+            && (dir.equals(target)
+                || ((target.equals(root) || externalVolumes.containsKey(target))
+                    && target.equals(activeVolumeRoot())
+                    && !externalVolumes.isEmpty()));
     TextView tv = makeLabel(label, 13, active ? onChip : sub, active);
     tv.setPadding(dp(14), dp(8), dp(14), dp(8));
     final File dest = target;
@@ -615,12 +633,15 @@ public final class FilePickerActivity extends Activity {
   private void rebuildBreadcrumbs() {
     crumbRow.removeAllViews();
     if (dir == null || root == null) return;
-    addCrumb("Internal storage", dir.equals(root), () -> {
-      if (!dir.equals(root)) loadDir(root, -1);
+    File volRoot = activeVolumeRoot();
+    Volumes.Drive ext = externalVolumes.get(volRoot);
+    String rootTitle = ext != null ? ext.name : "Internal storage";
+    addCrumb(rootTitle, dir.equals(volRoot), () -> {
+      if (!dir.equals(volRoot)) loadDir(volRoot, -1);
     });
-    if (!dir.equals(root) && dir.getAbsolutePath().startsWith(root.getAbsolutePath())) {
+    if (!dir.equals(volRoot) && dir.getAbsolutePath().startsWith(volRoot.getAbsolutePath())) {
       ArrayList<File> chain = new ArrayList<>();
-      for (File cur = dir; cur != null && !cur.equals(root); cur = cur.getParentFile()) {
+      for (File cur = dir; cur != null && !cur.equals(volRoot); cur = cur.getParentFile()) {
         chain.add(cur);
       }
       Collections.reverse(chain);

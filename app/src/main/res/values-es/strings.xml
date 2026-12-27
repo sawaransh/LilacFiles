@@ -11,9 +11,14 @@
     <string name="group_files">Archivos y navegación</string>
     <string name="group_privacy">Privacidad, sincronización y herramientas</string>
     <string name="group_about">Acerca de</string>
+    <string name="about_updates">Acerca de y actualizaciones</string>
+    <string name="about_github_updates">Acerca de y actualizaciones de GitHub</string>
     <string name="look_and_feel">Tema y colores</string>
     <string name="home_layout">Diseño de inicio</string>
     <string name="navigation_bars">Barras de navegación</string>
+    <string name="main_navigation">Navegación principal</string>
+    <string name="browse_tools">Herramientas de exploración</string>
+    <string name="selection_bar">Barra de selección</string>
     <string name="behaviour">Comportamiento</string>
     <string name="default_apps">Apps predeterminadas</string>
     <string name="memory_storage">Memoria y almacenamiento</string>
@@ -22,6 +27,7 @@
     <string name="data_backup">Datos y copias</string>
     <string name="advanced">Avanzado</string>
     <string name="support">Apoyar</string>
+    <string name="support_lilac">Apoyar a Lilac Files</string>
     <string name="feedback">Comentarios</string>
     <string name="close">Cerrar</string>
     <string name="back">Atrás</string>
@@ -32,7 +38,24 @@
     <string name="starred">Destacados</string>
     <string name="bin">Papelera</string>
     <string name="secure">Seguro</string>
+    <string name="secure_folder">Carpeta segura</string>
+    <string name="toolbox">Caja de herramientas</string>
     <string name="recent_files">Recientes</string>
     <string name="internal_storage">Almacenamiento interno</string>
+    <string name="quick_access">Acceso rápido</string>
+    <string name="storage_tools">Herramientas de almacenamiento</string>
+    <string name="categories">Categorías</string>
+    <string name="cat_images">Imágenes</string>
+    <string name="cat_videos">Vídeos</string>
+    <string name="cat_audio">Audio</string>
+    <string name="cat_documents">Documentos</string>
+    <string name="cat_archives">Archivos comprimidos</string>
+    <string name="cat_apps">Apps</string>
+    <string name="cat_other">Otros</string>
+    <string name="used">Usado</string>
+    <string name="free">Libre</string>
+    <string name="clean_up">Limpiar</string>
+    <string name="storage">Almacenamiento</string>
+    <string name="add_to_home_screen">Añadir a pantalla de inicio</string>
     <string name="no_settings_match">No se encontraron ajustes coincidentes.</string>
 </resources>

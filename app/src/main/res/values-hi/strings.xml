@@ -11,9 +11,14 @@
     <string name="group_files">फ़ाइलें और ब्राउज़िंग</string>
     <string name="group_privacy">गोपनीयता, सिंक और टूल</string>
     <string name="group_about">परिचय</string>
+    <string name="about_updates">परिचय और अपडेट</string>
+    <string name="about_github_updates">परिचय और GitHub अपडेट</string>
     <string name="look_and_feel">रूप और रंग</string>
     <string name="home_layout">होम लेआउट</string>
     <string name="navigation_bars">नेविगेशन बार</string>
+    <string name="main_navigation">मुख्य नेविगेशन</string>
+    <string name="browse_tools">ब्राउज़ टूल</string>
+    <string name="selection_bar">चयन बार</string>
     <string name="behaviour">व्यवहार</string>
     <string name="default_apps">डिफ़ॉल्ट ऐप्स</string>
     <string name="memory_storage">मेमोरी और स्टोरेज</string>
@@ -22,6 +27,7 @@
     <string name="data_backup">डेटा और बैकअप</string>
     <string name="advanced">उन्नत</string>
     <string name="support">सहायता</string>
+    <string name="support_lilac">Lilac Files का समर्थन करें</string>
     <string name="feedback">प्रतिक्रिया</string>
     <string name="close">बंद करें</string>
     <string name="back">पीछे</string>
@@ -32,7 +38,24 @@
     <string name="starred">तारांकित</string>
     <string name="bin">बिन</string>
     <string name="secure">सुरक्षित</string>
+    <string name="secure_folder">सुरक्षित फ़ोल्डर</string>
+    <string name="toolbox">टूलबॉक्स</string>
     <string name="recent_files">हाल की फ़ाइलें</string>
     <string name="internal_storage">आंतरिक स्टोरेज</string>
+    <string name="quick_access">त्वरित पहुँच</string>
+    <string name="storage_tools">स्टोरेज टूल</string>
+    <string name="categories">श्रेणियाँ</string>
+    <string name="cat_images">छवियाँ</string>
+    <string name="cat_videos">वीडियो</string>
+    <string name="cat_audio">ऑडियो</string>
+    <string name="cat_documents">दस्तावेज़</string>
+    <string name="cat_archives">संग्रह</string>
+    <string name="cat_apps">ऐप्स</string>
+    <string name="cat_other">अन्य</string>
+    <string name="used">उपयोग किया गया</string>
+    <string name="free">खाली</string>
+    <string name="clean_up">सफ़ाई करें</string>
+    <string name="storage">स्टोरेज</string>
+    <string name="add_to_home_screen">होम स्क्रीन पर जोड़ें</string>
     <string name="no_settings_match">कोई मेल खाने वाली सेटिंग नहीं मिली।</string>
 </resources>

@@ -18,14 +18,23 @@ import java.util.*;
  */
 final class Locales {
   static final String PREF = "appLocale";
-  static final String[] TAGS = {"", "en", "hi", "es", "fr", "de"};
+  static final String[] TAGS = {"", "en", "hi", "es", "fr", "de", "pt-BR"};
   static final String[] NATIVE_NAMES = {
-    "", "English", "हिन्दी", "Español", "Français", "Deutsch"
+    "", "English", "हिन्दी", "Español", "Français", "Deutsch", "Português (Brasil)"
   };
+
+  static String normalizeTag(String tag) {
+    if (tag == null || tag.isEmpty()) return "";
+    String clean = tag.trim().replace('_', '-');
+    for (int i = 1; i < TAGS.length; i++) {
+      if (TAGS[i].equalsIgnoreCase(clean)) return TAGS[i];
+    }
+    return clean;
+  }
 
   static String savedTag(Context c) {
     SharedPreferences prefs = c.getSharedPreferences("lilac", 0);
-    return prefs.getString(PREF, "");
+    return normalizeTag(prefs.getString(PREF, ""));
   }
 
   static Locale current(Context c) {
@@ -48,10 +57,11 @@ final class Locales {
 
   static String label(Context c, String tag) {
     if (tag == null || tag.isEmpty()) return c.getString(R.string.language_system);
+    String norm = normalizeTag(tag);
     for (int i = 1; i < TAGS.length; i++) {
-      if (TAGS[i].equals(tag)) return NATIVE_NAMES[i];
+      if (TAGS[i].equalsIgnoreCase(norm)) return NATIVE_NAMES[i];
     }
-    return Locale.forLanguageTag(tag).getDisplayName(current(c));
+    return Locale.forLanguageTag(norm).getDisplayName(current(c));
   }
 
   static String formatDate(Context c, long millis) {
@@ -68,7 +78,7 @@ final class Locales {
   }
 
   static void set(Main m, String tag) {
-    String safe = tag == null ? "" : tag;
+    String safe = normalizeTag(tag);
     m.prefs.edit().putString(PREF, safe).apply();
     if (Build.VERSION.SDK_INT >= 33) {
       try {

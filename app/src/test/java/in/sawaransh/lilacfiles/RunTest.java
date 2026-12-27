@@ -5499,4 +5499,170 @@ public class RunTest {
       RootAccess.runner = orig;
     }
   }
+
+  @Test
+  public void coldStartHydratesHomeImmediatelyOnFirstFrame() throws Exception {
+    Main firstRun = start();
+    File dcimSub = new File(firstRun.root, "DCIM/Camera/Vacation");
+    Assert.assertTrue(dcimSub.mkdirs());
+    File photo = new File(dcimSub, "sunset.jpg");
+    java.nio.file.Files.writeString(photo.toPath(), "jpegdata");
+    File doc = new File(firstRun.root, "report.pdf");
+    java.nio.file.Files.writeString(doc.toPath(), "pdfdata");
+
+    // Verify bounded NIO quickPreview peeks into immediate subfolders too
+    HomeIndex.Result preview = HomeIndex.quickPreview(firstRun.root, false);
+    Assert.assertNotNull(preview);
+    Assert.assertEquals(1, preview.counts[0]);
+
+    firstRun.homeIndex.invalidate();
+    firstRun.render();
+    firstRun.homeIndex.worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals("1 file", firstRun.homeCounts[0].getText().toString());
+    Assert.assertEquals("1 file", firstRun.homeCounts[3].getText().toString());
+
+    // Simulate cold process restart: destroy old Main and launch a fresh Main without idling worker
+    controller.pause().stop().destroy();
+    controller = Robolectric.buildActivity(Main.class).setup();
+    Main cold = controller.get();
+    // Frame 1 (before HomeIndex.worker even executes): Home must ALREADY be hydrated!
+    Assert.assertNotNull(cold.displayedHome);
+    Assert.assertEquals("1 file", cold.homeCounts[0].getText().toString());
+    Assert.assertEquals("1 file", cold.homeCounts[3].getText().toString());
+    Assert.assertEquals(2, cold.homeRecent.getChildCount());
+  }
+
+  @Test
+  public void folderPickerSeparatesStoragesAboveSelectedFolderTree() throws Exception {
+    Main m = start();
+    File sdRoot = new File(m.getCacheDir(), "fake_sdcard").getCanonicalFile();
+    Assert.assertTrue(sdRoot.mkdirs());
+    File internalMedia = new File(m.root, "Android/media");
+    Assert.assertTrue(internalMedia.mkdirs());
+    File sdMusic = new File(sdRoot, "Music");
+    Assert.assertTrue(sdMusic.mkdirs());
+
+    java.util.Map<File, Volumes.Drive> drives = new java.util.LinkedHashMap<>();
+    drives.put(sdRoot, new Volumes.Drive(sdRoot, "ABCD-1234", "SD card", false));
+    m.volumes.mounted = java.util.Collections.unmodifiableMap(drives);
+
+    Folders.choose(m, internalMedia, "Folder 1", "Select Folder 1", picked -> {});
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertNotNull(Folders.activeModal);
+    int initialHeight = Folders.activeModal.modalPanel.getHeight();
+    android.widget.LinearLayout crumbHost = Folders.activeModal.crumbHost;
+    // Expect storage row (0), gap (1), and selected storage folder breadcrumb row (2)
+    Assert.assertEquals(3, crumbHost.getChildCount());
+    View storageRow = crumbHost.getChildAt(0);
+    View treeRow = crumbHost.getChildAt(2);
+
+    View internalStoragePill = action(storageRow, "Internal storage");
+    View sdCardPill = action(storageRow, "SD card");
+    Assert.assertNotNull(internalStoragePill);
+    Assert.assertNotNull(sdCardPill);
+    Assert.assertTrue(internalStoragePill.isSelected());
+    Assert.assertFalse(sdCardPill.isSelected());
+    // Folder path items must NOT appear in the top storage switcher row
+    Assert.assertNull(action(storageRow, "Android"));
+    Assert.assertNull(action(storageRow, "media"));
+
+    // Bottom folder tree row must show Internal storage > Android > media, WITHOUT SD card
+    Assert.assertNotNull(action(treeRow, "Internal storage"));
+    Assert.assertNotNull(action(treeRow, "Android"));
+    Assert.assertNotNull(action(treeRow, "media"));
+    Assert.assertNull(action(treeRow, "SD card"));
+
+    // Switch storage to SD card via top row
+    sdCardPill.performClick();
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(initialHeight, Folders.activeModal.modalPanel.getHeight());
+    View storageRowAfter = crumbHost.getChildAt(0);
+    View treeRowAfter = crumbHost.getChildAt(2);
+    Assert.assertTrue(action(storageRowAfter, "SD card").isSelected());
+    Assert.assertFalse(action(storageRowAfter, "Internal storage").isSelected());
+    Assert.assertNotNull(action(treeRowAfter, "SD card"));
+    Assert.assertNull(action(treeRowAfter, "Internal storage"));
+    m.close();
+  }
+
+  @Test
+  public void brazilianPortugueseLocaleSelectionAndTranslations() throws Exception {
+    java.util.Locale prevDefault = java.util.Locale.getDefault();
+    try {
+      Main m = start();
+      m.settings();
+      click(m, "General");
+      click(m, "Language");
+      View ptOption = action(m.dialog.getWindow().getDecorView(), "Português (Brasil)");
+      Assert.assertNotNull(ptOption);
+      m.close();
+
+      m.prefs.edit().putString(Locales.PREF, "pt-BR").apply();
+      android.content.Context ptCtx = Locales.apply(m);
+      Assert.assertEquals("Configurações", ptCtx.getString(R.string.settings));
+      Assert.assertEquals("Armazenamento interno", ptCtx.getString(R.string.internal_storage));
+      Assert.assertEquals("Arquivos recentes", ptCtx.getString(R.string.recent_files));
+      Assert.assertEquals("Favoritos", ptCtx.getString(R.string.starred));
+      Assert.assertEquals("Lixeira", ptCtx.getString(R.string.bin));
+      Assert.assertEquals("Adicionar à tela inicial", ptCtx.getString(R.string.add_to_home_screen));
+    } finally {
+      if (controller != null) {
+        controller.get().prefs.edit().putString(Locales.PREF, "").apply();
+      }
+      java.util.Locale.setDefault(prevDefault);
+    }
+  }
+
+  @Test
+  public void pinFilesAndFoldersToHomeScreenAndOpenPinnedShortcuts() throws Exception {
+    Main m = start();
+    android.content.pm.ShortcutManager sm =
+        m.getSystemService(android.content.pm.ShortcutManager.class);
+    Shadows.shadowOf(sm).setIsRequestPinShortcutSupported(true);
+
+    File projects = new File(m.root, "Projects");
+    Assert.assertTrue(projects.mkdirs());
+    File notes = new File(projects, "todo.txt");
+    java.nio.file.Files.writeString(notes.toPath(), "ship release");
+
+    m.openDir(m.root);
+    snap(m, "pinBrowse");
+    m.toggle(projects);
+    idle();
+    m.selectionOptions();
+    idle();
+    View pinBtn = action(m.dialog.getWindow().getDecorView(), "Add to home screen");
+    Assert.assertNotNull(pinBtn);
+    pinBtn.performClick();
+    idle();
+
+    java.util.List<android.content.pm.ShortcutInfo> pinned = sm.getPinnedShortcuts();
+    Assert.assertEquals(1, pinned.size());
+    Assert.assertEquals("Projects", pinned.get(0).getShortLabel().toString());
+    android.content.Intent launchFolder = pinned.get(0).getIntent();
+    Assert.assertEquals(HomeShortcuts.ACTION_OPEN, launchFolder.getAction());
+
+    // Cold start via pinned folder shortcut lands straight inside Projects on page 1
+    controller.pause().stop().destroy();
+    controller = Robolectric.buildActivity(Main.class, launchFolder).setup();
+    Main fromShortcut = controller.get();
+    Assert.assertEquals(1, fromShortcut.page);
+    Assert.assertEquals(projects, fromShortcut.dir);
+
+    // Renaming a pinned folder updates the pinned shortcut target path & label
+    File renamed = new File(fromShortcut.root, "Projects2027");
+    Assert.assertTrue(projects.renameTo(renamed));
+    fromShortcut.relink(projects, renamed);
+    android.content.pm.ShortcutInfo updated =
+        fromShortcut
+            .getSystemService(android.content.pm.ShortcutManager.class)
+            .getPinnedShortcuts()
+            .get(0);
+    Assert.assertEquals("Projects2027", updated.getShortLabel().toString());
+    Assert.assertEquals(
+        renamed.getAbsolutePath(), updated.getIntent().getStringExtra(HomeShortcuts.EXTRA_PATH));
+  }
 }
