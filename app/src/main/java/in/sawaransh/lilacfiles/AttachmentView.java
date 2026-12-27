@@ -306,6 +306,7 @@ final class AttachmentView {
         });
   }
 
+  private OfficeViewer office;
   private int sectionIndex;
 
   private void showSections(ScrollView scroll, TextView content, java.util.List<OfficePreview.Section> sections) {
@@ -342,6 +343,11 @@ final class AttachmentView {
   void details() {
     if (a.uri != null && a.header.getChildCount() == 3)
       a.button(a.header, ic_open_in_new, "Open with", a::openWith);
+    if (OfficeLayout.supports(new File(a.name)) || a.type.contains("openxmlformats")) {
+      office = new OfficeViewer(a);
+      office.open();
+      return;
+    }
     ScrollView scroll = a.add(a.root, new ScrollView(a), MATCH, 0, 1);
     TextView content = new TextView(a);
     scroll.addView(content);
@@ -413,6 +419,7 @@ final class AttachmentView {
   }
 
   void close() {
+    if (office != null) office.close();
     if (video != null) {
       video.clearPip();
       video.stopPlayback();

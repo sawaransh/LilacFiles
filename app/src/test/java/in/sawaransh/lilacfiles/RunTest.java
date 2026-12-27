@@ -4052,6 +4052,36 @@ public class RunTest {
   }
 
   @Test
+  public void officeLayoutUsesWorkbookOrderAndEscapesCellText() throws Exception {
+    File cache = RuntimeEnvironment.getApplication().getCacheDir();
+    try (OfficeLayout layout = new OfficeLayout(cache, officeZip(
+        "xl/workbook.xml",
+        "<workbook xmlns:r='urn:test/relationships'><sheets><sheet name='Costs' r:id='r2'/></sheets></workbook>",
+        "xl/_rels/workbook.xml.rels",
+        "<Relationships><Relationship Id='r2' Target='worksheets/sheet2.xml'/></Relationships>",
+        "xl/worksheets/sheet2.xml",
+        "<worksheet><sheetData><row r='1'><c r='A1' t='inlineStr'><is><t>&lt;script&gt;</t></is></c></row></sheetData><mergeCells><mergeCell ref='A1:B1'/></mergeCells></worksheet>"))) {
+      Assert.assertEquals("Costs", layout.titles.get(0));
+      String html = layout.render(0);
+      Assert.assertTrue(html.contains("colspan=2"));
+      Assert.assertTrue(html.contains("&lt;script&gt;"));
+      Assert.assertFalse(html.contains("<script>"));
+    }
+  }
+
+  @Test
+  public void officeWordLayoutKeepsTablesAndEmphasis() throws Exception {
+    File cache = RuntimeEnvironment.getApplication().getCacheDir();
+    try (OfficeLayout layout = new OfficeLayout(cache, officeZip("word/document.xml",
+        "<document><body><tbl><tr><tc><p><r><rPr><b/></rPr><t>Budget</t></r></p></tc></tr></tbl></body></document>"))) {
+      String html = layout.render(0);
+      Assert.assertTrue(html.contains("<table"));
+      Assert.assertTrue(html.contains("font-weight:bold"));
+      Assert.assertTrue(html.contains("Budget"));
+    }
+  }
+
+  @Test
   public void officeSheetsPreserveGapsAndQuotedValues() throws Exception {
     var sections = OfficePreview.sections(officeZip(
         "xl/sharedStrings.xml", "<sst><si><t>A,\"B\"</t></si></sst>",
@@ -4573,7 +4603,6 @@ public class RunTest {
     File ppt = new File(m.root, "Demo.PPTX");
     java.nio.file.Files.writeString(ppt.toPath(), "damaged");
     m.open(ppt);
-    click(m, "Text preview");
     android.content.Intent next = Shadows.shadowOf(m).getNextStartedActivity();
     Assert.assertTrue(next.getBooleanExtra("preview", false));
     Assert.assertEquals(ppt.getPath(), next.getStringExtra("path"));
@@ -4594,7 +4623,7 @@ public class RunTest {
     Assert.assertTrue(xls.createNewFile());
     m.open(xls);
     waitFor(m, "Change default");
-    Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Text preview"));
+    Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Lilac Office"));
     m.close();
     File sheet = new File(m.root, "Budget.xlsx");
     java.nio.file.Files.writeString(sheet.toPath(), "spreadsheet");
@@ -4604,7 +4633,7 @@ public class RunTest {
     click(m, "Budget.xlsx");
     click(m, "Extract and open");
     waitJob(m);
-    click(m, "Text preview");
+    click(m, "Lilac Office");
     Assert.assertEquals(
         new File(m.root, "Budget (1).xlsx").getPath(),
         Shadows.shadowOf(m).getNextStartedActivity().getStringExtra("path"));

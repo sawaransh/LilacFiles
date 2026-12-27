@@ -15,7 +15,7 @@ final class Viewers {
     "Images", "Videos", "Audio", "PDFs", "Text files", "Office documents"
   };
   static final String[] built = {
-    "Lilac Gallery", "Lilac Video", "Lilac Music", "Lilac PDF", "Lilac Editor", "Text preview"
+    "Lilac Gallery", "Lilac Video", "Lilac Music", "Lilac PDF", "Lilac Editor", "Lilac Office"
   };
   static final int[] icons = {
     ic_image_fill,
@@ -132,8 +132,7 @@ final class Viewers {
     if (id == 5)
       m.hint(
           ui.box,
-          "Automatic looks for an installed Office app first. If none is available, you can preview"
-              + " text in DOCX, XLSX and PPTX.");
+          "Automatic opens DOCX, XLSX and PPTX in Lilac Office. Other formats use an installed app when available.");
     ui.group("Open directly with");
     Map<String, String> packages = new LinkedHashMap<>();
     for (String ext : samples[id]) {
@@ -168,6 +167,7 @@ final class Viewers {
     String choice = current(m, id);
     boolean builtin = supports(f, id);
     if (choice.equals("internal") && builtin) return false;
+    if (choice.equals("auto") && OfficeLayout.supports(f)) return false;
     if (!m.valid(f) || !f.isFile()) {
       m.toast("File unavailable");
       return true;

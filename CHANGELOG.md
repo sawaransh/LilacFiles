@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.6.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.0) · 2026-12-28
+
+- Open PPTX, XLSX and DOCX directly in Lilac Office. Pinch to zoom and use the animated controls to move between slides or worksheets.
+- PowerPoint previews show positioned text, shapes, backgrounds, tables and embedded images. Excel previews show named sheets, cell styling, merged ranges and cached values. Word previews show headings, styled text, pictures and tables.
+- Rendering runs locally. Complex charts, SmartArt, custom fonts and exact pagination can differ from Microsoft Office. Use **Open with** for full fidelity. Document conversions still export text and cached values.
+
 ## [2.5.20](https://github.com/sawaransh/LilacFiles/releases/tag/v2.5.20) · 2026-12-27
 
 - Choose **View document** from a file’s menu to read Office and OpenDocument text. Move between slides and XLSX sheets with animated controls.
