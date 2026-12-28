@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.6.2](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.2) · 2026-12-28
+
+- Failed downloads now clear cached release details so **Check now** retrieves a fresh update.
+- Update checks distinguish a stale version, unreadable APK and signing key mismatch. The updater verifies all signing certificates regardless of their order.
+- Includes the faster Home startup and large-folder navigation fixes from v2.6.1.
+
 ## [2.6.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.1) · 2026-12-28
 
 - Home opens faster by checking storage and saved folders in the background. Indexing and bin cleanup wait until the first frame is drawn.

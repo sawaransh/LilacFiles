@@ -2541,6 +2541,42 @@ public class RunTest {
   }
 
   @Test
+  public void updateIdentityChecks() throws Exception {
+    android.content.pm.PackageInfo current = new android.content.pm.PackageInfo();
+    android.content.pm.PackageInfo next = new android.content.pm.PackageInfo();
+    current.packageName = next.packageName = "in.sawaransh.lilacfiles";
+    current.versionName = next.versionName = "2.6.1";
+    current.setLongVersionCode(78);
+    next.setLongVersionCode(78);
+    Assert.assertTrue(
+        Assert.assertThrows(IOException.class, () -> Updates.verifyUpdate(current, next, "v2.6.1"))
+            .getMessage()
+            .contains("newer"));
+    Assert.assertTrue(
+        Assert.assertThrows(IOException.class, () -> Updates.verifyUpdate(current, next, "v2.6.2"))
+            .getMessage()
+            .contains("match"));
+    next.versionName = "2.6.2";
+    next.setLongVersionCode(79);
+    Assert.assertTrue(
+        Assert.assertThrows(IOException.class, () -> Updates.verifyUpdate(current, next, "v2.6.2"))
+            .getMessage()
+            .contains("certificate"));
+    android.content.pm.Signature a = new android.content.pm.Signature("01");
+    android.content.pm.Signature b = new android.content.pm.Signature("02");
+    android.content.pm.Signature[] one = {a},
+        other = {b},
+        empty = {},
+        both = {a, b},
+        reversed = {b, a};
+    Updates.verifySigners(one, one);
+    Updates.verifySigners(both, reversed);
+    Assert.assertThrows(IOException.class, () -> Updates.verifySigners(one, other));
+    Assert.assertThrows(IOException.class, () -> Updates.verifySigners(empty, empty));
+    Assert.assertThrows(IOException.class, () -> Updates.verifySigners(both, one));
+  }
+
+  @Test
   public void corruptedCachedUpdateCannotInstall() throws Exception {
     Main m = start();
     String tag = "v99.0.0", name = "Lilac-Files-99.0.0.apk";
@@ -2568,6 +2604,9 @@ public class RunTest {
     }
     Assert.assertTrue(m.updates.status.contains("Checksum mismatch"));
     Assert.assertNull(m.updates.verified);
+    Assert.assertNull(m.updates.asset);
+    Assert.assertFalse(m.prefs.contains("releaseAsset"));
+    Assert.assertFalse(m.prefs.contains("lastCheck"));
     Assert.assertFalse(cache.exists());
     Assert.assertNull(m.dialog);
     Assert.assertNull(Shadows.shadowOf(m).getNextStartedActivity());

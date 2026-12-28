@@ -51,6 +51,7 @@ final class Updates {
     HttpsURLConnection c =
         (HttpsURLConnection)
             new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+    c.setUseCaches(false);
     c.setConnectTimeout(8000);
     c.setReadTimeout(10000);
     c.setRequestProperty("User-Agent", "LilacFiles-Android");
@@ -157,7 +158,8 @@ final class Updates {
         NotificationChannel ch =
             new NotificationChannel(
                 UPDATE_CHANNEL, "App updates", NotificationManager.IMPORTANCE_DEFAULT);
-        ch.setDescription("Notifies when a new Lilac Files update is available or ready to install.");
+        ch.setDescription(
+            "Notifies when a new Lilac Files update is available or ready to install.");
         nm.createNotificationChannel(ch);
       }
       Intent open = new Intent(m, Main.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -312,6 +314,36 @@ final class Updates {
         });
   }
 
+  static void verifyUpdate(PackageInfo current, PackageInfo incoming, String tag)
+      throws IOException {
+    Disk.check(
+        incoming != null, "Android couldn’t read the APK. Check again to download a fresh copy.");
+    Disk.check(current.packageName.equals(incoming.packageName), "The APK is for a different app.");
+    Disk.check(
+        tag.replaceFirst("^v", "").equals(incoming.versionName),
+        "The downloaded version doesn’t match " + tag + ". Check again.");
+    Disk.check(
+        incoming.getLongVersionCode() > current.getLongVersionCode()
+            && newer(tag, current.versionName),
+        "This update isn’t newer than the installed build ("
+            + current.versionName
+            + "). Check again.");
+    verifySigners(
+        current.signingInfo == null ? null : current.signingInfo.getApkContentsSigners(),
+        incoming.signingInfo == null ? null : incoming.signingInfo.getApkContentsSigners());
+  }
+
+  static void verifySigners(Signature[] installed, Signature[] incoming) throws IOException {
+    Disk.check(
+        installed != null && installed.length > 0 && incoming != null && incoming.length > 0,
+        "Android couldn’t verify the signing certificate. Try downloading again.");
+    Disk.check(
+        installed.length == incoming.length
+            && new HashSet<>(Arrays.asList(installed))
+                .equals(new HashSet<>(Arrays.asList(incoming))),
+        "Signing keys differ. Update from the same source you installed Lilac Files from.");
+  }
+
   void download() {
     download(false);
   }
@@ -391,17 +423,7 @@ final class Updates {
                 pm.getPackageInfo(m.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
             PackageInfo incoming =
                 pm.getPackageArchiveInfo(tmp.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
-            Disk.check(
-                incoming != null
-                    && current.packageName.equals(incoming.packageName)
-                    && incoming.getLongVersionCode() > current.getLongVersionCode()
-                    && tag.replaceFirst("^v", "").equals(incoming.versionName)
-                    && incoming.signingInfo != null
-                    && current.signingInfo != null
-                    && Arrays.equals(
-                        incoming.signingInfo.getApkContentsSigners(),
-                        current.signingInfo.getApkContentsSigners()),
-                "Invalid update signature or version");
+            verifyUpdate(current, incoming, tag);
             if (!tmp.equals(cache)) Disk.check(tmp.renameTo(cache), "Cannot save update");
             File ready = cache;
             m.ui.post(
@@ -419,6 +441,15 @@ final class Updates {
                 () -> {
                   downloading = false;
                   retryAfter = System.currentTimeMillis() + 900000L;
+                  // Never keep offering a failed, possibly superseded asset for six hours.
+                  verified = null;
+                  asset = null;
+                  m.prefs
+                      .edit()
+                      .remove("lastCheck")
+                      .remove("lastRelease")
+                      .remove("releaseAsset")
+                      .apply();
                   status = "Update unavailable · " + m.error(e);
                   refresh();
                 });
