@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="204" height="48" viewBox="0 0 204 48">
+  <title>Donate with UPI</title>
+  <style>
+    rect{fill:#eadefa}g{color:#4d2d72}
+    @media(prefers-color-scheme:dark){rect{fill:#392b4d}g{color:#e4ceff}}
+  </style>
+  <rect width="204" height="48" rx="24"/>
+  <g>
+    <path transform="translate(18 13) scale(.92)" d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M9 9h6v6H9Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" fill="none"/>
+    <text x="116" y="30" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="16" font-weight="600" fill="currentColor">Donate with UPI</text>
+  </g>
+</svg>

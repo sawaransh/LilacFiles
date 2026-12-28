@@ -66,7 +66,9 @@ Open two folders side by side, drag files between them and undo a move. You can 
 2. In Lilac Files, tap **Connect storage** and grant **All files access** to browse shared storage.
 3. Open **Browse**. In landscape, use the [folder tree](docs/guide.md#landscape-browsing) to explore a drive or tap the split icon to open two independent folders. To keep a single file list, turn off both options under **Settings → Behaviour → Landscape**.
 
-**Updates** live in **Settings → About & GitHub updates**. Prompts are on by default. Automatic downloads are optional. Android asks before installing. If you installed via [Obtainium](https://apps.obtainium.imranr.dev/redirect.html?r=obtainium%3A%2F%2Fadd%2Fhttps%3A%2F%2Fgithub.com%2Fsawaransh%2FLilacFiles), Obtainium can notify/install new releases too. [How updates work →](docs/guide.md#updates)
+**Updates** live in **Settings → About & GitHub updates**. Prompts are on by default. Automatic downloads are optional. Android asks before installing. [How updates work →](docs/guide.md#updates)
+
+**Using [Obtainium](https://github.com/ImranR98/Obtainium)?** Open **Add app**, paste `https://github.com/sawaransh/LilacFiles` as the source URL and tap **Add**. Leave automatic downloads off in Lilac Files if Obtainium handles your updates.
 
 ## <img src="docs/showcase/storage.svg" width="28" align="top" alt=""> Storage and backups
 

@@ -1,31 +1,25 @@
 <div align="center">
-  <img src="docs/icon.svg" width="76" alt="">
-  <h1>Support Lilac Files</h1>
-  <p>Thanks for using Lilac Files. Your support helps me test on more Android devices,<br>fix bugs and keep building the app. Every feature is free.</p>
+  <img src="docs/showcase/support-banner.svg" width="100%" alt="Support Lilac Files">
+  <p>Thanks for helping me keep Lilac Files free and open source.</p>
+  <p>
+    <a href="https://github.com/sponsors/sawaransh"><img src="docs/showcase/sponsors.svg" height="44" alt="GitHub Sponsors"></a>
+    <a href="https://buymeacoffee.com/sawaransh"><img src="docs/showcase/coffee.svg" height="44" alt="Buy Me a Coffee"></a>
+    <a href="#donate-with-upi"><img src="docs/showcase/upi.svg" height="44" alt="Donate with UPI"></a>
+  </p>
 </div>
 
-<p align="center"><a href="#donate-with-upi"><strong>Donate with UPI</strong></a> &nbsp; · &nbsp; <a href="https://buymeacoffee.com/sawaransh"><strong>Buy Me a Coffee ↗</strong></a></p>
-
-## Donate with UPI
-
-In Lilac Files, open **Settings → Support → Donate with UPI** to open your preferred UPI app.
-
-**On your phone?** Copy the UPI ID below and paste it into your payment app. Choose any amount and check that the recipient is **Sawaransh Mittal** before confirming.
-
-```text
-mittal.sawaransh@okicici
-```
+---
 
 <div align="center">
-  <p><strong>On another screen?</strong> Scan with your UPI app.</p>
-  <img src="docs/upi.png" width="320" alt="UPI payment QR code for Sawaransh Mittal, mittal.sawaransh@okicici">
-  <p><a href="docs/upi.png">View full-size QR code</a></p>
+  <h2>Donate with UPI</h2>
+  <a href="docs/upi.png"><img src="docs/upi.png" width="224" alt="Scan to pay Sawaransh Mittal via UPI"></a>
+  <p><strong>Sawaransh Mittal</strong><br><code>mittal.sawaransh@okicici</code></p>
 </div>
 
-> [!NOTE]
-> Please ignore payment requests in issues or comments. You never need to share a transaction screenshot.
+---
 
-## Other ways to help
-
-- [Star Lilac Files](https://github.com/sawaransh/LilacFiles) or share the [latest release](https://github.com/sawaransh/LilacFiles/releases/latest).
-- [Report a bug or suggest an improvement](https://github.com/sawaransh/LilacFiles/issues). Include your app version and Android version. Remove personal details, file names and photos from screenshots first.
+<p align="center">
+  <a href="README.md">Lilac Files</a> &nbsp; · &nbsp;
+  <a href="https://github.com/sawaransh/LilacFiles/releases/latest">Share the app</a> &nbsp; · &nbsp;
+  <a href="https://github.com/sawaransh/LilacFiles/issues">Give feedback</a>
+</p>

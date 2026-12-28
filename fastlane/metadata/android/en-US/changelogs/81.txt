@@ -1,0 +1,3 @@
+• Smoother thumbnail loading when scrolling back through large folders.
+• Copied and moved images now update Android’s media index, including files in nested folders.
+• Tap Open folder after copying or moving files to jump to the destination.

@@ -280,6 +280,7 @@ final class Preferences {
   private static final String UPI_ID = "mittal.sawaransh@okicici";
   private static final Uri UPI =
       Uri.parse("upi://pay?pa=" + UPI_ID + "&pn=Sawaransh%20Mittal&aid=uGICAgKCEl92rQQ");
+  private static final Uri SPONSORS = Uri.parse("https://github.com/sponsors/sawaransh");
   private static final Uri COFFEE = Uri.parse("https://buymeacoffee.com/sawaransh");
 
   private void openSupport(Uri uri, TextView notice) {
@@ -290,46 +291,41 @@ final class Preferences {
       notice.setText(
           uri.equals(UPI)
               ? "Couldn’t open a UPI app. Copy the ID below or scan the code using another phone."
-              : "Couldn’t open Buy Me a Coffee. Check your browser settings.");
+              : "Couldn’t open this link. Check your browser settings.");
       notice.setVisibility(View.VISIBLE);
     }
   }
 
+  private void supportLink(int icon, String title, int position, Uri uri, TextView notice) {
+    LinearLayout link = item(icon, title, position, () -> openSupport(uri, notice));
+    m.put(link, m.icon(ic_open_in_new, m.sub), 18, 18, 0);
+  }
+
   private void support() {
+    TextView notice = m.label("", 14, m.accent, true);
+    notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    notice.setVisibility(View.GONE);
+    supportLink(ic_favorite_fill, "GitHub Sponsors", 1, SPONSORS, notice);
+    supportLink(ic_coffee, "Buy Me a Coffee", 2, COFFEE, notice);
+    notice.setGravity(Gravity.CENTER);
+    m.pad(notice, 8, 8);
+    m.add(box, notice);
+    m.gap(box, 8);
+
     LinearLayout card = m.add(box, m.col());
     card.setGravity(Gravity.CENTER);
-    m.pad(card, 14, 16);
+    m.pad(card, 16, 16);
     card.setBackground(m.shape(m.panel, 26));
-    m.add(card, m.label("Thanks for using Lilac", 19, m.fg, true)).setGravity(Gravity.CENTER);
-    m.gap(card, 6);
-    m.add(card, m.label("Your support helps keep Lilac Files free.", 14, m.sub, false))
-        .setGravity(Gravity.CENTER);
-    m.gap(card, 14);
-    TextView notice = m.label("", 14, m.accent, true);
-    notice.setVisibility(View.GONE);
-    m.add(
-        card,
-        m.pill(
-            ic_favorite_fill,
-            "Donate with UPI",
-            m.accent,
-            m.onAccent,
-            () -> openSupport(UPI, notice)));
-    m.gap(card, 10);
-    m.add(
-            card,
-            m.label(
-                "Choose any amount in your UPI app. Verify the recipient is Sawaransh Mittal.",
-                14,
-                m.sub,
-                false))
-        .setGravity(Gravity.CENTER);
-    m.gap(card, 12);
+    m.add(card, m.pill(ic_heart_outline, "Donate with UPI", m.accent, m.onAccent,
+        () -> openSupport(UPI, notice)));
+    m.gap(card, 16);
     ImageView qr = m.put(card, new ImageView(m), 192, 192, 0);
     qr.setImageResource(R.drawable.support_qr);
     qr.setContentDescription("Scan to pay Sawaransh Mittal with UPI");
     m.gap(card, 8);
-    TextView id = m.add(card, m.label(UPI_ID, 15, m.fg, true));
+    m.add(card, m.label("Sawaransh Mittal", 16, m.fg, true)).setGravity(Gravity.CENTER);
+    m.gap(card, 3);
+    TextView id = m.add(card, m.label(UPI_ID, 14, m.sub, false));
     id.setGravity(Gravity.CENTER);
     id.setTextIsSelectable(true);
     m.gap(card, 8);
@@ -343,17 +339,11 @@ final class Preferences {
             () -> {
               m.getSystemService(ClipboardManager.class)
                   .setPrimaryClip(ClipData.newPlainText("UPI ID", UPI_ID));
-              notice.setText("UPI ID copied");
-              notice.setVisibility(View.VISIBLE);
+              if (android.os.Build.VERSION.SDK_INT < 33) m.toast("UPI ID copied");
             }),
         WRAP,
         WRAP,
         0);
-    notice.setGravity(Gravity.CENTER);
-    m.pad(notice, 8, 8);
-    m.add(box, notice);
-    m.gap(box, 10);
-    item(ic_open_in_new, "Buy Me a Coffee", 3, () -> openSupport(COFFEE, notice));
   }
 
   void updateSwitch(String key, String label, boolean def) {
@@ -907,7 +897,7 @@ final class Preferences {
             group(
                 "GitHub updates",
                 "Either switch enables a daily check when you open Lilac. Auto-update downloads"
-                    + " releases using your current connection. Android asks before installation.");
+                    + " releases directly from GitHub, bypassing any checks by your app repository. Android asks before installation.");
             updateSwitch("githubCheck", "Update prompts", true);
             updateSwitch("autoUpdate", "Auto-update", false);
             m.updates.controls(this);
@@ -1009,7 +999,7 @@ final class Preferences {
           new SearchEntry(ic_download, "Background file transfers & notifications", "Background activity", "keep music playing photo scans", 20),
           new SearchEntry(ic_folder_data, "Google Drive backup & restore", "Data & Backup", "zip export import cloud connected folders", 1),
           new SearchEntry(ic_info, "About & updates", "About", "version github auto update changelog", 7),
-          new SearchEntry(ic_heart_outline, "Support Lilac Files", "Support", "donate upi buy me a coffee", 11),
+          new SearchEntry(ic_heart_outline, "Support Lilac Files", "Support", "donate upi github sponsors buy me a coffee", 11),
           new SearchEntry(ic_edit, "Send feedback or report a bug", "Feedback", "github issue suggestion", 12));
 
   private void renderSearchResults(LinearLayout holder, String query) {

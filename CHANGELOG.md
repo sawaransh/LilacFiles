@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.6.5](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.5) · 2026-12-29
+
+- Find GitHub Sponsors, Buy Me a Coffee and UPI together in Settings → Support.
+- Scan the UPI code or copy the payment ID from the redesigned donation card.
+- The auto-update setting now explains that direct GitHub downloads bypass app repository checks.
+
 ## [2.6.4](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.4) · 2026-12-29
 
 - Scroll back through large folders with fewer blank thumbnails. Lilac keeps small previews ready while sharper images load and retries skipped requests for visible files.

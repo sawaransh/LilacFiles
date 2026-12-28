@@ -1,0 +1,3 @@
+- Find GitHub Sponsors, Buy Me a Coffee and UPI together in Settings → Support.
+- Scan the UPI code or copy the payment ID from the redesigned donation card.
+- The auto-update setting now explains that direct GitHub downloads bypass app repository checks.

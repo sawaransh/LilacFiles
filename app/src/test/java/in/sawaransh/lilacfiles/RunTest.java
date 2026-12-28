@@ -2543,6 +2543,10 @@ public class RunTest {
             .getItemAt(0)
             .getText()
             .toString());
+    click(m, "GitHub Sponsors");
+    android.content.Intent sponsor = Shadows.shadowOf(m).getNextStartedActivity();
+    Assert.assertEquals(android.content.Intent.ACTION_VIEW, sponsor.getAction());
+    Assert.assertEquals("https://github.com/sponsors/sawaransh", sponsor.getDataString());
     click(m, "Buy Me a Coffee");
     Assert.assertEquals(
         "https://buymeacoffee.com/sawaransh",
@@ -2570,7 +2574,7 @@ public class RunTest {
     Assert.assertNull(m.dialog);
     m.prefs.edit().putBoolean("githubCheck", true).putBoolean("autoUpdate", false).apply();
     m.updates.prompt();
-    click(m, "Review update");
+    click(m, "Review in Settings");
     Assert.assertEquals(7, m.settingsUi.screen);
     Assert.assertFalse(m.updates.downloading);
   }
