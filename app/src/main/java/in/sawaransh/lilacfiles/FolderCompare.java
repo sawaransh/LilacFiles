@@ -115,7 +115,7 @@ final class FolderCompare extends BaseAdapter {
     return md.digest();
   }
 
-  private static void copyRelative(File srcRoot, File dstRoot, List<String> relPaths)
+  private static void copyRelative(File srcRoot, File dstRoot, List<String> relPaths, MediaUpdates media)
       throws IOException {
     byte[] buf = new byte[65536];
     for (String rel : relPaths) {
@@ -131,6 +131,7 @@ final class FolderCompare extends BaseAdapter {
           out.write(buf, 0, n);
         }
       }
+      media.add(null, dst);
     }
   }
 
@@ -809,7 +810,12 @@ final class FolderCompare extends BaseAdapter {
     m.transfer(
         "Syncing missing files",
         () -> {
-          copyRelative(from, to, copy);
+          MediaUpdates media = new MediaUpdates();
+          try {
+            copyRelative(from, to, copy, media);
+          } finally {
+            media.publish(m);
+          }
           return "Copied " + copy.size() + " missing file(s) to " + m.title(to);
         },
         () -> new FolderCompare(m, left, right).show());

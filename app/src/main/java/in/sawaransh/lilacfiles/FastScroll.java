@@ -19,6 +19,11 @@ final class FastScroll {
       bar = new FastScroll(m, this);
     }
 
+    @Override protected void onDetachedFromWindow() {
+      if (getAdapter() instanceof FileRows) ((FileRows) getAdapter()).stopPrefetch();
+      super.onDetachedFromWindow();
+    }
+
     // GridView can pass INVALID_POSITION to its adapter in touch mode with LAYOUT_SPECIFIC.
     // Use its grid-aware selection path, then align the visible row once children exist.
     int pending = -1, offset;

@@ -141,6 +141,8 @@ final class DockMotion {
               int rows = (position - first) / columns;
               scroll(grid, top - y + rows * (row.getHeight() + spacing));
             }
+            if (position != first && view.getAdapter() instanceof FileRows)
+              ((FileRows) view.getAdapter()).prefetch(view, position, visible, position > first ? 1 : -1);
             first = position;
             top = y;
           }

@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.6.4](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.4) · 2026-12-29
+
+- Scroll back through large folders with fewer blank thumbnails. Lilac keeps small previews ready while sharper images load and retries skipped requests for visible files.
+- Copied and moved files now update Android’s media index, including images inside nested folders. (#83)
+- Tap **Open folder** after copying or moving files to jump to the destination, even when Lilac renamed the file to avoid a conflict. (#84)
+
 ## [2.6.3](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.3) · 2026-12-29
 
 - Return from an external player to the same spot in Audio. Category lists stay visible while Lilac checks for changes in the background.

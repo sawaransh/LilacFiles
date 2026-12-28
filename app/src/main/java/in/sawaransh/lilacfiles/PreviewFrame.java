@@ -49,6 +49,35 @@ final class PreviewFrame extends FrameLayout {
   }
 
   static Bitmap photo(File file, Size target) throws IOException {
+    try {
+      return decodePhoto(file, target);
+    } catch (IOException | IllegalArgumentException failed) {
+      String ext = Disk.ext(file);
+      if ((!ext.equals("webp") && !ext.equals("gif")) || !file.isFile()) throw failed;
+      // Some animated WebP decoders reject a crop or resize. Request just the first
+      // frame at a bounded sample size instead of leaving the file icon in place.
+      BitmapFactory.Options opts = new BitmapFactory.Options();
+      opts.inJustDecodeBounds = true;
+      try (InputStream input = new FileInputStream(file)) {
+        BitmapFactory.decodeStream(input, null, opts);
+      }
+      if (opts.outWidth <= 0 || opts.outHeight <= 0) throw failed;
+      opts.inSampleSize = 1;
+      while ((opts.outWidth / opts.inSampleSize > target.getWidth() * 2
+          && opts.outHeight / opts.inSampleSize > target.getHeight() * 2)
+          || Math.max(opts.outWidth, opts.outHeight) / opts.inSampleSize > 2048)
+        opts.inSampleSize *= 2;
+      opts.inJustDecodeBounds = false;
+      Bitmap bitmap;
+      try (InputStream input = new FileInputStream(file)) {
+        bitmap = BitmapFactory.decodeStream(input, null, opts);
+      }
+      if (bitmap == null) throw failed;
+      return bitmap;
+    }
+  }
+
+  private static Bitmap decodePhoto(File file, Size target) throws IOException {
     return ImageDecoder.decodeBitmap(
         ImageDecoder.createSource(file),
         (decoder, info, source) -> {

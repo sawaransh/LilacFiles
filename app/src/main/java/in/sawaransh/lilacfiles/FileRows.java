@@ -91,12 +91,73 @@ final class FileRows extends BaseAdapter {
     return cell.bind(f, entry);
   }
 
+  private volatile int window;
+  private int lastStart = -1, lastDirection;
+
+  // Snapshot only the next screen of paths on the UI thread. Stat and decode on a separate
+  // worker so speculative work never sits ahead of a visible cell or runs on Home.
+  void prefetch(AbsListView grid, int first, int visible, int direction) {
+    if (m.page == 0 || m.page == 3 || visible <= 0 || grid.getChildCount() == 0) return;
+    int start = direction > 0 ? first + visible : first - 1;
+    if (start == lastStart && direction == lastDirection) return;
+    lastStart = start;
+    lastDirection = direction;
+    int ticket = ++window;
+    int count = Math.min(16, visible);
+    List<File> next = new ArrayList<>(count);
+    for (int i = start; i >= 0 && i < data.size() && next.size() < count; i += direction)
+      next.add(data.get(i));
+    if (next.isEmpty()) return;
+    int width = m.dp(64), height = m.dp(48);
+    if (!secondary && m.grid) {
+      width = grid.getChildAt(0).getWidth();
+      if (width <= 0) return;
+      height =
+          Math.max(m.dp(64), Math.round(width * (m.gallery() && m.category == 1 ? 9f / 16 : .75f)));
+    }
+    android.util.Size box = PreviewFrame.target(width, height);
+    m.lookAhead.execute(
+        () -> {
+          android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+          for (File f : next) {
+            if (ticket != window || Thread.currentThread().isInterrupted() || m.isDestroyed())
+              return;
+            int kind = Disk.fileKind(f);
+            if (kind < 0 || kind > 2) continue;
+            try {
+              HomeIndex.Entry entry = metadata.get(f);
+              if (entry == null) {
+                java.nio.file.attribute.BasicFileAttributes attrs =
+                    Files.readAttributes(
+                        f.toPath(),
+                        java.nio.file.attribute.BasicFileAttributes.class,
+                        java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                if (!attrs.isRegularFile()) continue;
+                entry = new HomeIndex.Entry(f, attrs, kind);
+              }
+              if (entry.kind != kind || ticket != window) continue;
+              String key = Main.previewKey(f, kind, entry.time, entry.size, box);
+              if (m.cache.get(key) == null && !m.previews.missing(key))
+                m.loadThumbnail(key, f, kind, box, true);
+            } catch (IOException | SecurityException ignored) {
+              // The file may have disappeared since the directory was read.
+            }
+          }
+        });
+  }
+
+  void stopPrefetch() {
+    window++;
+    lastStart = -1;
+  }
+
   // Capture at commit time: the user may have kept scrolling during the directory scan.
   static void replace(GridView grid, List<File> files, long folderStamp) {
     FileRows old = (FileRows) grid.getAdapter();
     int first = grid.getFirstVisiblePosition();
     int top = grid.getChildCount() == 0 ? 0 : grid.getChildAt(0).getTop();
     int pos = first < old.getCount() ? files.indexOf(old.getItem(first)) : -1;
+    old.stopPrefetch();
     old.folderStamp = folderStamp;
     old.loadedAt = android.os.SystemClock.elapsedRealtime();
     old.metadata.evictAll();

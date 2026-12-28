@@ -133,8 +133,14 @@ final class FileCell extends LinearLayout {
         });
   }
 
+  private void cancelThumbnail() {
+    if (thumbnail != null && thumbnail.cancel(false) && thumbnail instanceof Runnable)
+      m.thumbs.remove((Runnable) thumbnail);
+    thumbnail = null;
+  }
+
   private void requestPreview() {
-    if (thumbnail != null) thumbnail.cancel(false);
+    cancelThumbnail();
     thumbnail = m.thumb(image, file, previewKind, previewModified, previewLength);
   }
 
@@ -162,6 +168,7 @@ final class FileCell extends LinearLayout {
 
   FileCell bind(File f, HomeIndex.Entry metadata) {
     if (f.equals(file)) {
+      if (previewKind >= 0 && thumbnail != null && thumbnail.isCancelled()) requestPreview();
       if (metadataRevision != m.organize.revision) updateMetadata();
       updateSelection(false);
       return this;
@@ -193,7 +200,7 @@ final class FileCell extends LinearLayout {
         detail.setEllipsize(TextUtils.TruncateAt.MIDDLE);
       } else details += "   ·   " + date;
     }
-    if (thumbnail != null) thumbnail.cancel(false);
+    cancelThumbnail();
     image.animate().cancel();
     image.setAlpha(1f);
     image.setTag(null);
@@ -233,7 +240,7 @@ final class FileCell extends LinearLayout {
     int inset = folder ? 2 : tile ? 15 : 10;
     m.pad(image, inset, inset);
     updateMetadata();
-    if (previewKind >= 0 && (image.getWidth() > 0 || k == 2)) requestPreview();
+    if (previewKind >= 0 && (!tile || image.getWidth() > 0 || k == 2)) requestPreview();
     if (k == 5 && m.page != 3)
       thumbnail = FileIcons.apk(m, image, f, modified, length);
     if (selectable && m.page == 1) {

@@ -1133,6 +1133,66 @@ public class RunTest {
   }
 
   @Test
+  public void mediaTransferIndexesNestedFilesInBatches() throws Exception {
+    Main m = start();
+    File old = new File(m.root, "Old");
+    File album = new File(m.root, "Pics/December photos");
+    File nested = new File(album, "Day 1");
+    Assert.assertTrue(nested.mkdirs());
+    MediaUpdates media = new MediaUpdates();
+    media.add(old, album);
+    java.util.Set<String> expected = new java.util.HashSet<>();
+    for (int i = 0; i < 140; i++) {
+      String name = "image" + i + ".jpg";
+      File photo = new File(nested, name);
+      Assert.assertTrue(photo.createNewFile());
+      expected.add(photo.getPath());
+      expected.add(new File(old, "Day 1/" + name).getPath());
+    }
+    File copied = new File(m.root, "single (1).png");
+    Assert.assertTrue(copied.createNewFile());
+    media.add(null, copied);
+    expected.add(copied.getPath());
+    java.util.List<String> scanned = new java.util.ArrayList<>();
+    media.batches(paths -> {
+      Assert.assertTrue(paths.length <= 128);
+      java.util.Collections.addAll(scanned, paths);
+    });
+    Assert.assertEquals(expected.size(), scanned.size());
+    Assert.assertEquals(expected, new java.util.HashSet<>(scanned));
+  }
+
+  @Test
+  public void mediaTransferOffersDestinationAndHandlesConflicts() throws Exception {
+    Main m = start();
+    File album = new File(m.root, "Pics/December photos");
+    Assert.assertTrue(album.mkdirs());
+    File src = new File(m.root, "Zoo.png");
+    Assert.assertTrue(src.createNewFile());
+    for (int i = 0; i < 45; i++) new File(album, "A" + i + ".png").createNewFile();
+    m.go(1);
+    m.transferTo(java.util.List.of(src), false, album);
+    waitJob(m);
+    Assert.assertEquals(m.root, m.dir);
+    Assert.assertEquals("1 item copied", m.noticeText.getText().toString());
+    Assert.assertTrue(m.noticeAction.isShown());
+    m.transferTo(java.util.List.of(src), true, album);
+    waitJob(m);
+    Assert.assertEquals("1 item moved", m.noticeText.getText().toString());
+    Assert.assertTrue(m.noticeAction.performClick());
+    treeReady(m);
+    Assert.assertEquals(album, m.dir);
+    Assert.assertFalse(m.noticeBar.isShown());
+    FileRows rows = (FileRows) m.listView.getAdapter();
+    int target = rows.data.indexOf(new File(album, "Zoo (1).png"));
+    Assert.assertTrue(target >= m.listView.getFirstVisiblePosition());
+    Assert.assertTrue(target <= m.listView.getLastVisiblePosition());
+    m.transferTo(java.util.List.of(new File(album, "Zoo.png")), true, album);
+    waitJob(m);
+    Assert.assertFalse(m.noticeAction.isShown());
+  }
+
+  @Test
   public void directTransfersKeepActiveFolder() throws Exception {
     Main m = start();
     File folder = new File(m.root, "Destination");
@@ -4329,6 +4389,108 @@ public class RunTest {
     Assert.assertEquals(first, cell.file);
     Assert.assertSame(rows, grid.getAdapter());
     Assert.assertEquals(0, rows.revision);
+  }
+
+  @Test
+  public void browseSessionDisplacedPreviewRetriesWhileVisible() throws Exception {
+    Main m = start();
+    m.page = 4;
+    m.category = 0;
+    File photo = new File(m.root, "visible.png");
+    try (OutputStream out = new FileOutputStream(photo)) {
+      Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+          .compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+    android.widget.ImageView view = new android.widget.ImageView(m);
+    m.put(m.body, view, 64, 48, 0);
+    CountDownLatch gate = new CountDownLatch(1);
+    m.thumbs.submit(() -> gate.await(5, TimeUnit.SECONDS));
+    Future<?> requested;
+    try {
+      requested = m.thumb(view, photo, 0, photo.lastModified(), photo.length());
+      for (int i = 0; i < 70; i++) m.thumbs.execute(() -> {});
+    } finally {
+      gate.countDown();
+    }
+    for (int i = 0; i < 50 && !requested.isDone(); i++) {
+      Thread.sleep(10);
+      idle();
+    }
+    requested.get(2, TimeUnit.SECONDS);
+    idle();
+    Assert.assertTrue(view.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+  }
+
+  @Test
+  public void browseSessionFastScrollNeverDropsVisibleRows() throws Exception {
+    Main m = start();
+    m.page = 4;
+    m.category = 0;
+    Bitmap source = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888);
+    source.eraseColor(Color.GREEN);
+    File still = new File(m.root, "pinned.webp");
+    try (OutputStream out = new FileOutputStream(still)) {
+      Assert.assertTrue(source.compress(Bitmap.CompressFormat.WEBP_LOSSLESS, 100, out));
+    }
+    java.util.concurrent.CountDownLatch gate = new java.util.concurrent.CountDownLatch(1);
+    m.thumbs.submit(() -> gate.await(5, TimeUnit.SECONDS));
+    FileCell pinned = new FileCell(m, false, false).bind(still);
+    FileCell moving = new FileCell(m, false, false);
+    try {
+      for (int i = 0; i < 200; i++) moving.bind(new File(m.root, i + ".jpg"));
+      moving.bind(still);
+      Assert.assertTrue(m.thumbs.getQueue().size() <= 2);
+    } finally {
+      gate.countDown();
+    }
+    m.thumbs.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    m.cache.evictAll();
+    idle();
+    Assert.assertNull(pinned.image.getColorFilter());
+    Assert.assertTrue(pinned.image.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+    moving.bind(new File(m.root, "other.txt"));
+    moving.bind(still);
+    // No UI loop or worker wait. Previously the generic file icon appeared at this point.
+    Assert.assertNull(moving.image.getColorFilter());
+    Bitmap mini = ((android.graphics.drawable.BitmapDrawable) moving.image.getDrawable()).getBitmap();
+    Assert.assertTrue(mini.getWidth() <= 48);
+    Assert.assertTrue(Color.green(mini.getPixel(0, 0)) > 200);
+    moving.bind(new File(m.root, "other.txt"));
+    m.thumbs.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertNotNull(moving.image.getColorFilter());
+  }
+
+  @Test
+  public void browseSessionPrefetchFollowsDirection() throws Exception {
+    Main m = start();
+    m.page = 4;
+    m.category = 0;
+    m.grid = false;
+    Bitmap source = Bitmap.createBitmap(240, 200, Bitmap.Config.ARGB_8888);
+    source.eraseColor(Color.BLUE);
+    java.util.List<File> files = new java.util.ArrayList<>();
+    for (int i = 0; i < 32; i++) {
+      File file = new File(m.root, "photo" + i + ".jpg");
+      try (OutputStream out = new FileOutputStream(file)) {
+        source.compress(Bitmap.CompressFormat.JPEG, 90, out);
+      }
+      files.add(file);
+    }
+    FileRows rows = new FileRows(m, files, false, 0);
+    android.widget.GridView grid = new android.widget.GridView(m);
+    grid.setAdapter(rows);
+    grid.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY));
+    grid.layout(0, 0, 800, 600);
+    for (int direction : new int[]{1, -1}) {
+      rows.prefetch(grid, 12, 4, direction);
+      File target = files.get(direction == 1 ? 16 : 11);
+      String key = Main.previewKey(target, 0, target.lastModified(), target.length(),
+          PreviewFrame.target(m.dp(64), m.dp(48)));
+      for (int i = 0; i < 100 && m.cache.get(key) == null; i++) Thread.sleep(10);
+      Assert.assertNotNull(m.cache.get(key));
+    }
   }
 
   @Test

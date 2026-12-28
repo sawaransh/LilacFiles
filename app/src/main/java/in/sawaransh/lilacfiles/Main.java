@@ -47,7 +47,22 @@ public class Main extends Activity {
           1,
           0,
           TimeUnit.MILLISECONDS,
-          new ArrayBlockingQueue<>(48),
+          new ArrayBlockingQueue<>(64),
+          (job, pool) -> {
+            if (pool.isShutdown()) return;
+            Runnable stale = pool.getQueue().poll();
+            if (stale instanceof PreviewRequest) ((PreviewRequest) stale).retry();
+            else if (stale instanceof Future<?>) ((Future<?>) stale).cancel(false);
+            pool.execute(job);
+          });
+  // One speculative window at a time, separate from the visible rows.
+  final ThreadPoolExecutor lookAhead =
+      new ThreadPoolExecutor(
+          0,
+          1,
+          5,
+          TimeUnit.SECONDS,
+          new ArrayBlockingQueue<>(1),
           new ThreadPoolExecutor.DiscardOldestPolicy());
   static final ExecutorService writes = Executors.newSingleThreadExecutor();
   final PreviewStore previews = new PreviewStore();
@@ -392,10 +407,17 @@ public class Main extends Activity {
     side.attach(window, frame, null);
     noticeText = label("", 14, fg, true);
     noticeText.setGravity(Gravity.CENTER);
-    noticeText.setVisibility(View.GONE);
+    noticeBar = row();
+    noticeBar.setGravity(Gravity.CENTER_VERTICAL);
+    noticeBar.setVisibility(View.GONE);
+    noticeBar.addView(noticeText, new LinearLayout.LayoutParams(WRAP, WRAP));
+    noticeAction = one("Open folder", 14, fg, true);
+    noticeAction.setGravity(Gravity.CENTER);
+    noticeAction.setVisibility(View.GONE);
+    put(noticeBar, noticeAction, WRAP, 48, 0);
     noticeText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     window.addView(
-        noticeText,
+        noticeBar,
         new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
     window.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> positionFeedback());
     setContentView(window);
@@ -619,6 +641,10 @@ public class Main extends Activity {
     music.resume();
     if (first && getIntent() != null && !restoredAudioIntent) receive(getIntent());
     updates.resume();
+    if (pendingReceipt != null && dialog == null) {
+      if (all) showReceipt(pendingReceipt);
+      pendingReceipt = null;
+    }
     first = false;
   }
 
@@ -651,6 +677,7 @@ public class Main extends Activity {
     homeIndex.worker.shutdownNow();
     tree.checks.shutdownNow();
     scan.shutdownNow();
+    lookAhead.shutdownNow();
     thumbs.shutdownNow();
     previews.close();
     images.shutdownNow();
@@ -883,6 +910,7 @@ public class Main extends Activity {
     super.onTrimMemory(level);
     if (level >= TRIM_MEMORY_BACKGROUND || level == TRIM_MEMORY_RUNNING_CRITICAL) cache.evictAll();
     else if (level == TRIM_MEMORY_RUNNING_LOW) cache.trimToSize(cache.maxSize() / 2);
+    if (level >= TRIM_MEMORY_BACKGROUND || level == TRIM_MEMORY_RUNNING_CRITICAL) previews.trim();
     thumbs.purge();
   }
 
@@ -2185,6 +2213,7 @@ public class Main extends Activity {
     }
 
     int id = ++epoch, p = page, k = category;
+    File reveal = p == 1 ? revealFile : null;
     int direction = slideDirection;
     slideDirection = 0;
     File base = root, current = dir, scope = prev == 1 && tools.preset == 0 ? dir : root;
@@ -2366,7 +2395,10 @@ public class Main extends Activity {
                       dockMotion.watch(g);
                       g.setSelector(new ColorDrawable(0));
                       g.setAdapter(new FileRows(this, data, false, folderStamp));
-                      if (scrollAt > 0 || scrollY != 0)
+                      if (reveal != null) {
+                        int position = data.indexOf(reveal);
+                        if (position >= 0) g.setSelectionFromTop(position, 0);
+                      } else if (scrollAt > 0 || scrollY != 0)
                         g.setSelectionFromTop(Math.min(scrollAt, data.size() - 1), scrollY);
                       scrollAt = 0;
                       scrollY = 0;
@@ -2442,56 +2474,102 @@ public class Main extends Activity {
     GridMotion.reflow(listView, before);
   }
 
-  Future<?> thumb(ImageView v, File f, int kind, long modified, long length) {
-    android.util.Size box = PreviewFrame.target(
-        v.getWidth() > 0 ? v.getWidth() : v.getLayoutParams().width,
-        v.getHeight() > 0 ? v.getHeight() : v.getLayoutParams().height);
+  private static void displayThumbnail(ImageView view, Bitmap bitmap) {
+    view.clearColorFilter();
+    view.setPadding(0, 0, 0, 0);
+    view.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    view.setImageBitmap(bitmap);
+    view.setClipToOutline(true);
+  }
+
+  static String previewKey(File f, int kind, long modified, long length, android.util.Size box) {
     int coverSize = Math.max(256, Math.max(box.getWidth(), box.getHeight()));
-    String key = f.getPath() + ":" + modified + ":" + length + ":" + (kind == 2 ? coverSize : box);
+    return f.getPath() + ":" + modified + ":" + length + ":" + (kind == 2 ? coverSize : box);
+  }
+
+  Bitmap loadThumbnail(String key, File f, int kind, android.util.Size box, boolean browsing) {
+    try {
+      Bitmap b = cache.get(key);
+      if (b == null && browsing) b = previews.get(key);
+      boolean fresh = b == null;
+      if (fresh) {
+        int coverSize = Math.max(256, Math.max(box.getWidth(), box.getHeight()));
+        b =
+            kind == 2
+                ? AudioTags.thumbnail(f, coverSize)
+                : kind == 1 ? PreviewFrame.video(f, box) : PreviewFrame.photo(f, box);
+      }
+      if (b != null) {
+        cache.put(key, b);
+        if (fresh && browsing) previews.save(getCacheDir(), key, b);
+      } else if (browsing && kind == 2) previews.noArtwork(key);
+      return b;
+    } catch (OutOfMemoryError pressure) {
+      cache.evictAll();
+      previews.trim();
+    } catch (Exception ignored) {
+      // A deleted or unreadable file keeps its file type icon.
+    }
+    return null;
+  }
+
+  private final class PreviewRequest extends FutureTask<Void> {
+    final ImageView view;
+    final String key;
+
+    PreviewRequest(ImageView view, String key, Runnable decode) {
+      super(decode, null);
+      this.view = view;
+      this.key = key;
+    }
+
+    void retry() {
+      ui.postDelayed(
+          () -> {
+            if (isCancelled() || isDestroyed() || !view.isShown() || !key.equals(view.getTag())) {
+              cancel(false);
+            } else if (thumbs.getQueue().remainingCapacity() > 0) {
+              thumbs.execute(this);
+            } else retry();
+          },
+          48);
+    }
+  }
+
+  Future<?> thumb(ImageView v, File f, int kind, long modified, long length) {
+    ViewGroup.LayoutParams params = v.getLayoutParams();
+    android.util.Size box =
+        PreviewFrame.target(
+            params.width > 0 ? params.width : v.getWidth(),
+            params.height > 0 ? params.height : v.getHeight());
+    String key = previewKey(f, kind, modified, length, box);
     v.setTag(key);
-    Runnable bind =
-        () -> {
-          if (!key.equals(v.getTag())) return;
-          Bitmap b = cache.get(key);
-          if (b != null) {
-            v.clearColorFilter();
-            pad(v, 0, 0);
-            v.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            v.setImageBitmap(b);
-            v.setClipToOutline(true);
-          }
-        };
-    if (cache.get(key) != null) {
-      bind.run();
+    Bitmap cached = cache.get(key);
+    if (cached != null) {
+      displayThumbnail(v, cached);
       return null;
     }
     boolean browsing = page != 0;
     if (browsing && previews.missing(key)) return null;
-    return thumbs.submit(
-        () -> {
-          if (isDestroyed()) return;
-          try {
-            Bitmap b = cache.get(key);
-            if (b == null && browsing) b = previews.get(key);
-            boolean fresh = b == null;
-            if (fresh)
-              b =
-                  kind == 2
-                      ? AudioTags.thumbnail(f, coverSize)
-                      : kind == 1 ? PreviewFrame.video(f, box) : PreviewFrame.photo(f, box);
-            if (b != null) {
-              cache.put(key, b);
+    Bitmap mini = browsing ? previews.placeholder(key) : null;
+    if (mini != null) displayThumbnail(v, mini);
+    PreviewRequest request =
+        new PreviewRequest(
+            v,
+            key,
+            () -> {
+              if (isDestroyed()) return;
+              Bitmap bitmap = loadThumbnail(key, f, kind, box, browsing);
+              if (bitmap == null) return;
+              // Bind the completed bitmap directly. A fast fling can evict it before the UI
+              // callback.
               ui.post(
                   () -> {
-                    if (!isDestroyed()) bind.run();
+                    if (!isDestroyed() && key.equals(v.getTag())) displayThumbnail(v, bitmap);
                   });
-              if (fresh && browsing) previews.save(getCacheDir(), key, b);
-            } else if (browsing && kind == 2) previews.noArtwork(key);
-          } catch (OutOfMemoryError pressure) {
-            cache.evictAll();
-          } catch (Exception ignored) {
-          }
-        });
+            });
+    thumbs.execute(request);
+    return request;
   }
 
   void toggle(File f) {
@@ -3640,6 +3718,10 @@ public class Main extends Activity {
   }
 
   void transfer(String title, Work work, Runnable success) {
+    transfer(title, work, success, null);
+  }
+
+  private void transfer(String title, Work work, Runnable success, TransferReceipt receipt) {
     if (busy || Background.transfer() != null) {
       toast("Another operation is running");
       return;
@@ -3681,6 +3763,10 @@ public class Main extends Activity {
                     target.hint(
                         target.sheet("Operation stopped"),
                         target.error(error) + "\nCompleted items were kept.");
+                } else if (receipt != null && receipt.first != null) {
+                  if (target.paused) target.pendingReceipt = receipt;
+                  else if (target.dialog == null) target.showReceipt(receipt);
+                  else target.toast(receipt.message());
                 } else if (msg != null && !target.paused) target.toast(msg);
               });
         });
@@ -3771,10 +3857,12 @@ public class Main extends Activity {
         }
       }
     }
+    TransferReceipt receipt = new TransferReceipt(cut);
     transfer(
         cut ? "Moving files" : "Copying files",
         () -> {
           ArrayList<Undo.Change> changes = new ArrayList<>();
+          MediaUpdates media = new MediaUpdates();
           try {
             int index = 0;
             for (File f : items) {
@@ -3782,8 +3870,15 @@ public class Main extends Activity {
               Disk.check(valid(f) && !volumes.atRoot(f), "Source unavailable");
               if (cut && dest.equals(f.getParentFile())) continue;
               File target = Disk.unique(dest, f.getName());
-              if (cut) volumes.move(f, target);
-              else Disk.transfer(f, target, false);
+              try {
+                if (cut) volumes.move(f, target);
+                else Disk.transfer(f, target, false);
+              } finally {
+                // A cancelled directory copy may already have completed individual files.
+                if (target.exists()) media.add(cut ? f : null, target);
+              }
+              if (receipt.first == null) receipt.first = target;
+              receipt.count++;
               if (cut) {
                 relink(f, target);
                 changes.add(new Undo.Change(f, target));
@@ -3791,11 +3886,12 @@ public class Main extends Activity {
               Disk.monitor.get().progress(++index, items.size());
             }
           } finally {
+            media.publish(this);
             if (cut && !changes.isEmpty()) undo.record("move", changes);
           }
-          return cut ? "Move complete" : "Copy complete";
+          return receipt.count == 0 ? "Already in this folder" : null;
         },
-        null);
+        null, receipt);
   }
 
   void compress(List<File> files) {
@@ -4030,8 +4126,58 @@ public class Main extends Activity {
   Duplicates comparing;
   FolderCompare activeCompare;
 
-  TextView noticeText;
-  final Runnable hideStatus = () -> noticeText.setVisibility(View.GONE);
+  LinearLayout noticeBar;
+  TextView noticeText, noticeAction;
+  final Runnable hideStatus = () -> {
+    noticeBar.setVisibility(View.GONE);
+    noticeAction.setOnClickListener(null);
+    noticeAction.setVisibility(View.GONE);
+  };
+
+  private static final class TransferReceipt {
+    final boolean move;
+    File first;
+    int count;
+
+    TransferReceipt(boolean move) { this.move = move; }
+
+    String message() {
+      return count + (count == 1 ? " item" : " items") + (move ? " moved" : " copied");
+    }
+  }
+
+  private TransferReceipt pendingReceipt;
+  private File revealFile;
+
+  private void showReceipt(TransferReceipt receipt) {
+    File folder = receipt.first.getParentFile();
+    notice(receipt.message(), false);
+    ui.removeCallbacks(hideStatus);
+    noticeAction.setVisibility(View.VISIBLE);
+    noticeAction.setTextColor(onChip);
+    pad(noticeAction, 14, 0);
+    touch(noticeAction, blend(chip, onChip, .10f), 24, () -> {
+      hideStatus.run();
+      if (!all || !valid(folder) || !folder.isDirectory()) {
+        toast("Destination is unavailable");
+        return;
+      }
+      navx.secondActive = false;
+      revealFile = receipt.first;
+      openDir(folder);
+      revealFile = null;
+    });
+    noticeText.setMaxWidth(Math.max(dp(64), dp(side.contentWidth() - 60)
+        - (int) Math.ceil(noticeAction.getPaint().measureText(noticeAction.getText().toString())) - dp(28)));
+    noticeBar.setPaddingRelative(0, dp(4), dp(4), dp(4));
+    noticeBar.setBackground(shape(chip, 28));
+    Motion.press(noticeAction, .96f);
+
+    int duration = getSystemService(android.view.accessibility.AccessibilityManager.class)
+        .getRecommendedTimeoutMillis(5500, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT
+            | android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS);
+    ui.postDelayed(hideStatus, duration);
+  }
 
   static final class Rotation {
     final File dir;
@@ -4055,12 +4201,12 @@ public class Main extends Activity {
 
   void positionFeedback() {
     if (footer == null) return;
-    noticeText.setTranslationX(side.centerOffset());
+    noticeBar.setTranslationX(side.centerOffset());
     positionBanner(banner);
     if (page == 0) positionBanner(selectionBar);
     int inset = frame.getPaddingBottom();
     int gap = dock == null || dockMotion.fixed == 1 ? dp(8) : Math.max(0, inset + dp(14) - dp(7));
-    noticeText.setTranslationY(-inset - footer.getHeight() - gap);
+    noticeBar.setTranslationY(-inset - footer.getHeight() - gap);
     browseFab.syncPosition();
   }
 
@@ -4093,13 +4239,16 @@ public class Main extends Activity {
     positionFeedback();
     noticeText.setTextColor(onChip);
     noticeText.setText(msg);
-    noticeText.setBackground(shape(chip, 22));
+    noticeAction.setOnClickListener(null);
+    noticeAction.setVisibility(View.GONE);
+    noticeBar.setPadding(0, 0, 0, 0);
+    noticeBar.setBackground(shape(chip, 22));
     pad(noticeText, 18, 10);
     noticeText.setMaxWidth(Math.max(dp(160), dp(side.contentWidth() - 40)));
     noticeText.setMaxLines(3);
     noticeText.setEllipsize(TextUtils.TruncateAt.END);
-    noticeText.setVisibility(View.VISIBLE);
-    Motion.fade(noticeText);
+    noticeBar.setVisibility(View.VISIBLE);
+    Motion.fade(noticeBar);
     ui.postDelayed(hideStatus, error ? 5000 : 1800);
   }
 

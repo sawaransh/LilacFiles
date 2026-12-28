@@ -2,6 +2,10 @@ package in.sawaransh.lilacfiles;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.util.LruCache;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -9,6 +13,41 @@ import java.util.concurrent.*;
 /** Session-only compressed previews behind the hot bitmap cache. Never scans storage on launch. */
 final class PreviewStore implements Closeable {
   private static final int SEGMENT = 16 << 20;
+  // Keep a tiny immediately drawable copy even after the full tile leaves the bitmap LRU.
+  private final LruCache<String, Bitmap> small =
+      new LruCache<String, Bitmap>(
+          (int) Math.min(16L << 20, Runtime.getRuntime().maxMemory() / 24)) {
+        protected int sizeOf(String key, Bitmap value) {
+          return value.getAllocationByteCount() + 128;
+        }
+      };
+
+  Bitmap placeholder(String key) {
+    return small.get(key);
+  }
+
+  void trim() {
+    small.evictAll();
+  }
+
+  private void remember(String key, Bitmap bitmap) {
+    if (closed || small.get(key) != null) return;
+    int w = bitmap.getWidth(), h = bitmap.getHeight();
+    float factor = Math.min(1f, 48f / Math.max(w, h));
+    Bitmap mini =
+        Bitmap.createBitmap(
+            Math.max(1, Math.round(w * factor)),
+            Math.max(1, Math.round(h * factor)),
+            bitmap.hasAlpha() ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565);
+    new Canvas(mini)
+        .drawBitmap(
+            bitmap,
+            null,
+            new Rect(0, 0, mini.getWidth(), mini.getHeight()),
+            new Paint(Paint.FILTER_BITMAP_FLAG));
+    small.put(key, mini);
+  }
+
   private final Map<String, Boolean> missing =
       Collections.synchronizedMap(
           new LinkedHashMap<String, Boolean>(128, .75f, true) {
@@ -23,7 +62,7 @@ final class PreviewStore implements Closeable {
           10,
           TimeUnit.SECONDS,
           new ArrayBlockingQueue<>(5),
-          new ThreadPoolExecutor.DiscardPolicy());
+          new ThreadPoolExecutor.CallerRunsPolicy());
   private final ArrayDeque<Segment> segments = new ArrayDeque<>();
   private volatile boolean closed;
 
@@ -61,7 +100,10 @@ final class PreviewStore implements Closeable {
   Bitmap get(String key) {
     try {
       byte[] bytes = read(key);
-      return bytes == null ? null : BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+      if (bytes == null) return null;
+      Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+      if (bitmap != null) remember(key, bitmap);
+      return bitmap;
     } catch (IOException ignored) {
       return null;
     }
@@ -80,14 +122,17 @@ final class PreviewStore implements Closeable {
   }
 
   void save(File dir, String key, Bitmap bitmap) {
-    if (closed || bitmap.getAllocationByteCount() > (4 << 20)) return;
+    if (closed) return;
+    remember(key, bitmap);
+    if (bitmap.getAllocationByteCount() > (4 << 20)) return;
     encoder.execute(
         () -> {
           try {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+
             ByteArrayOutputStream out = new ByteArrayOutputStream();
-            if (bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 91, out))
-              write(dir, key, out.toByteArray());
+            Bitmap.CompressFormat format =
+                bitmap.hasAlpha() ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.JPEG;
+            if (bitmap.compress(format, 91, out)) write(dir, key, out.toByteArray());
           } catch (IOException | RuntimeException | OutOfMemoryError ignored) {
             // A full cache partition must never prevent viewing the original.
           }
@@ -110,6 +155,7 @@ final class PreviewStore implements Closeable {
 
   public void close() {
     closed = true;
+    trim();
     encoder.shutdownNow();
     synchronized (this) {
       for (Segment segment : segments) segment.close();

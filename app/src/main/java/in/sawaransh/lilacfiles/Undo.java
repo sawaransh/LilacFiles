@@ -92,10 +92,16 @@ final class Undo {
                           Disk.check(batch == last, "There is a newer operation");
                           for (Change change : batch.changes) change.validate(m);
                           last = null;
-                          for (Change change : batch.changes) {
-                            change.validate(m);
-                            m.volumes.move(change.after, change.before);
-                            m.relink(change.after, change.before);
+                          MediaUpdates media = new MediaUpdates();
+                          try {
+                            for (Change change : batch.changes) {
+                              change.validate(m);
+                              m.volumes.move(change.after, change.before);
+                              media.add(change.after, change.before);
+                              m.relink(change.after, change.before);
+                            }
+                          } finally {
+                            media.publish(m);
                           }
                           return "Undone";
                         },
