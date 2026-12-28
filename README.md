@@ -3,6 +3,7 @@
   <p><strong>Android 12+</strong> · Works offline · <a href="LICENSE">MIT&nbsp;license</a></p>
   <p>
     <a href="https://github.com/sawaransh/LilacFiles/releases/latest"><img src="docs/showcase/download.svg" height="43" alt="Download APK"></a>
+    <a href="https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/sawaransh/LilacFiles"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" height="43" alt="Get it on Obtainium"></a>
     <a href="docs/guide.md"><img src="docs/showcase/guide.svg" height="43" alt="User guide"></a>
     <a href="https://github.com/sawaransh/LilacFiles/issues"><img src="docs/showcase/feedback.svg" height="43" alt="Feedback"></a>
     <a href="SUPPORT.md"><img src="docs/showcase/support.svg" height="43" alt="Support"></a>
@@ -61,11 +62,11 @@ Open two folders side by side, drag files between them and undo a move. You can 
 
 ## <img src="docs/showcase/start.svg" width="28" align="top" alt=""> Install
 
-1. Open the [latest GitHub release](https://github.com/sawaransh/LilacFiles/releases/latest), download the APK and tap it to open the Android installer.
+1. Open the [latest GitHub release](https://github.com/sawaransh/LilacFiles/releases/latest), download the APK and tap it to open the Android installer. Or add it in [Obtainium](https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/sawaransh/LilacFiles) to track GitHub releases automatically.
 2. In Lilac Files, tap **Connect storage** and grant **All files access** to browse shared storage.
 3. Open **Browse**. In landscape, use the [folder tree](docs/guide.md#landscape-browsing) to explore a drive or tap the split icon to open two independent folders. To keep a single file list, turn off both options under **Settings → Behaviour → Landscape**.
 
-**Updates** live in **Settings → About & GitHub updates**. Prompts are on by default. Automatic downloads are optional. Android asks before installing. [How updates work →](docs/guide.md#updates)
+**Updates** live in **Settings → About & GitHub updates**. Prompts are on by default. Automatic downloads are optional. Android asks before installing. If you installed via [Obtainium](https://apps.obtainium.imranr.dev/redirect.html?r=obtainium://add/https://github.com/sawaransh/LilacFiles), Obtainium can notify/install new releases too. [How updates work →](docs/guide.md#updates)
 
 ## <img src="docs/showcase/storage.svg" width="28" align="top" alt=""> Storage and backups
 
