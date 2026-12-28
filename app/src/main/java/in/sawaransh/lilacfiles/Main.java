@@ -64,6 +64,9 @@ public class Main extends Activity {
   File root, dir, importDir;
   int page = 0, tab = 0, category, sort, epoch, prev, scrollAt, scrollY;
   boolean grid, hidden, dark, all, busy, first = true;
+  private boolean launchingHome;
+  private int tabsRevision;
+  private int storageRequest;
   int bg, panel, raised, fg, sub, accent, chip, onChip, onAccent, line;
   int[] pastels, tints;
   LinearLayout frame, body, header, selectionBar, footer, sortRow, rangeRow;
@@ -279,28 +282,33 @@ public class Main extends Activity {
     kinds[6] = getString(R.string.cat_other);
     restoredAudioIntent = state != null;
     prefs = getSharedPreferences("lilac", 0);
-    try {
-      root = Environment.getExternalStorageDirectory().getCanonicalFile();
-    } catch (Exception e) {
-      root = Environment.getExternalStorageDirectory().getAbsoluteFile();
+    root = Environment.getExternalStorageDirectory().getAbsoluteFile();
+    // Standard emulated storage is already absolute and canonical. Resolve OEM aliases.
+    if (!root.getPath().matches("/storage/emulated/[0-9]+")) {
+      try {
+        root = root.getCanonicalFile();
+      } catch (IOException | SecurityException ignored) {
+      }
     }
     all = hasFullAccess();
-    if (!(this instanceof AttachmentPlayer)) volumes.start();
-
     grid = prefs.getBoolean("grid", false);
     hidden = prefs.getBoolean("hidden", false);
     sort = prefs.getInt("sort", 0);
-    try {
-      JSONArray arr = new JSONArray(prefs.getString("tabs" + root, "[]"));
-      for (int i = 0; i < arr.length(); i++) {
-        File f = new File(arr.getString(i));
-        if (valid(f) && f.isDirectory()) tabs.add(f);
-      }
-    } catch (Exception ignore) {
+    launchingHome =
+        state == null
+            && !(this instanceof AttachmentPlayer)
+            && (getIntent() == null
+                || getIntent().getAction() == null
+                || Intent.ACTION_MAIN.equals(getIntent().getAction()))
+            && StartPage.key(this).equals("home");
+    if (launchingHome) {
+      tabs.add(root);
+      dir = root;
+      volumes.startInBackground();
+    } else {
+      if (!(this instanceof AttachmentPlayer)) volumes.start();
+      restoreTabs(readTabs(volumes.mounted.keySet()));
     }
-    if (tabs.isEmpty()) tabs.add(root);
-    tab = Math.min(tabs.size() - 1, prefs.getInt("index" + root, 0));
-    dir = tabs.get(tab);
     navx.split = prefs.getBoolean("split", false);
     Uri startTree = null;
     if (state == null && !(this instanceof AttachmentPlayer)) {
@@ -400,6 +408,26 @@ public class Main extends Activity {
       if (!navx.dual() && page == 1) selected.removeIf(f -> !dir.equals(f.getParentFile()));
     }
     render();
+    if (launchingHome) {
+      // Submit the first frame before competing with index deserialization and traversal.
+      frame
+          .getViewTreeObserver()
+          .addOnPreDrawListener(
+              new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                  frame.getViewTreeObserver().removeOnPreDrawListener(this);
+                  ui.post(
+                      () -> {
+                        if (isDestroyed() || isFinishing()) return;
+                        launchingHome = false;
+                        BinCleanup.sync(Main.this);
+                        if (all && page == 0) homeIndex.request(Main.this);
+                      });
+                  return true;
+                }
+              });
+    }
     if (startTree != null) providers.browse(startTree);
     if (state != null && state.containsKey("settingsPage")) {
       settings();
@@ -450,7 +478,35 @@ public class Main extends Activity {
     }
   }
 
+  List<File> readTabs(Collection<File> drives) {
+    List<File> saved = new ArrayList<>();
+    try {
+      JSONArray arr = new JSONArray(prefs.getString("tabs" + root, "[]"));
+      for (int i = 0; i < arr.length(); i++) {
+        if (Thread.currentThread().isInterrupted()) break;
+        File f = new File(arr.getString(i));
+        try {
+          if (Volumes.allowed(Volumes.rootFor(root, drives, f), f) && f.isDirectory()) saved.add(f);
+        } catch (IOException | SecurityException ignored) {
+          // A disconnected tab must not invalidate the remaining tabs.
+        }
+      }
+    } catch (org.json.JSONException ignored) {
+    }
+    if (saved.isEmpty()) saved.add(root);
+    return saved;
+  }
+
+  void restoreTabs(List<File> saved) {
+    if (tabsRevision != 0 || page == 1 || page == 5) return;
+    tabs.clear();
+    tabs.addAll(saved);
+    tab = Math.max(0, Math.min(tabs.size() - 1, prefs.getInt("index" + root, 0)));
+    dir = tabs.get(tab);
+  }
+
   void saveTabs() {
+    tabsRevision++;
     prefs
         .edit()
         .putString("tabs" + root, new JSONArray(tabs).toString())
@@ -531,7 +587,7 @@ public class Main extends Activity {
       if (t.owner == this) t.visibility(false);
     }
     if (resumeTransfer) updateFooter(false);
-    boolean access = hasFullAccess();
+    boolean access = first ? all : hasFullAccess();
     if (access != all) {
       all = access;
       close();
@@ -548,13 +604,15 @@ public class Main extends Activity {
         homeIndex.invalidate();
       }
       if (page == 0 && hidden == homeIndex.hidden) {
-        updateStorage(root.getTotalSpace(), root.getUsableSpace());
+        refreshStorage();
         homeIndex.request(this);
+      } else if (page == 1 && listView != null) {
+        checkFolderOnReturn();
       } else refresh();
     }
     prefs.registerOnSharedPreferenceChangeListener(binChanges);
     if (all) reportExpired();
-    BinCleanup.sync(this);
+    if (!launchingHome) BinCleanup.sync(this);
     music.resume();
     if (first && getIntent() != null && !restoredAudioIntent) receive(getIntent());
     updates.resume();
@@ -921,7 +979,7 @@ public class Main extends Activity {
     if (navx.tracking) navx.releaseGesture();
     epoch++;
     if (loading != null) loading.cancel(true);
-    if (!dir.isDirectory() || !valid(dir)) {
+    if (page != 0 && (!dir.isDirectory() || !valid(dir))) {
       dir = root;
       tabs.set(tab, root);
       saveTabs();
@@ -1037,8 +1095,26 @@ public class Main extends Activity {
   TextView homeUsed, homeFree, homeTotal;
   ProgressBar gauge;
 
+  private void refreshStorage() {
+    int request = ++storageRequest;
+    File base = root;
+    images.execute(
+        () -> {
+          long total = base.getTotalSpace(), free = base.getUsableSpace();
+          ui.post(
+              () -> {
+                if (request == storageRequest
+                    && all
+                    && !isDestroyed()
+                    && page == 0
+                    && base.equals(root)) updateStorage(total, free);
+              });
+        });
+  }
+
   void updateStorage(long total, long available) {
     if (gauge == null) return;
+    storageRequest++;
     long free = Math.max(0, Math.min(total, available));
     long used = total - free;
     int progress = total <= 0 ? 0 : (int) Math.round(1000d * used / total);
@@ -1151,7 +1227,8 @@ public class Main extends Activity {
             navx.pref("fullName", false),
             true);
     int theme = homePalette();
-    homeIndex.request(this);
+    if (launchingHome && first) homeIndex.hydrate(this);
+    else homeIndex.request(this);
     if (sameScope && homeScroll != null && homeTheme == theme && homeOptions == options) {
       homeScroll.animate().cancel();
       homeScroll.setTranslationX(0);
@@ -1162,7 +1239,7 @@ public class Main extends Activity {
       brand = body.getChildAt(0);
       header = recentHead;
       buildSelectionBar();
-      updateStorage(root.getTotalSpace(), root.getUsableSpace());
+      refreshStorage();
       updateCells(homeRecent);
       homeStars.removeAllViews();
       layout.starred(homeStars);
@@ -1243,10 +1320,11 @@ public class Main extends Activity {
       }
     }
     styleStorage();
-    if (homeIndex.result != null && homeIndex.result.total > 0) {
-      updateStorage(homeIndex.result.total, homeIndex.result.free);
-    } else {
-      updateStorage(root.getTotalSpace(), root.getUsableSpace());
+    if (homeIndex.result == null || homeIndex.result.total <= 0) {
+      homeTotal.setText("…");
+      homeFree.setText("—");
+      homeUsed.setText("—");
+      refreshStorage();
     }
     layout.storageTools(parts[HomeLayout.TOOLS]);
     connectedRows = parts[HomeLayout.CONNECTED];
@@ -1541,7 +1619,8 @@ public class Main extends Activity {
               load();
             });
       }
-      ImageView filters = tonalButton(h, ic_tune, "Search filters", () -> searchChoices.filters(), true);
+      ImageView filters =
+          tonalButton(h, ic_tune, "Search filters", () -> searchChoices.filters(), true);
       searchChoices = new SearchControls(this, filters);
       input.addTextChangedListener(
           new TextWatcher() {
@@ -1845,7 +1924,7 @@ public class Main extends Activity {
       JSONArray saved = new JSONArray(prefs.getString("starOrder", "[]"));
       for (int i = 0; i < saved.length(); i++) {
         String p = saved.getString(i);
-        if (active.remove(p) && !out.contains(p)) out.add(p);
+        if (active.remove(p)) out.add(p);
       }
     } catch (Exception ignored) {
     }
@@ -1904,6 +1983,35 @@ public class Main extends Activity {
   }
 
   Set<File> omissions = new HashSet<>();
+
+  // Returning from a viewer should leave the live rows, scroll anchors and thumbnails intact.
+  private void checkFolderOnReturn() {
+    int ticket = epoch;
+    File primary = dir;
+    File secondary = navx.dual() ? navx.other : null;
+    List<java.util.function.BooleanSupplier> checks = new ArrayList<>();
+    FileRows.addChecks(checks, listView, primary);
+    if (secondary != null) {
+      if (navx.second != null) FileRows.addChecks(checks, navx.second, secondary);
+      else {
+        long before = navx.emptyFolderStamp;
+        checks.add(() -> before == 0 || FileRows.stamp(secondary) != before);
+      }
+    }
+    scan.execute(
+        () -> {
+          for (java.util.function.BooleanSupplier changed : checks) {
+            if (Thread.currentThread().isInterrupted()) return;
+            if (!changed.getAsBoolean()) continue;
+            ui.post(
+                () -> {
+                  if (ticket == epoch && page == 1 && !isDestroyed() && !paused && !busy)
+                    refreshFiles();
+                });
+            return;
+          }
+        });
+  }
 
   void refreshFiles() {
     if (page != 1 || listView == null || !valid(dir) || !dir.isDirectory()) {
@@ -2085,6 +2193,7 @@ public class Main extends Activity {
               try {
                 ArrayList<File> data = new ArrayList<>();
                 boolean limited = false;
+                long folderStamp = p == 1 ? FileRows.stamp(current) : 0;
                 if (p == 1) {
                   try (java.nio.file.DirectoryStream<java.nio.file.Path> entries =
                       Files.newDirectoryStream(current.toPath())) {
@@ -2110,25 +2219,26 @@ public class Main extends Activity {
                 Set<File> dirs = new HashSet<>();
                 if (p == 4 && snapshot != null) {
                   snapshot.index.search(
-                      base, base, true, "", k < 0 ? 0 : 1 << k, 0, 0, 0, data, meta, dirs, mode % 4);
+                      base,
+                      base,
+                      true,
+                      "",
+                      k < 0 ? 0 : 1 << k,
+                      0,
+                      0,
+                      0,
+                      data,
+                      meta,
+                      dirs,
+                      mode % 4);
                 } else if (p == 5) {
                   if (byTag) {
                     File origin = externalSearch ? scope : base;
                     organize
                         .index(origin, show, q.substring(4).trim())
                         .search(
-                            origin,
-                            scope,
-                            recursive,
-                            q,
-                            typeMask,
-                            minFilter,
-                            days,
-                            preset,
-                            data,
-                            meta,
-                            dirs,
-                            mode % 4);
+                            origin, scope, recursive, q, typeMask, minFilter, days, preset, data,
+                            meta, dirs, mode % 4);
                   } else {
                     HomeIndex.Result local = snapshot;
                     File origin = base;
@@ -2138,18 +2248,8 @@ public class Main extends Activity {
                       if (local == null) return;
                     }
                     local.index.search(
-                        origin,
-                        scope,
-                        recursive,
-                        q,
-                        typeMask,
-                        minFilter,
-                        days,
-                        preset,
-                        data,
-                        meta,
-                        dirs,
-                        mode % 4);
+                        origin, scope, recursive, q, typeMask, minFilter, days, preset, data, meta,
+                        dirs, mode % 4);
                     limited = local.limited;
                   }
                 } else
@@ -2197,7 +2297,7 @@ public class Main extends Activity {
                         tree.loaded(folders);
                       }
                       if (keepList && listView != null && !data.isEmpty()) {
-                        FileRows.replace(listView, data);
+                        FileRows.replace(listView, data, folderStamp);
                         return;
                       }
                       body.removeAllViews();
@@ -2219,7 +2319,7 @@ public class Main extends Activity {
                       configureGrid(g);
                       dockMotion.watch(g);
                       g.setSelector(new ColorDrawable(0));
-                      g.setAdapter(new FileRows(this, data, false));
+                      g.setAdapter(new FileRows(this, data, false, folderStamp));
                       if (scrollAt > 0 || scrollY != 0)
                         g.setSelectionFromTop(Math.min(scrollAt, data.size() - 1), scrollY);
                       scrollAt = 0;

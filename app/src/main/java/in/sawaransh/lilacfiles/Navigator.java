@@ -25,6 +25,7 @@ final class Navigator {
   File other;
   boolean split, secondActive;
   GridView second;
+  long emptyFolderStamp;
   LinearLayout activeActions, otherActions, secondaryBody;
 
   Navigator(Main m) {
@@ -589,6 +590,7 @@ final class Navigator {
         () -> {
           List<File> data = new ArrayList<>();
           String err = null;
+          long folderStamp = FileRows.stamp(dest);
           try {
             Set<File> folders = new HashSet<>();
             try (java.nio.file.DirectoryStream<java.nio.file.Path> paths =
@@ -616,10 +618,11 @@ final class Navigator {
                 if (ticket != m.epoch || m.isDestroyed()) return;
                 if (!m.omissions.isEmpty()) data.removeIf(f -> Deletion.contains(m.omissions, f));
                 if (second != null && !data.isEmpty()) {
-                  FileRows.replace(second, data);
+                  FileRows.replace(second, data, folderStamp);
                   return;
                 }
                 second = null;
+                emptyFolderStamp = msg == null && data.isEmpty() ? folderStamp : 0;
                 right.removeAllViews();
                 if (data.isEmpty()) {
                   m.hint(right, msg == null ? "Empty folder · Drop files here" : msg);
@@ -630,7 +633,7 @@ final class Navigator {
                 m.dockMotion.watch(second);
                 second.setVerticalSpacing(m.dp(2));
                 second.setSelector(new ColorDrawable(0));
-                second.setAdapter(new FileRows(m, data, true));
+                second.setAdapter(new FileRows(m, data, true, folderStamp));
               });
         });
   }

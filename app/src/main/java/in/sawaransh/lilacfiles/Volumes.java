@@ -73,8 +73,22 @@ final class Volumes {
       };
   final Runnable update = this::refresh;
 
+  private int discovery;
+
+  private boolean restoringTabs;
+
+  void startInBackground() {
+    listen();
+    restoringTabs = true;
+    refresh();
+  }
+
   void start() {
     mounted = discover(m);
+    listen();
+  }
+
+  private void listen() {
     try {
       manager = m.getSystemService(StorageManager.class);
       manager.registerStorageVolumeCallback(m.getMainExecutor(), events);
@@ -90,7 +104,25 @@ final class Volumes {
 
   void refresh() {
     if (m.isDestroyed() || m.isFinishing()) return;
-    replace(discover(m));
+    int ticket = ++discovery;
+    boolean restore = restoringTabs;
+    Map<File, Drive> original = mounted;
+    m.images.execute(
+        () -> {
+          Map<File, Drive> next = discover(m);
+          List<File> tabs = restore ? m.readTabs(next.keySet()) : null;
+          m.ui.post(
+              () -> {
+                if (ticket != discovery
+                    || m.isDestroyed()
+                    || m.isFinishing()
+                    || original != mounted) return;
+                restoringTabs = false;
+                if (restore) m.restoreTabs(tabs);
+                replace(next);
+                if (restore && m.all && !next.isEmpty()) BinCleanup.check(m);
+              });
+        });
   }
 
   void replace(Map<File, Drive> next) {

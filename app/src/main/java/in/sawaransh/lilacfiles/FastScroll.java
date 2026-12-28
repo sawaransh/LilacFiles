@@ -63,7 +63,18 @@ final class FastScroll {
           positioning = false;
         }
       }
-      if (child != null && child.getTop() != offset) scrollListBy(child.getTop() - offset);
+      if (child != null && child.getTop() != offset) {
+        // AbsListView caps one scroll at the padded viewport. A visible anchor can
+        // sit below that limit when rows extend underneath the floating controls.
+        int step = Math.max(1, getHeight() - getPaddingTop() - getPaddingBottom() - 1);
+        int distance = child.getTop() - offset;
+        while (Math.abs(distance) > step) {
+          int delta = distance > 0 ? step : -step;
+          scrollListBy(delta);
+          distance -= delta;
+        }
+        scrollListBy(distance);
+      }
     }
 
     public void draw(Canvas c) {

@@ -138,6 +138,24 @@ final class FileCell extends LinearLayout {
     thumbnail = m.thumb(image, file, previewKind, previewModified, previewLength);
   }
 
+  java.util.function.BooleanSupplier changeCheck() {
+    File bound = file;
+    long modified = previewModified, length = previewLength;
+    boolean directory = folder;
+    return () -> {
+      if (bound == null) return true;
+      try {
+        java.nio.file.attribute.BasicFileAttributes attrs =
+            java.nio.file.Files.readAttributes(bound.toPath(), java.nio.file.attribute.BasicFileAttributes.class);
+        return attrs.lastModifiedTime().toMillis() != modified
+            || attrs.isDirectory() != directory
+            || (!directory && attrs.size() != length);
+      } catch (java.io.IOException | SecurityException unavailable) {
+        return true;
+      }
+    };
+  }
+
   FileCell bind(File f) {
     return bind(f, null);
   }

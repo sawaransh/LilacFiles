@@ -4233,6 +4233,47 @@ public class RunTest {
   }
 
   @Test
+  public void returnFromViewerPreservesLargeFolderAndDetectsEdits() throws Exception {
+    Main m = start();
+    File dir = new File(m.root, "Viewer return");
+    Assert.assertTrue(dir.mkdir());
+    for (int i = 0; i < 600; i++) new File(dir, "entry" + i + ".txt").createNewFile();
+    m.openDir(dir);
+    treeReady(m);
+    for (boolean grid : new boolean[] {false, true}) {
+      if (m.grid != grid) m.changeLayout();
+      idle();
+      android.widget.GridView list = m.listView;
+      list.setSelectionFromTop(40 * list.getNumColumns(), -11);
+      idle();
+      int first = list.getFirstVisiblePosition();
+      int top = list.getChildAt(0).getTop();
+      FileRows rows = (FileRows) list.getAdapter();
+      int revision = rows.revision;
+      int generation = m.epoch;
+      File item = rows.getItem(first);
+      m.open(item);
+      controller.pause().stop().restart().start().resume();
+      treeReady(m);
+      Assert.assertSame(list, m.listView);
+      Assert.assertSame(rows, list.getAdapter());
+      Assert.assertEquals(generation, m.epoch);
+      Assert.assertEquals(revision, rows.revision);
+      Assert.assertEquals(first, list.getFirstVisiblePosition());
+      Assert.assertEquals(top, list.getChildAt(0).getTop());
+
+      controller.pause();
+      java.nio.file.Files.writeString(item.toPath(), "edited " + grid);
+      controller.resume();
+      treeReady(m);
+      treeReady(m);
+      Assert.assertSame(list, m.listView);
+      Assert.assertTrue(rows.revision > revision);
+      Assert.assertEquals(item, rows.getItem(list.getFirstVisiblePosition()));
+    }
+  }
+
+  @Test
   public void refreshKeepsVisibleFileAndOffset() throws Exception {
     Main m = start();
     File dir = new File(m.root, "Refresh");
@@ -5563,6 +5604,39 @@ public class RunTest {
       m.close();
     } finally {
       RootAccess.runner = orig;
+    }
+  }
+
+  @Test
+  public void coldStartRecoversDamagedSummaryWithoutProbingStorageOnMainThread() throws Exception {
+    Main m = start();
+    Thread main = Thread.currentThread();
+    File base = new File(m.root, "fresh") {
+      @Override
+      public long lastModified() {
+        Assert.assertNotSame(main, Thread.currentThread());
+        return super.lastModified();
+      }
+    };
+    Assert.assertTrue(base.mkdirs());
+    java.nio.file.Files.writeString(new File(base, "report.pdf").toPath(), "pdf");
+    File summary = new File(m.getFilesDir(), "home-v1");
+    java.nio.file.Files.writeString(summary.toPath(), "truncated");
+    m.root = base;
+    HomeIndex index = new HomeIndex();
+    try {
+      index.hydrate(m);
+      Assert.assertNull(index.result);
+      Assert.assertFalse(index.isInitialScanInFlight(base, false));
+      index.request(m);
+      index.worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+      HomeIndex.Result restored = HomeIndex.readSummary(summary, base, false);
+      Assert.assertNotNull(restored);
+      Assert.assertEquals(1, restored.counts[3]);
+      Assert.assertFalse(restored.limited);
+    } finally {
+      index.invalidate();
+      index.worker.shutdownNow();
     }
   }
 

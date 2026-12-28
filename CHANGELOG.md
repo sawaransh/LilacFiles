@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.6.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.1) · 2026-12-28
+
+- Home opens faster by checking storage and saved folders in the background. Indexing and bin cleanup wait until the first frame is drawn.
+- Home can restore a preview while rebuilding a missing or damaged cache.
+- Returning from a viewer keeps your scroll position and thumbnails in large folders. Lilac checks for changes in the background, including in split view.
+
 ## [2.6.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.0) · 2026-12-28
 
 - Open PPTX, XLSX and DOCX directly in Lilac Office. Pinch to zoom and use the animated controls to move between slides or worksheets.

@@ -3,6 +3,10 @@ package in.sawaransh.lilacfiles;
 import android.view.*;
 import android.widget.*;
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.*;
 
 /** Both panels keep their existing GridView and thumbnail cache across deletions. */
@@ -12,10 +16,35 @@ final class FileRows extends BaseAdapter {
   int revision;
   final boolean secondary;
 
-  FileRows(Main m, List<File> data, boolean secondary) {
+  private long folderStamp;
+
+  FileRows(Main m, List<File> data, boolean secondary, long folderStamp) {
+    this.folderStamp = folderStamp;
     this.m = m;
     this.data = data;
     this.secondary = secondary;
+  }
+
+  static long stamp(File directory) {
+    try {
+      return Files.getLastModifiedTime(directory.toPath()).to(TimeUnit.NANOSECONDS);
+    } catch (IOException | SecurityException unavailable) {
+      return 0;
+    }
+  }
+
+  static void addChecks(List<BooleanSupplier> checks, GridView grid, File directory) {
+    if (grid == null || !(grid.getAdapter() instanceof FileRows)) {
+      checks.add(() -> true);
+      return;
+    }
+    long before = ((FileRows) grid.getAdapter()).folderStamp;
+    checks.add(() -> before == 0 || stamp(directory) != before);
+    // Overwriting an existing file need not change its parent directory's timestamp.
+    for (int i = 0; i < grid.getChildCount(); i++) {
+      View child = grid.getChildAt(i);
+      if (child instanceof FileCell) checks.add(((FileCell) child).changeCheck());
+    }
   }
 
   public int getCount() {
@@ -44,11 +73,12 @@ final class FileRows extends BaseAdapter {
   }
 
   // Capture at commit time: the user may have kept scrolling during the directory scan.
-  static void replace(GridView grid, List<File> files) {
+  static void replace(GridView grid, List<File> files, long folderStamp) {
     FileRows old = (FileRows) grid.getAdapter();
     int first = grid.getFirstVisiblePosition();
     int top = grid.getChildCount() == 0 ? 0 : grid.getChildAt(0).getTop();
     int pos = first < old.getCount() ? files.indexOf(old.getItem(first)) : -1;
+    old.folderStamp = folderStamp;
     old.data = files;
     old.revision++;
     old.notifyDataSetChanged();

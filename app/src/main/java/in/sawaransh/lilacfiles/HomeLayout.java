@@ -132,7 +132,12 @@ final class HomeLayout {
           0);
       m.gap(line, 12);
       m.put(line, m.one(bookmark.name(), 15, m.fg, true), 0, 52, 1);
-      if (m.valid(f) && f.isDirectory()) bookmark.bind(line, false);
+      line.setOnLongClickListener(
+          v -> {
+            if (!m.valid(f) || !f.isDirectory()) return false;
+            bookmark.edit(false);
+            return true;
+          });
       m.touch(
           line,
           m.panel,

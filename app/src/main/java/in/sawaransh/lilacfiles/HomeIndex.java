@@ -304,7 +304,7 @@ final class HomeIndex {
         : null;
   }
 
-  void request(Main m) {
+  void hydrate(Main m) {
     File base = m.root;
     boolean show = m.hidden;
     if (!base.equals(root) || show != hidden) {
@@ -312,40 +312,39 @@ final class HomeIndex {
       result = null;
       root = base;
       hidden = show;
+      if (first)
+        result = readSummary(new File(m.getFilesDir(), show ? "home-v1-h" : "home-v1"), base, show);
     }
+  }
+
+  void request(Main m) {
+    hydrate(m);
     if (pending != null) return;
-    long stamp = base.lastModified();
+    File base = root;
+    boolean show = hidden;
     if (result != null
         && checked != 0
-        && stamp == modified
-        && SystemClock.elapsedRealtime() - checked < 60000) return;
+        && SystemClock.elapsedRealtime() - checked < 60000
+        && base.lastModified() == modified) return;
     long id = ++generation;
     File summary = new File(m.getFilesDir(), show ? "home-v1-h" : "home-v1");
     File cache = new File(m.getCacheDir(), show ? "search-v1-h" : "search-v1");
     File legacyCache = show ? new File(m.getCacheDir(), "search-v1") : null;
     boolean restore = first;
     first = false;
-    if (restore && result == null) {
-      // Read <1 KB persistent Home summary synchronously (~0.1 ms) so frame 1 renders hydrated.
-      Result instant = readSummary(summary, base, show);
-      if (instant != null) {
-        result = instant;
-      }
-    }
     final boolean hadInstantHome = result != null;
     pending =
         worker.submit(
             () -> {
+              long stamp = base.lastModified();
               if (restore) {
                 Result saved = SearchIndex.read(cache, base, show);
                 if (saved == null && legacyCache != null) {
                   saved = SearchIndex.read(legacyCache, base, show);
                 }
-                if (saved != null && !hadInstantHome) {
-                  saveSummary(summary, base, show, saved);
-                }
                 if (saved == null && !hadInstantHome) {
                   saved = quickPreview(base, show);
+                  if (saved != null) saved.limited = true;
                 }
                 if (saved != null) {
                   Result warm = saved;
@@ -357,12 +356,11 @@ final class HomeIndex {
                         if (m.page == 5 && !m.selecting && searchable != null) m.load();
                         if (m.page == 0 && !hadInstantHome) m.bindHome(warm);
                       });
+                  if (!hadInstantHome && !Thread.currentThread().isInterrupted())
+                    saveSummary(summary, base, show, warm);
                 }
               }
               Result data = collect(base, show);
-              if (data != null && !Thread.currentThread().isInterrupted()) {
-                saveSummary(summary, base, show, data);
-              }
               m.ui.post(
                   () -> {
                     if (id != generation || m.isDestroyed()) return;
@@ -374,8 +372,10 @@ final class HomeIndex {
                     if (m.page == 5 && !m.selecting) m.load();
                     if (m.page == 0) m.bindHome(data);
                   });
-              if (data != null && !Thread.currentThread().isInterrupted())
+              if (data != null && !Thread.currentThread().isInterrupted()) {
+                saveSummary(summary, base, show, data);
                 data.index.save(cache, base, show, data.limited);
+              }
             });
   }
 }
