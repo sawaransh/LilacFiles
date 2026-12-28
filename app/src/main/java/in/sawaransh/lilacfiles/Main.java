@@ -50,9 +50,10 @@ public class Main extends Activity {
           new ArrayBlockingQueue<>(48),
           new ThreadPoolExecutor.DiscardOldestPolicy());
   static final ExecutorService writes = Executors.newSingleThreadExecutor();
+  final PreviewStore previews = new PreviewStore();
   final LruCache<String, Bitmap> cache =
       new LruCache<String, Bitmap>(
-          (int) Math.min(16L << 20, Runtime.getRuntime().maxMemory() / 10)) {
+          (int) Math.min(36L << 20, Runtime.getRuntime().maxMemory() / 8)) {
         protected int sizeOf(String key, Bitmap b) {
           return b.getAllocationByteCount();
         }
@@ -608,6 +609,8 @@ public class Main extends Activity {
         homeIndex.request(this);
       } else if (page == 1 && listView != null) {
         checkFolderOnReturn();
+      } else if (page == 4 && listView != null && listView.getAdapter() instanceof FileRows) {
+        checkCategoryOnReturn();
       } else refresh();
     }
     prefs.registerOnSharedPreferenceChangeListener(binChanges);
@@ -649,6 +652,7 @@ public class Main extends Activity {
     tree.checks.shutdownNow();
     scan.shutdownNow();
     thumbs.shutdownNow();
+    previews.close();
     images.shutdownNow();
     ui.removeCallbacksAndMessages(null);
     super.onDestroy();
@@ -877,7 +881,8 @@ public class Main extends Activity {
   @Override
   public void onTrimMemory(int level) {
     super.onTrimMemory(level);
-    cache.evictAll();
+    if (level >= TRIM_MEMORY_BACKGROUND || level == TRIM_MEMORY_RUNNING_CRITICAL) cache.evictAll();
+    else if (level == TRIM_MEMORY_RUNNING_LOW) cache.trimToSize(cache.maxSize() / 2);
     thumbs.purge();
   }
 
@@ -1984,7 +1989,48 @@ public class Main extends Activity {
 
   Set<File> omissions = new HashSet<>();
 
-  // Returning from a viewer should leave the live rows, scroll anchors and thumbnails intact.
+  // Query only on the scan worker. A player returning to Audio shouldn't rebuild the screen.
+  private long mediaGeneration() {
+    try {
+      return MediaStore.getGeneration(this, MediaStore.VOLUME_EXTERNAL_PRIMARY);
+    } catch (RuntimeException unavailable) {
+      return -1;
+    }
+  }
+
+  private void checkCategoryOnReturn() {
+    FileRows rows = (FileRows) listView.getAdapter();
+    int ticket = epoch;
+    long before = rows.folderStamp;
+    long age = SystemClock.elapsedRealtime() - rows.loadedAt;
+    List<java.util.function.BooleanSupplier> checks = new ArrayList<>();
+    FileRows.visibleChecks(checks, listView);
+    scan.execute(
+        () -> {
+          long now = mediaGeneration();
+          // Providers without generation support still get periodic background reconciliation.
+          boolean changed = now != before || (now < 0 && age >= 60000);
+          for (java.util.function.BooleanSupplier check : checks) {
+            if (changed || Thread.currentThread().isInterrupted()) break;
+            changed = check.getAsBoolean();
+          }
+          if (!changed) return;
+          ui.post(
+              () -> {
+                if (ticket != epoch
+                    || page != 4
+                    || isDestroyed()
+                    || paused
+                    || busy
+                    || selecting
+                    || listView == null
+                    || listView.getAdapter() != rows) return;
+                homeIndex.invalidate();
+                load(true);
+              });
+        });
+  }
+
   private void checkFolderOnReturn() {
     int ticket = epoch;
     File primary = dir;
@@ -2193,7 +2239,7 @@ public class Main extends Activity {
               try {
                 ArrayList<File> data = new ArrayList<>();
                 boolean limited = false;
-                long folderStamp = p == 1 ? FileRows.stamp(current) : 0;
+                long folderStamp = p == 1 ? FileRows.stamp(current) : p == 4 ? mediaGeneration() : 0;
                 if (p == 1) {
                   try (java.nio.file.DirectoryStream<java.nio.file.Path> entries =
                       Files.newDirectoryStream(current.toPath())) {
@@ -2419,28 +2465,28 @@ public class Main extends Activity {
       bind.run();
       return null;
     }
-    int ticket = epoch;
-    boolean homeThumbnail = page == 0;
+    boolean browsing = page != 0;
+    if (browsing && previews.missing(key)) return null;
     return thumbs.submit(
         () -> {
-          if ((!homeThumbnail && epoch != ticket) || isDestroyed()) return;
+          if (isDestroyed()) return;
           try {
-            Bitmap b =
-                kind == 2
-                    ? AudioTags.thumbnail(f, coverSize)
-                    : kind == 1
-                        ? PreviewFrame.video(f, box)
-                        : PreviewFrame.photo(f, box);
+            Bitmap b = cache.get(key);
+            if (b == null && browsing) b = previews.get(key);
+            boolean fresh = b == null;
+            if (fresh)
+              b =
+                  kind == 2
+                      ? AudioTags.thumbnail(f, coverSize)
+                      : kind == 1 ? PreviewFrame.video(f, box) : PreviewFrame.photo(f, box);
             if (b != null) {
               cache.put(key, b);
               ui.post(
                   () -> {
-                    if ((!homeThumbnail && ticket != epoch)
-                        || isDestroyed()
-                        || !key.equals(v.getTag())) return;
-                    bind.run();
+                    if (!isDestroyed()) bind.run();
                   });
-            }
+              if (fresh && browsing) previews.save(getCacheDir(), key, b);
+            } else if (browsing && kind == 2) previews.noArtwork(key);
           } catch (OutOfMemoryError pressure) {
             cache.evictAll();
           } catch (Exception ignored) {

@@ -4272,6 +4272,130 @@ public class RunTest {
   }
 
   @Test
+  public void browseSessionAudioReturnKeepsRowsAndAnchor() throws Exception {
+    Main m = start();
+    File music = new File(m.root, "Music");
+    music.mkdirs();
+    for (int i = 0; i < 292; i++) new File(music, "song" + i + ".mp3").createNewFile();
+    m.homeIndex.invalidate();
+    m.category = 2;
+    m.go(4);
+    treeReady(m);
+    android.widget.GridView grid = m.listView;
+    FileRows rows = (FileRows) grid.getAdapter();
+    Assert.assertEquals(292, rows.getCount());
+    grid.setSelectionFromTop(130, -12);
+    idle();
+    int offset = grid.getChildAt(0).getTop();
+    int anchor = grid.getFirstVisiblePosition();
+    Assert.assertTrue(anchor > 0);
+    for (int i = 0; i < 3; i++) {
+      controller.pause().stop();
+      m.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+      controller.restart().start().resume();
+      Assert.assertSame(grid, m.listView);
+      treeReady(m);
+      Assert.assertSame(rows, m.listView.getAdapter());
+      Assert.assertEquals(0, rows.revision);
+      Assert.assertEquals(anchor, grid.getFirstVisiblePosition());
+      Assert.assertEquals(offset, grid.getChildAt(0).getTop());
+    }
+    controller.pause();
+    File removed = rows.getItem(anchor + 1);
+    Assert.assertTrue(removed.delete());
+    controller.resume();
+    treeReady(m);
+    treeReady(m);
+    Assert.assertSame(grid, m.listView);
+    Assert.assertEquals(291, rows.getCount());
+    Assert.assertFalse(rows.data.contains(removed));
+  }
+
+  @Test
+  public void browseSessionLargeFolderReusesMetadata() throws Exception {
+    Main m = start();
+    File folder = new File(m.root, "BrowseCache");
+    Assert.assertTrue(folder.mkdir());
+    for (int i = 0; i < 3500; i++) new File(folder, "item" + i + ".txt").createNewFile();
+    m.openDir(folder);
+    treeReady(m);
+    android.widget.GridView grid = m.listView;
+    Assert.assertEquals(3500, grid.getCount());
+    FileRows rows = (FileRows) grid.getAdapter();
+    File first = rows.getItem(0);
+    FileCell cell = (FileCell) rows.getView(0, null, grid);
+    for (int i = 1; i < rows.getCount(); i += 20) rows.getView(i, cell, grid);
+    rows.getView(0, cell, grid);
+    Assert.assertEquals(first, cell.file);
+    Assert.assertSame(rows, grid.getAdapter());
+    Assert.assertEquals(0, rows.revision);
+  }
+
+  @Test
+  public void browseSessionReusesEvictedPreview() throws Exception {
+    Main m = start();
+    m.page = 1;
+    File photo = new File(m.root, "sample.png");
+    Bitmap source = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+    source.eraseColor(Color.RED);
+    try (OutputStream out = new FileOutputStream(photo)) {
+      source.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+    android.widget.ImageView image = new android.widget.ImageView(m);
+    image.setLayoutParams(new ViewGroup.LayoutParams(64, 64));
+    long time = photo.lastModified(), length = photo.length();
+    m.thumb(image, photo, 0, time, length).get(5, TimeUnit.SECONDS);
+    idle();
+    String key = (String) image.getTag();
+    Assert.assertNotNull(m.cache.get(key));
+    m.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+    Assert.assertNotNull(m.cache.get(key));
+    for (int i = 0; i < 100 && m.previews.get(key) == null; i++) Thread.sleep(10);
+    Assert.assertNotNull(m.previews.get(key));
+    m.cache.evictAll();
+    Assert.assertTrue(photo.delete());
+    m.thumb(image, photo, 0, time, length).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertNotNull(m.cache.get(key));
+    m.thumb(image, photo, 0, time + 1, length).get(5, TimeUnit.SECONDS);
+    Assert.assertNull(m.cache.get((String) image.getTag()));
+  }
+
+  @Test
+  public void browseSessionToolbox() throws Exception {
+    Main m = start();
+    m.go(7);
+    snap(m, "toolbox263");
+    Assert.assertNull(action(m.frame, "Duplicate finder"));
+    Assert.assertNull(action(m.frame, "Similar photos"));
+    Assert.assertNull(action(m.frame, "Manage & audit"));
+    Assert.assertNotNull(action(m.frame, "Storage cleaner"));
+    View network = action(m.frame, "Network & sharing");
+    Assert.assertTrue(network.getHeight() >= m.dp(88));
+    network.performClick();
+    idle();
+    Assert.assertTrue(WorkspaceScreen.isWorkspaceDialog(m.dialog));
+    java.util.ArrayList<View> labels = new java.util.ArrayList<>();
+    m.dialog.getWindow().getDecorView().findViewsWithText(labels, "Remote Drives", View.FIND_VIEWS_WITH_TEXT);
+    Assert.assertTrue(labels.stream().anyMatch(View::isClickable));
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
+  public void browseSessionPhotoFoldersLandscape() throws Exception {
+    Main m = start();
+    for (int i = 0; i < 12; i++) new File(m.root, "Trip" + i).mkdirs();
+    Duplicates.photos(m, m.root);
+    PhotoFolders picker = m.comparing.picker;
+    picker.task.get(5, TimeUnit.SECONDS);
+    idle();
+    picker.filter.setText("trip11");
+    Assert.assertEquals(1, picker.getCount());
+    Assert.assertTrue(picker.list.getHeight() > m.dp(60));
+    captureWindow(m.dialog.getWindow().getDecorView(), "photoFolders263");
+  }
+
+  @Test
   public void returnFromViewerPreservesLargeFolderAndDetectsEdits() throws Exception {
     Main m = start();
     File dir = new File(m.root, "Viewer return");

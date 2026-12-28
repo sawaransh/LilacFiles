@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.6.3](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.3) · 2026-12-29
+
+- Return from an external player to the same spot in Audio. Category lists stay visible while Lilac checks for changes in the background.
+- Reuse file details, album artwork and media previews when scrolling back through large folders. The temporary preview cache is bounded and built only while browsing.
+- Toolbox now shows one grid with shorter cards. Open Network & sharing directly, or find exact duplicates and similar photos in Storage cleaner.
+- Photo scans now share Folder comparison’s storage switcher and breadcrumbs, with folder filtering and a split layout in landscape.
+
 ## [2.6.2](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.2) · 2026-12-28
 
 - Failed downloads now clear cached release details so **Check now** retrieves a fresh update.

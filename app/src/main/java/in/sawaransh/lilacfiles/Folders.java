@@ -435,7 +435,7 @@ final class Folders {
     int id = ++generation;
     File root = m.volumes.rootFor(folder);
 
-    updateModalBreadcrumbs(folder, root);
+    breadcrumbs(m, crumbHost, folder, root, (target, direction) -> navigateTo(target, direction, true));
     updateModalFooter(folder, root);
 
     // If completely empty on initial launch, show a calm subtle placeholder without resizing
@@ -466,7 +466,8 @@ final class Folders {
         });
   }
 
-  private void updateModalBreadcrumbs(File folder, File root) {
+  static void breadcrumbs(
+      Main m, LinearLayout crumbHost, File folder, File root, BiConsumer<File, Integer> navigate) {
     crumbHost.removeAllViews();
     List<File> drives = m.volumes.roots();
 
@@ -489,14 +490,15 @@ final class Folders {
         String label = shortcut == null ? m.title(drive) : shortcut.name();
         boolean selectedStorage = drive.equals(root);
         addStorageChip(
+            m,
             storageStrip,
             ic,
             label,
             selectedStorage,
             () -> {
-              if (!drive.equals(currentDir)) {
+              if (!drive.equals(folder)) {
                 int dir = selectedStorage ? -1 : (targetIdx > currentDriveIdx ? 1 : -1);
-                navigateTo(drive, dir, true);
+                navigate.accept(drive, dir);
               }
             });
         if (i + 1 < drives.size()) m.gap(storageStrip, 6);
@@ -505,8 +507,7 @@ final class Folders {
     }
 
     // Row 2 (below): Folder breadcrumb tree strictly for the currently selected storage
-    HorizontalScrollView hScroll =
-        m.put(crumbHost, new HorizontalScrollView(m), MATCH, WRAP, 0);
+    HorizontalScrollView hScroll = m.put(crumbHost, new HorizontalScrollView(m), MATCH, WRAP, 0);
     hScroll.setHorizontalScrollBarEnabled(false);
     LinearLayout strip = m.row();
     strip.setGravity(Gravity.CENTER_VERTICAL);
@@ -521,12 +522,13 @@ final class Folders {
     String rootLabel = activeShortcut == null ? m.title(root) : activeShortcut.name();
     boolean atStorageRoot = folder.equals(root);
     addCrumbChip(
+        m,
         strip,
         rootIcon,
         rootLabel,
         atStorageRoot,
         () -> {
-          if (!atStorageRoot) navigateTo(root, -1, true);
+          if (!atStorageRoot) navigate.accept(root, -1);
         });
 
     if (!atStorageRoot) {
@@ -541,20 +543,26 @@ final class Folders {
         m.gap(strip, 4);
         boolean active = step.equals(folder);
         addCrumbChip(
+            m,
             strip,
             0,
             step.getName(),
             active,
             () -> {
-              if (!active) navigateTo(step, -1, true);
+              if (!active) navigate.accept(step, -1);
             });
       }
       hScroll.post(() -> hScroll.fullScroll(View.FOCUS_RIGHT));
     }
   }
 
-  private void addStorageChip(
-      LinearLayout strip, int iconRes, String label, boolean selectedStorage, Runnable click) {
+  private static void addStorageChip(
+      Main m,
+      LinearLayout strip,
+      int iconRes,
+      String label,
+      boolean selectedStorage,
+      Runnable click) {
     LinearLayout chip = m.row();
     chip.setGravity(Gravity.CENTER_VERTICAL);
     m.pad(chip, 12, 5);
@@ -573,8 +581,8 @@ final class Folders {
     m.put(strip, chip, WRAP, WRAP, 0);
   }
 
-  private void addCrumbChip(
-      LinearLayout strip, int iconRes, String label, boolean active, Runnable click) {
+  private static void addCrumbChip(
+      Main m, LinearLayout strip, int iconRes, String label, boolean active, Runnable click) {
     LinearLayout chip = m.row();
     chip.setGravity(Gravity.CENTER_VERTICAL);
     m.pad(chip, 11, 5);

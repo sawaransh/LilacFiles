@@ -162,13 +162,18 @@ final class FileIcons {
       bind.run();
       return null;
     }
+    boolean browsing = m.page != 0;
     return m.thumbs.submit(
         () -> {
           try {
-            Bitmap bitmap = archiveIcon(m, file);
+            Bitmap bitmap = m.cache.get(key);
+            if (bitmap == null && browsing) bitmap = m.previews.get(key);
+            boolean fresh = bitmap == null;
+            if (fresh) bitmap = archiveIcon(m, file);
             if (bitmap == null || m.isDestroyed()) return;
             m.cache.put(key, bitmap);
             m.ui.post(bind);
+            if (fresh && browsing) m.previews.save(m.getCacheDir(), key, bitmap);
           } catch (Exception | OutOfMemoryError ignored) {
             // Keep the neutral Android symbol for corrupt, incomplete or inaccessible packages.
           }

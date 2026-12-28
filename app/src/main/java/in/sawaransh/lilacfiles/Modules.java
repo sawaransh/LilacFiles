@@ -116,8 +116,7 @@ final class Modules {
 
     p.group(
         "Optional modules",
-        "Turn off modules you don’t use to keep menus uncluttered. You can also launch, audit,"
-            + " and toggle modules directly from Toolbox in the navigation bar.");
+        "Turn off tools you don’t use to hide them from Toolbox and file menus.");
 
     for (int i = 0; i < ALL.size(); i++) {
       Module mod = ALL.get(i);
@@ -189,17 +188,7 @@ final class Modules {
     File folder = m.page == 1 && m.valid(m.dir) ? m.dir : m.root;
     switch (id) {
       case CONNECT:
-        LinearLayout net = m.sheet("Network & sharing");
-        m.option(
-            net,
-            ic_wifi,
-            "Wi-Fi & FTP local server",
-            () -> new WifiShare(m).open(folder));
-        m.option(
-            net,
-            ic_cloud,
-            "Connect to remote FTP / WebDAV",
-            () -> new RemoteBrowser(m).open());
+        new WifiShare(m).open(folder);
         break;
       case COMPARE:
         FolderCompare.open(m, m.page == 1 && m.valid(m.dir) ? m.dir : null);

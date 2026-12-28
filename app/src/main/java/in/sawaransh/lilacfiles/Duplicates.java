@@ -121,7 +121,7 @@ final class Duplicates extends BaseAdapter {
   void back() {
     if (moving) return;
     if (picker != null) {
-      if (!picker.dir.equals(scope)) picker.load(picker.dir.getParentFile());
+      if (!picker.dir.equals(picker.scope.base)) picker.load(picker.dir.getParentFile());
       else if (folders != null) hidePicker();
       else m.close();
       return;
@@ -277,6 +277,10 @@ final class Duplicates extends BaseAdapter {
             folders == null ? new PhotoFolders.Scope(scope) : new PhotoFolders.Scope(folders),
             this::back,
             () -> {
+              if (!m.valid(picker.scope.base) || !picker.scope.base.isDirectory()) {
+                m.toast("Folder unavailable");
+                return;
+              }
               if (exactPhotos != picker.exact) rule = 0;
               exactPhotos = picker.exact;
               title.setText(photoTitle());
@@ -288,6 +292,7 @@ final class Duplicates extends BaseAdapter {
             exactPhotos);
     layout.setVisibility(View.GONE);
     overlay.addView(picker.panel, new FrameLayout.LayoutParams(MATCH, MATCH));
+    Motion.enter(picker.panel, 0, m.dp(12));
   }
 
   void hidePicker() {
@@ -295,6 +300,7 @@ final class Duplicates extends BaseAdapter {
     overlay.removeView(picker.panel);
     picker = null;
     layout.setVisibility(View.VISIBLE);
+    Motion.fade(layout);
   }
 
   String relative(File file) {
@@ -374,7 +380,7 @@ final class Duplicates extends BaseAdapter {
                   task.step(0);
                 }
                 scan.scan(
-                    scope,
+                    selectedFolders != null ? selectedFolders.base : scope,
                     hidden,
                     msg -> {
                       if (task != null) task.update(msg);

@@ -64,7 +64,12 @@ final class PhotoFolders extends BaseAdapter {
   }
 
   final Main m;
-  final Scope scope;
+  Scope scope;
+  final Map<File, Scope> byDrive = new HashMap<>();
+  final LinearLayout crumbs, filterBar;
+  final EditText filter;
+  final List<File> children = new ArrayList<>();
+  int generation;
   final LinearLayout panel, current, scan;
   final ListView list;
   final TextView status, summary;
@@ -113,30 +118,97 @@ final class PhotoFolders extends BaseAdapter {
     m.tonalButton(head, ic_arrow_back, "Back", back, true);
     m.gap(head, 10);
     m.put(head, m.one("Choose photo folders", 20, m.fg, true), 0, WRAP, 1);
-    modes = m.add(panel, m.row());
-    m.pad(modes, 14, 4);
-    explanation = m.add(panel, m.label("", 14, m.sub, false));
-    m.pad(explanation, 18, 10);
+    boolean wide = SideSheet.landscape(m);
+    LinearLayout panes = m.put(panel, wide ? m.row() : m.col(), MATCH, 0, 1);
+    LinearLayout controls = wide ? m.put(panes, m.col(), 0, MATCH, 1) : panes;
+    LinearLayout browser = wide ? m.put(panes, m.col(), 0, MATCH, 1) : panes;
+    m.pad(browser, 14, 6);
+    if (wide) m.pad(controls, 14, 6);
+    modes = m.add(controls, m.row());
+    m.pad(modes, 0, 4);
+    explanation = m.add(controls, m.label("", 14, m.sub, false));
+    m.pad(explanation, 6, 8);
     mode(exact);
-    current = m.add(panel, m.row());
-    current.setBackground(m.shape(m.raised, 22));
-    status = m.add(panel, m.label("", 14, m.sub, false));
+    crumbs = m.add(browser, m.col());
+    current = m.add(browser, m.row());
+    current.setBackground(m.shape(m.chip, 20));
+    filterBar = m.put(browser, m.row(), MATCH, 46, 0);
+    filterBar.setBackground(m.shape(m.raised, 22));
+    ((LinearLayout.LayoutParams) filterBar.getLayoutParams()).topMargin = m.dp(8);
+    m.pad(filterBar, 12, 0);
+    m.put(filterBar, m.icon(ic_search, m.sub), 19, 19, 0);
+    m.gap(filterBar, 10);
+    filter = m.put(filterBar, new EditText(m), 0, MATCH, 1);
+    filter.setHint("Filter folders…");
+    filter.setSingleLine(true);
+    filter.setTextSize(15);
+    filter.setTextColor(m.fg);
+    filter.setHintTextColor(m.sub);
+    filter.setBackground(null);
+    m.button(filterBar, ic_close, "Clear filter", () -> filter.setText(""));
+    filter.addTextChangedListener(
+        new android.text.TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void afterTextChanged(android.text.Editable e) {
+            showMatches();
+          }
+        });
+    filterBar.setVisibility(View.GONE);
+    status = m.add(browser, m.label("", 14, m.sub, false));
     m.pad(status, 16, 14);
-    list = m.put(panel, new FastScroll.List(m), MATCH, 0, 1);
-    list.setDivider(null);
+    list = m.put(browser, new FastScroll.List(m), MATCH, 0, 1);
+    list.setBackground(m.shape(m.raised, 20));
+    list.setClipToOutline(true);
+    list.setDivider(new android.graphics.drawable.ColorDrawable(m.line));
+    list.setDividerHeight(1);
+    ((LinearLayout.LayoutParams) list.getLayoutParams()).topMargin = m.dp(8);
+    list.setSelector(new android.graphics.drawable.ColorDrawable(0));
     list.setAdapter(this);
-    LinearLayout foot = m.add(panel, m.col());
-    foot.setBackgroundColor(m.panel);
-    m.pad(foot, 16, 12);
+    if (wide) m.put(controls, new View(m), MATCH, 0, 1);
+    LinearLayout foot = m.add(controls, m.col());
+    foot.setBackground(m.shape(m.panel, 22));
+    ((LinearLayout.LayoutParams) foot.getLayoutParams()).topMargin = m.dp(8);
+    m.pad(foot, 14, 10);
     summary = m.add(foot, m.one("", 14, m.sub, false));
     m.gap(foot, 10);
     scan = m.add(foot, m.pill(ic_image_fill, "Scan photos", m.accent, m.onAccent, confirm));
+    byDrive.put(m.volumes.rootFor(scope.base), scope);
     load(scope.base);
   }
 
   void load(File folder) {
+    File drive = m.volumes.rootFor(folder);
+    if (drive == null) {
+      m.toast("Folder unavailable");
+      return;
+    }
+    int direction = dir == null ? 0 : dir.toPath().startsWith(folder.toPath()) ? -1 : 1;
     cancel();
+    int ticket = generation;
     dir = folder;
+    scope = byDrive.computeIfAbsent(drive, Scope::new);
+    if (!folder.toPath().startsWith(scope.base.toPath())) {
+      // Moving above the original folder must not silently select its siblings.
+      Scope wider = new Scope(drive);
+      wider.set(drive, false);
+      for (Map.Entry<File, Boolean> rule : scope.rules.entrySet())
+        wider.set(rule.getKey(), rule.getValue());
+      byDrive.put(drive, scope = wider);
+    }
+    if (folder.equals(drive) && m.volumes.mounted.isEmpty()) crumbs.removeAllViews();
+    else Folders.breadcrumbs(m, crumbs, folder, drive, (target, sign) -> load(target));
+    m.pad(crumbs, 0, crumbs.getChildCount() == 0 ? 0 : 6);
+    children.clear();
+    if (filter.hasFocus()) {
+      ((android.view.inputmethod.InputMethodManager) m.getSystemService(Main.INPUT_METHOD_SERVICE))
+          .hideSoftInputFromWindow(filter.getWindowToken(), 0);
+      filter.clearFocus();
+    }
+    filter.setText("");
+    filterBar.setVisibility(View.GONE);
     folders.clear();
     update();
     status.setVisibility(View.VISIBLE);
@@ -165,18 +237,29 @@ final class PhotoFolders extends BaseAdapter {
               boolean success = ok;
               m.ui.post(
                   () -> {
-                    if (dir != folder || task == null) return;
-                    folders.clear();
-                    folders.addAll(children);
-                    status.setText(success ? "No subfolders here" : "Couldn’t list all subfolders");
-                    status.setVisibility(success && !children.isEmpty() ? View.GONE : View.VISIBLE);
-                    notifyDataSetChanged();
-                    list.setSelection(0);
+                    if (generation != ticket || task == null) return;
+                    this.children.addAll(children);
+                    filterBar.setVisibility(children.size() > 8 ? View.VISIBLE : View.GONE);
+                    showMatches();
+                    if (!success) status.setText("Couldn’t list all subfolders");
+                    if (direction != 0) Motion.enter(list, direction * m.dp(18), 0);
                   });
             });
   }
 
+  void showMatches() {
+    String q = filter.getText().toString().trim().toLowerCase(Locale.ROOT);
+    folders.clear();
+    for (File child : children)
+      if (child.getName().toLowerCase(Locale.ROOT).contains(q)) folders.add(child);
+    status.setText(q.isEmpty() ? "No subfolders here" : "No matching folders");
+    status.setVisibility(folders.isEmpty() ? View.VISIBLE : View.GONE);
+    notifyDataSetChanged();
+    list.setSelection(0);
+  }
+
   void cancel() {
+    generation++;
     if (task != null) task.cancel(true);
     task = null;
   }
@@ -193,7 +276,7 @@ final class PhotoFolders extends BaseAdapter {
 
   void bind(LinearLayout row, File f, boolean top) {
     boolean mixed = scope.partial.contains(f), checked = scope.includes(f);
-    String name = top ? m.volumes.relative(f) : m.title(f);
+    String name = top && crumbs.getChildCount() > 0 ? "Include this folder" : m.title(f);
     LinearLayout choice = m.put(row, m.row(), 0, WRAP, 1);
     choice.setMinimumHeight(m.dp(56));
     m.pad(choice, 14, 4);
@@ -206,7 +289,11 @@ final class PhotoFolders extends BaseAdapter {
         24,
         0);
     m.gap(choice, 12);
-    TextView label = m.put(choice, m.one(name, 16, m.fg, top), 0, WRAP, 1);
+    if (!top) {
+      m.put(choice, m.icon(ic_folder_open, m.accent), 22, 22, 0);
+      m.gap(choice, 10);
+    }
+    TextView label = m.put(choice, m.one(name, 15, top ? m.onChip : m.fg, top), 0, WRAP, 1);
     label.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
     choice.setStateDescription(
         mixed ? "Partially selected" : checked ? "Selected" : "Not selected");

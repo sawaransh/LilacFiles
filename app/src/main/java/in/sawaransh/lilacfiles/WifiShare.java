@@ -85,8 +85,11 @@ final class WifiShare {
         new String[] {"Wi-Fi Share", "FTP Server", "Remote Drives"},
         tabIndex,
         idx -> {
+          if (idx == tabIndex) return;
+          int direction = idx > tabIndex ? 1 : -1;
           tabIndex = idx;
           renderTab();
+          Motion.enter(pageHolder, direction * m.dp(16), 0);
         });
 
     pageHolder.removeAllViews();

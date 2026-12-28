@@ -5,9 +5,9 @@ import android.widget.*;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
-import java.util.*;
 
 /** Both panels keep their existing GridView and thumbnail cache across deletions. */
 final class FileRows extends BaseAdapter {
@@ -16,7 +16,10 @@ final class FileRows extends BaseAdapter {
   int revision;
   final boolean secondary;
 
-  private long folderStamp;
+  long folderStamp;
+  long loadedAt = android.os.SystemClock.elapsedRealtime();
+  private final android.util.LruCache<File, HomeIndex.Entry> metadata =
+      new android.util.LruCache<>(8192);
 
   FileRows(Main m, List<File> data, boolean secondary, long folderStamp) {
     this.folderStamp = folderStamp;
@@ -40,6 +43,10 @@ final class FileRows extends BaseAdapter {
     }
     long before = ((FileRows) grid.getAdapter()).folderStamp;
     checks.add(() -> before == 0 || stamp(directory) != before);
+    visibleChecks(checks, grid);
+  }
+
+  static void visibleChecks(List<BooleanSupplier> checks, GridView grid) {
     // Overwriting an existing file need not change its parent directory's timestamp.
     for (int i = 0; i < grid.getChildCount(); i++) {
       View child = grid.getChildAt(i);
@@ -69,7 +76,19 @@ final class FileRows extends BaseAdapter {
       cell.file = null;
       cell.listRevision = revision;
     }
-    return cell.bind(getItem(pos));
+    File f = getItem(pos);
+    HomeIndex.Entry entry = metadata.get(f);
+    if (entry == null) {
+      try {
+        java.nio.file.attribute.BasicFileAttributes attrs =
+            Files.readAttributes(f.toPath(), java.nio.file.attribute.BasicFileAttributes.class);
+        entry = new HomeIndex.Entry(f, attrs, attrs.isDirectory() ? -1 : Disk.fileKind(f));
+        metadata.put(f, entry);
+      } catch (IOException | SecurityException unavailable) {
+        return cell.bind(f);
+      }
+    }
+    return cell.bind(f, entry);
   }
 
   // Capture at commit time: the user may have kept scrolling during the directory scan.
@@ -79,6 +98,8 @@ final class FileRows extends BaseAdapter {
     int top = grid.getChildCount() == 0 ? 0 : grid.getChildAt(0).getTop();
     int pos = first < old.getCount() ? files.indexOf(old.getItem(first)) : -1;
     old.folderStamp = folderStamp;
+    old.loadedAt = android.os.SystemClock.elapsedRealtime();
+    old.metadata.evictAll();
     old.data = files;
     old.revision++;
     old.notifyDataSetChanged();
