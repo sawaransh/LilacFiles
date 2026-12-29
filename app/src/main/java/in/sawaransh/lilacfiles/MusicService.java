@@ -272,7 +272,7 @@ public class MusicService extends Service {
                     () -> {
                       if (track != song || closing || !enabled()) return;
                       track.searching = false;
-                      if (result.text != null) {
+                      if (result.text != null && track.lyrics.lines.isEmpty()) {
                         track.lyrics = new Lyrics(result.text);
                         track.source = "LRCLIB";
                       }

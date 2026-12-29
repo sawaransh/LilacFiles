@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.7.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.7.0) · 2026-12-30
+
+- Jump to starred folders from Copy to and Move to. (#85)
+- Hold a selection still for an extra 350 ms to drag it onto a folder. Choose Copy or Move after dropping. Slide sooner for fast range selection. Drag files into compatible browser upload areas in split screen. (#86)
+- Open Now playing → Sync lyrics to edit local lyrics, seek, stamp lines and fine-tune timestamps by 50 ms. Save a matching .lrc file without changing the audio. (#87)
+
 ## [2.6.5](https://github.com/sawaransh/LilacFiles/releases/tag/v2.6.5) · 2026-12-29
 
 - Find GitHub Sponsors, Buy Me a Coffee and UPI together in Settings → Support.

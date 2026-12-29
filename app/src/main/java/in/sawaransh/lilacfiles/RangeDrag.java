@@ -12,7 +12,11 @@ import java.util.*;
  * swipes remain free for normal scrolling.
  */
 final class RangeDrag {
+  static final long TRANSFER_DELAY = 350;
   final Main m;
+  FileCell held;
+  File heldFile;
+  final Runnable transfer = this::lift;
   final int[] origin = new int[2];
   final Set<File> prior = new HashSet<>();
   GridView grid, pendingGrid;
@@ -34,7 +38,29 @@ final class RangeDrag {
     pendingGrid = null;
     pendingAnchor = -1;
     startRange(parent, position, cell.file, false);
+    if (m.page != 3 && m.page != 6 && m.all && !m.busy) {
+      held = cell;
+      heldFile = cell.file;
+      m.ui.postDelayed(transfer, TRANSFER_DELAY);
+    }
     return true;
+  }
+
+  private void lift() {
+    if (!down || dragging || grid == null || held == null || !held.isShown()
+        || held.getParent() != grid || !heldFile.equals(held.file)
+        || m.dialog != null || m.busy || m.paused) return;
+    FileCell cell = held;
+    if (m.navx.drag(cell, new ArrayList<>(m.selected))) {
+      cell.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+      stop();
+    }
+  }
+
+  private void cancelLift() {
+    m.ui.removeCallbacks(transfer);
+    held = null;
+    heldFile = null;
   }
 
   private void startRange(GridView parent, int position, File anchorFile, boolean directDrag) {
@@ -49,7 +75,7 @@ final class RangeDrag {
     m.sectionSwipe = false;
     if (m.navx.tracking) m.navx.releaseGesture();
     if (add) m.selected.add(anchorFile);
-    else m.selected.remove(anchorFile);
+    else if (directDrag) m.selected.remove(anchorFile);
     if (directDrag) {
       dragging = true;
       m.frame.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -152,6 +178,13 @@ final class RangeDrag {
     if (grid == null) return false;
     if (action == MotionEvent.ACTION_MOVE) {
       if (!dragging && Math.hypot(liveRawX - startX, liveRawY - startY) < m.dp(3)) return false;
+      if (!dragging) {
+        cancelLift();
+        if (!add && anchor < grid.getCount()) {
+          m.selected.remove(grid.getItemAtPosition(anchor));
+          m.selectionChanged(true);
+        }
+      }
       dragging = true;
       grid.getLocationOnScreen(origin);
       x = liveRawX - origin[0];
@@ -168,6 +201,10 @@ final class RangeDrag {
     }
     boolean consumed = dragging;
     if (action == MotionEvent.ACTION_UP) {
+      if (!dragging && !add && anchor < grid.getCount()) {
+        m.selected.remove(grid.getItemAtPosition(anchor));
+        m.selectionChanged(true);
+      }
       if (!dragging && add && !prior.isEmpty() && anchor < grid.getCount())
         m.tools.range((File) grid.getItemAtPosition(anchor));
       stop();
@@ -219,6 +256,7 @@ final class RangeDrag {
       };
 
   void stop() {
+    cancelLift();
     down = false;
     dragging = false;
     pendingGrid = null;

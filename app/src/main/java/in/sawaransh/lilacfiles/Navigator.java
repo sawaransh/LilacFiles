@@ -683,18 +683,29 @@ final class Navigator {
     }
   }
 
-  void drag(View v, File f) {
-    v.setOnLongClickListener(
-        view -> {
-          releaseGesture();
-          List<File> files =
-              m.selected.contains(f) ? new ArrayList<>(m.selected) : Collections.singletonList(f);
-          return view.startDragAndDrop(
-              ClipData.newPlainText("Lilac", files.size() + " items"),
-              new View.DragShadowBuilder(view),
-              new Drag(files),
-              0);
-        });
+  boolean drag(View view, List<File> selected) {
+    if (selected.isEmpty()) return false;
+    releaseGesture();
+    List<File> files = m.top(selected);
+    Drag local = new Drag(files);
+    ClipData clip = null;
+    // Large selections still work locally without exceeding Android's Binder limit.
+    if (files.size() <= 250) {
+      try {
+        clip = Reader.dragClip(m, files);
+      } catch (IOException | SecurityException ignored) {
+        // Never expose a partial selection or a raw file path as a fallback.
+      }
+    }
+    try {
+      return view.startDragAndDrop(
+          clip == null ? ClipData.newPlainText("Lilac", files.size() + " items") : clip,
+          new View.DragShadowBuilder(view), local,
+          clip == null ? 0 : View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ);
+    } catch (RuntimeException error) {
+      m.toast("Unable to start drag");
+      return false;
+    }
   }
 
   void drop(View v, File dest) {
@@ -712,6 +723,12 @@ final class Navigator {
 
   void chooseTransfer(List<File> files, File dest) {
     if (!m.valid(dest) || !dest.isDirectory()) return;
+    for (File source : files) {
+      if (dest.toPath().startsWith(source.toPath())) {
+        m.toast("Choose a folder outside the selection");
+        return;
+      }
+    }
     LinearLayout b = m.sheet("Transfer " + files.size() + " item" + (files.size() > 1 ? "s" : ""));
     m.hint(b, "Destination\n" + dest);
     m.option(b, ic_content_copy, "Copy here", () -> m.transferTo(files, false, dest));

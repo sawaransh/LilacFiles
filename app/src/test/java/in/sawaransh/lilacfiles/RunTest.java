@@ -1476,6 +1476,101 @@ public class RunTest {
   }
 
   @Test
+  public void transferStarsOpenNestedFoldersOnly() throws Exception {
+    Main m = start();
+    File star = new File(m.root, "Parent/Pinned");
+    Assert.assertTrue(star.mkdirs());
+    File file = new File(m.root, "note.txt");
+    file.createNewFile();
+    m.prefs.edit().putStringSet("stars", java.util.Set.of(star.getPath(), file.getPath(),
+        new File(m.root, "gone").getPath())).apply();
+    for (boolean cut : new boolean[] {true, false}) {
+      m.chooseDestination(java.util.List.of(file), cut);
+      m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+      idle();
+      View root = m.dialog.getWindow().getDecorView();
+      Assert.assertNull(action(root, "Starred folder " + file));
+      Assert.assertNotNull(action(root, "Starred folder " + star));
+      captureWindow(root, "starred-destinations");
+      click(m, "Starred folder " + star);
+      Assert.assertEquals(star, Folders.activeModal.currentDir);
+      Assert.assertTrue(file.exists());
+      m.close();
+      idle();
+    }
+  }
+
+  @Test
+  public void transferHoldAndReadOnlyPayload() throws Exception {
+    Main m = start();
+    File a = new File(m.root, "First.txt"), b = new File(m.root, "Second.png");
+    a.createNewFile();
+    b.createNewFile();
+    m.openDir(m.root);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    FileCell cell = (FileCell) m.listView.getChildAt(0);
+    FileCell next = (FileCell) m.listView.getChildAt(1);
+    m.toggle(cell.file);
+    m.toggle(next.file);
+    idle();
+    finger(m, MotionEvent.ACTION_DOWN, cell);
+    cell.performLongClick();
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(RangeDrag.TRANSFER_DELAY - 30, TimeUnit.MILLISECONDS);
+    Assert.assertSame(cell, m.rangeDrag.held);
+    Assert.assertEquals(2, m.selected.size());
+    finger(m, MotionEvent.ACTION_MOVE, next);
+    Assert.assertNull(m.rangeDrag.held);
+    finger(m, MotionEvent.ACTION_UP, next);
+    Assert.assertTrue(m.selected.isEmpty());
+    android.content.ClipData clip = Reader.dragClip(m, java.util.List.of(a, b));
+    Assert.assertEquals(2, clip.getItemCount());
+    Assert.assertTrue(clip.getDescription().hasMimeType("text/plain"));
+    for (int i = 0; i < 2; i++) {
+      android.net.Uri uri = clip.getItemAt(i).getUri();
+      Assert.assertEquals("content", uri.getScheme());
+      Assert.assertFalse(uri.toString().contains(m.root.getPath()));
+      String grant = m.getSharedPreferences("links", 0).getString(uri.getLastPathSegment(), "");
+      Assert.assertTrue(grant.contains(":r:"));
+    }
+  }
+
+  @Test
+  public void transferLyricTimingAndSave() throws Exception {
+    Main m = start();
+    MusicService s = new MusicService() {
+      int position() { return 12456; }
+    };
+    s.song = new Song(new File(m.root, "Timing.mp3"));
+    s.song.file.createNewFile();
+    s.song.loaded = s.ready = true;
+    s.duration = 120000;
+    MusicService.current = s;
+    LyricSync editor = new LyricSync(m, s);
+    try {
+      editor.open();
+      editor.text.setText("Line one\n\nLine two");
+      editor.text.setSelection(0);
+      editor.stamp(0);
+      Assert.assertEquals("[00:12.456]Line one\n\nLine two", editor.text.getText().toString());
+      Assert.assertEquals(editor.text.getText().toString().indexOf("Line two"), editor.text.getSelectionStart());
+      editor.text.setSelection(0);
+      editor.stamp(-50);
+      captureWindow(editor.dialog.getWindow().getDecorView(), "sync-lyrics");
+      LyricSync.write(editor.output, editor.text.getText().toString(), false, 0, 0);
+      Assert.assertEquals(java.util.List.of(12406), new Lyrics(Lyrics.sidecar(s.song.file)).times);
+      editor.stamp(null);
+      Assert.assertEquals("Line one\n\nLine two", editor.text.getText().toString());
+      Assert.assertThrows(IOException.class,
+          () -> LyricSync.write(editor.output, "more", false, 0, 0));
+      Assert.assertEquals(0, s.song.file.length());
+    } finally {
+      editor.dialog.dismiss();
+      MusicService.current = null;
+    }
+  }
+
+  @Test
   public void rangeDragReversesAndPreservesEarlierSelections() throws Exception {
     Main m = start();
     for (int i = 0; i < 36; i++) new File(m.root, "Petal" + i + ".png").createNewFile();

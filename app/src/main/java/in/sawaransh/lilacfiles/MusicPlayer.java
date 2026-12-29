@@ -460,6 +460,7 @@ final class MusicPlayer {
               editor.open();
             }
           });
+      choice(b, ic_schedule, "Sync lyrics", () -> new LyricSync(m, s).open());
       choice(b, ic_share, "Share", () -> m.external(s.song.file, true));
       if (Modules.installed(m, Modules.MEDIA)) {
         choice(b, ic_schedule, "Sleep timer", () -> MediaStudio.sleepTimerSheet(m, s));

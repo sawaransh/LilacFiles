@@ -243,11 +243,8 @@ final class FileCell extends LinearLayout {
     if (previewKind >= 0 && (!tile || image.getWidth() > 0 || k == 2)) requestPreview();
     if (k == 5 && m.page != 3)
       thumbnail = FileIcons.apk(m, image, f, modified, length);
-    if (selectable && m.page == 1) {
-      if (!tile || m.navx.dual()) m.navx.drag(image, f);
-      setOnDragListener(null);
-      if (folder) m.navx.drop(this, f);
-    }
+    setOnDragListener(null);
+    if (selectable && m.page != 3 && folder) m.navx.drop(this, f);
     picking = !m.selecting; // Force a complete reset when a recycled view changes files.
     updateSelection(false);
     return this;

@@ -446,6 +446,7 @@ final class Folders {
     }
 
     boolean hidden = m.hidden;
+    boolean transfer = "Copy here".equals(action) || "Move here".equals(action);
     m.scan.submit(
         () -> {
           ArrayList<File> children = new ArrayList<>();
@@ -457,11 +458,18 @@ final class Folders {
           } catch (IOException | SecurityException ex) {
             failed = true;
           }
+          List<File> stars = new ArrayList<>();
+          if (transfer) {
+            for (String path : m.orderedStars()) {
+              File star = new File(path);
+              if (!star.equals(folder) && m.valid(star) && star.isDirectory()) stars.add(star);
+            }
+          }
           final boolean unreadable = failed;
           m.ui.post(
               () -> {
                 if (owner != m.dialog || generation != id) return;
-                swapModalFolderList(folder, children, unreadable, navDir);
+                swapModalFolderList(folder, children, stars, unreadable, navDir);
               });
         });
   }
@@ -635,7 +643,7 @@ final class Folders {
   }
 
   private void swapModalFolderList(
-      File folder, List<File> children, boolean unreadable, int navDir) {
+      File folder, List<File> children, List<File> stars, boolean unreadable, int navDir) {
     ScrollView nextScroll = new ScrollView(m);
     nextScroll.setFillViewport(true);
     nextScroll.setVerticalScrollBarEnabled(false);
@@ -646,6 +654,22 @@ final class Folders {
     LinearLayout content = m.col();
     nextScroll.addView(content, new FrameLayout.LayoutParams(MATCH, WRAP));
 
+    if (!stars.isEmpty()) {
+      m.hint(content, "Starred folders");
+      HorizontalScrollView strip = m.put(content, new HorizontalScrollView(m), MATCH, WRAP, 0);
+      strip.setHorizontalScrollBarEnabled(false);
+      LinearLayout shortcuts = m.row();
+      strip.addView(shortcuts);
+      for (File star : stars) {
+        LinearLayout chip = m.pill(ic_star, m.title(star), m.chip, m.onChip,
+            () -> navigateTo(star, 1, true));
+        chip.setContentDescription("Starred folder " + star);
+        chip.setTooltipText(star.getPath());
+        m.put(shortcuts, chip, WRAP, WRAP, 0);
+        m.gap(shortcuts, 8);
+      }
+      m.gap(content, 8);
+    }
     if (unreadable) {
       centerEmptyMessage(content, "Cannot read this folder");
     } else if (children.isEmpty()) {

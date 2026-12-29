@@ -20,7 +20,9 @@ Tap **Choose folder** to browse internal storage or a mounted drive. You can als
 
 ## Landscape browsing
 
-In single-pane **Browse**, landscape windows with at least 416 dp available beside the sidebar show a folder tree by default. The tree follows your current storage drive. An arrow appears only when Lilac finds at least one visible subfolder. Tap an arrow to expand or collapse a branch without changing the file list. Tap a folder name to open it on the right. The two sides scroll independently. In list view, drag a file’s icon onto a folder name and confirm the destination to transfer it.
+In single-pane **Browse**, landscape windows with at least 416 dp available beside the sidebar show a folder tree by default. The tree follows your current storage drive. An arrow appears only when Lilac finds at least one visible subfolder. Tap an arrow to expand or collapse a branch without changing the file list. Tap a folder name to open it on the right. The two sides scroll independently. When copying or moving, tap a shortcut in **Starred folders** to jump to a saved folder.
+
+Hold a file, folder or selected item still for 350 ms beyond the usual long press, then drag to a visible folder. Confirm **Copy here** or **Move here**. Start sliding sooner to select a range instead. In split screen, drag files to an upload area in a browser that supports Android drops. Folder uploads depend on the receiving app. Selections over 250 items and folders on removable drives stay inside Lilac.
 
 Choose the layout in **Settings → Behaviour → Landscape**. The two switches work independently.
 
@@ -132,6 +134,8 @@ Swipe between photos, double-tap or pinch to zoom, swipe up at normal zoom for d
 By default, double-tap either side to jump ten seconds. Drag horizontally to scrub, vertically on the left for brightness, or vertically on the right for player volume. Tap the gear to swap sides, set the skip interval (5–30 seconds), adjust the seek distance for a full-width swipe (30 seconds to 5 minutes), or keep controls visible. The on-screen rewind and forward buttons always jump ten seconds. Turn **Fast seeking** off for finer control over long jumps. The speed button cycles through rates. Captions depend on tracks exposed by the Android player.
 
 ## Music player
+
+For local tracks, open the player menu and tap **Sync lyrics**. Type or paste one line per lyric, tap the first line and start playback. **Stamp** records the current time and advances to the next line. To correct a line, tap it and use **−50 ms**, **+50 ms** or **Clear time**. **Save** writes a matching .lrc file beside the song and asks before replacing an existing file.
 
 In WhatsApp, download the MP3 or FLAC attachment, tap it and choose **Lilac Files**. If WhatsApp offers **Share** for the audio file, you can choose Lilac there too. Press Back to return to the sending app while playback continues. Playback uses the temporary read access supplied by the sending app. The player does not import the attachment or scan the chat folder. Save a local copy before editing tags or adding a separate LRC file.
 

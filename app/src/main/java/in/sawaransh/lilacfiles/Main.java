@@ -145,6 +145,7 @@ public class Main extends Activity {
   public boolean dispatchTouchEvent(MotionEvent e) {
     if (side.intercept(e) || tree.intercept(e) || fastDragging != null)
       return super.dispatchTouchEvent(e);
+    if (e.getPointerCount() > 1) rangeDrag.stop();
     if (gridMotion.handle(e)) {
       if (e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
         MotionEvent cancel = MotionEvent.obtain(e);

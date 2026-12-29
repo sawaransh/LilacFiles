@@ -32,6 +32,35 @@ public final class Reader extends ContentProvider {
     return register(c, f, token, Uri.withAppendedPath(BASE, token), false, 3600000L);
   }
 
+  static ClipData dragClip(Context context, List<File> files) throws IOException {
+    SharedPreferences prefs = context.getSharedPreferences("links", 0);
+    SharedPreferences.Editor links = prefs.edit();
+    long expires = System.currentTimeMillis() + 3600000L;
+    Set<String> types = new LinkedHashSet<>();
+    List<ClipData.Item> items = new ArrayList<>();
+    for (File file : files) {
+      Disk.safe(file);
+      Uri uri;
+      if (file.isDirectory()) {
+        if (!Disk.inside(android.os.Environment.getExternalStorageDirectory(), file)) return null;
+        uri = LilacDocumentsProvider.documentUri(file);
+        types.add(DocumentsContract.Document.MIME_TYPE_DIR);
+      } else {
+        Disk.check(file.isFile() && file.canRead(), "File unavailable");
+        String token = UUID.randomUUID().toString();
+        links.putString(token, expires + ":r:" + file.getPath());
+        uri = Uri.withAppendedPath(BASE, token);
+        types.add(mime(file));
+      }
+      items.add(new ClipData.Item(uri));
+    }
+    purgeExpired(prefs, links);
+    links.apply();
+    ClipData clip = new ClipData("Lilac Files", types.toArray(new String[0]), items.get(0));
+    for (int i = 1; i < items.size(); i++) clip.addItem(items.get(i));
+    return clip;
+  }
+
   // Writable grant used by FilePickerActivity for ACTION_OPEN_DOCUMENT / ACTION_CREATE_DOCUMENT.
   static Uri grantWrite(Context c, File f) throws IOException {
     String token = UUID.randomUUID().toString();
@@ -57,6 +86,14 @@ public final class Reader extends ContentProvider {
     SharedPreferences prefs = c.getSharedPreferences("links", 0);
     SharedPreferences.Editor e = prefs.edit();
     long now = System.currentTimeMillis();
+    purgeExpired(prefs, e);
+    String modeTag = writable ? "rw:" : "r:";
+    e.putString(key, (now + ttlMs) + ":" + modeTag + f.getPath()).apply();
+    return uri;
+  }
+
+  private static void purgeExpired(SharedPreferences prefs, SharedPreferences.Editor e) {
+    long now = System.currentTimeMillis();
     for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
       try {
         if (Long.parseLong(entry.getValue().toString().split(":", 2)[0]) < now)
@@ -65,9 +102,6 @@ public final class Reader extends ContentProvider {
         e.remove(entry.getKey());
       }
     }
-    String modeTag = writable ? "rw:" : "r:";
-    e.putString(key, (now + ttlMs) + ":" + modeTag + f.getPath()).apply();
-    return uri;
   }
 
   private static final class Grant {
