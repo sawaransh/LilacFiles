@@ -210,6 +210,7 @@ final class MediaStudio {
     LinearLayout b = m.sheet("Image tools");
     String ext = Disk.ext(image).toLowerCase(Locale.ROOT);
     m.hint(b, image.getName() + "\nSaves a new copy next to the original file.");
+    m.option(b, ic_edit, "Open photo editor", () -> PhotoEditor.open(m, image));
     if (!"png".equals(ext))
       m.option(b, ic_image_fill, "Convert to PNG", () -> convert(m, image, "png", Bitmap.CompressFormat.PNG, 100));
     if (!"jpg".equals(ext) && !"jpeg".equals(ext))

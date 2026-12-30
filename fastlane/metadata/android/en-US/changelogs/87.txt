@@ -1,0 +1,1 @@
+Lilac Files 3.0.0: Category folders & gallery-style album cards for Images, Videos, and Audio (on by default with a top-right toggle), plus built-in offline Photo Editor (crop, rotate/flip, color adjust, draw) and lossless Video Editor (trim, mute, rotate).

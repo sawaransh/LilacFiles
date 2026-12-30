@@ -61,7 +61,16 @@ final class MediaStage extends Dialog {
     m.pad(title, 11, 0);
     m.touch(title, tone(0xee1e2026, 0xf51b1b1b), 22, this::information);
     m.gap(top, 8);
-    if (Disk.fileKind(f) == 1) {
+    int kind = Disk.fileKind(f);
+    if (kind == 0) {
+      topButton(ic_edit, "Edit photo", () -> PhotoEditor.open(m, file));
+      m.gap(top, 5);
+    } else if (kind == 1) {
+      topButton(ic_edit, "Edit video", () -> {
+        if (movie != null) movie.video.pause();
+        VideoEditor.open(m, file);
+      });
+      m.gap(top, 5);
       topButton(ic_settings, "Video settings", () -> VideoSettings.show(this));
       m.gap(top, 5);
     }

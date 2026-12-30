@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.0](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.0) · 2026-12-30
+
+### Gallery-style albums, category folder view, and built-in Photo & Video editors
+
+- **Category folders & gallery albums:** **Images**, **Videos**, and **Audio** categories now group files by folder by default, controlled by a new top-right toggle button. **List view** shows standard folder rows; **Grid view** renders gallery-style album cards with live cover previews and item counts for Images & Videos (and folder tiles for Audio).
+- **Built-in offline Photo Editor:** Integrated directly into the media viewer and file menus with aspect-ratio & freehand **Crop**, **Rotate / Flip**, live **Brightness / Contrast / Saturation / Warmth** sliders, and freehand **Draw** markup with undo/clear. Always saves cleanly to a new copy.
+- **Built-in lossless Video Editor:** Zero-dependency native `MediaExtractor` + `MediaMuxer` editor with live preview, **Start / End trim** sliders, **Mute audio** toggle, and lossless **Rotate** (`0° / 90° / 180° / 270°`), saving to a new MP4 copy.
+
 ## [2.7.3](https://github.com/sawaransh/LilacFiles/releases/tag/v2.7.3) · 2026-12-30
 
 ### Clean native progress banner, drag bar positioning, Starred/Secure drops, lyrics & theme polish

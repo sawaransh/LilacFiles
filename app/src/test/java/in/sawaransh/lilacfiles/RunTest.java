@@ -5811,6 +5811,59 @@ public class RunTest {
   }
 
   @Test
+  public void mediaCategoryFoldersDefaultOnAndSwitchBetweenAlbumsAndFlatFiles() throws Exception {
+    Main m = start();
+    File cam = new File(m.root, "DCIM/Camera");
+    File shots = new File(m.root, "Pictures/Screenshots");
+    File music = new File(m.root, "Music/Favorites");
+    Assert.assertTrue(cam.mkdirs());
+    Assert.assertTrue(shots.mkdirs());
+    Assert.assertTrue(music.mkdirs());
+    java.nio.file.Files.writeString(new File(cam, "a.jpg").toPath(), "img1");
+    java.nio.file.Files.writeString(new File(cam, "b.jpg").toPath(), "img2");
+    java.nio.file.Files.writeString(new File(shots, "s.png").toPath(), "img3");
+    java.nio.file.Files.writeString(new File(music, "t.mp3").toPath(), "aud1");
+
+    // 1. Images category defaults to Folders ON -> Grid view shows gallery album cards
+    m.category = 0;
+    m.go(4);
+    m.homeIndex.worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertTrue(m.categoryFolders());
+    Assert.assertTrue(m.listView.getAdapter() instanceof AlbumRows);
+    Assert.assertEquals(2, m.listView.getCount());
+    View firstGridItem = m.listView.getAdapter().getView(0, null, m.listView);
+    Assert.assertEquals("albumCard", firstGridItem.getTag());
+
+    // 2. Switching to List view shows normal folder rows
+    m.changeLayout();
+    idle();
+    Assert.assertFalse(m.grid);
+    View firstListItem = m.listView.getAdapter().getView(0, null, m.listView);
+    Assert.assertEquals("folderRow", firstListItem.getTag());
+
+    // 3. Tapping the top-right folder toggle turns Folders OFF -> flat FileRows
+    View folderToggle = action(m.frame, "Show all files");
+    Assert.assertNotNull(folderToggle);
+    folderToggle.performClick();
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertFalse(m.categoryFolders());
+    Assert.assertTrue(m.listView.getAdapter() instanceof FileRows);
+    Assert.assertEquals(3, m.listView.getCount());
+
+    // 4. Audio category independently defaults to Folders ON
+    m.category = 2;
+    m.go(4);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertTrue(m.categoryFolders());
+    Assert.assertTrue(m.listView.getAdapter() instanceof AlbumRows);
+    Assert.assertEquals(1, m.listView.getCount());
+  }
+
+  @Test
   public void filePickerRestoresOverrideAfterCancellation() throws Exception {
     Main m = start();
     RootAccess.Runner original = RootAccess.runner;
