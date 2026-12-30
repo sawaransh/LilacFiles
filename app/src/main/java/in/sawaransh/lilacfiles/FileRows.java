@@ -77,6 +77,15 @@ final class FileRows extends BaseAdapter {
       cell.listRevision = revision;
     }
     File f = getItem(pos);
+    if (tile && m.page == 4 && m.albumDir != null) {
+      int cols = parent instanceof GridView ? Math.max(1, ((GridView) parent).getNumColumns()) : 3;
+      int total = getCount();
+      boolean tl = pos == 0;
+      boolean tr = pos == cols - 1 || (total < cols && pos == total - 1);
+      boolean bl = pos == ((total - 1) / cols) * cols;
+      boolean br = pos == total - 1;
+      cell.setGalleryCorners(tl, tr, br, bl);
+    }
     HomeIndex.Entry entry = metadata.get(f);
     if (entry == null) {
       try {

@@ -5898,6 +5898,24 @@ public class RunTest {
     Assert.assertTrue(AlbumRows.isClutter(new File(m.root, "DCIM/.thumbnails"), m.root));
     Assert.assertTrue(AlbumRows.isClutter(new File(m.root, "Pictures/.motodragimage"), m.root));
     Assert.assertTrue(AlbumRows.isClutter(new File(m.root, "Android/data/com.example/files"), m.root));
+
+    // 7. Inline collapsible clutter item sits inside scrollable AlbumRows (not behind dock)
+    File statuses = new File(m.root, "Android/media/com.whatsapp/WhatsApp/Media/.Statuses");
+    Assert.assertTrue(statuses.mkdirs());
+    java.nio.file.Files.writeString(new File(statuses, "st.jpg").toPath(), "st1");
+    m.homeIndex.invalidate();
+    m.go(4);
+    m.homeIndex.worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(1, m.body.getChildCount()); // Only GridView inside body; no fixed footer behind dock
+    Assert.assertEquals(3, m.listView.getCount()); // 2 main albums + 1 inline collapsible clutter card
+    View toggleCard = m.listView.getAdapter().getView(2, null, m.listView);
+    Assert.assertEquals(AlbumRows.ID_CLUTTER_CARD, toggleCard.getId());
+    toggleCard.performClick();
+    idle();
+    Assert.assertTrue(m.showClutterAlbums);
+    Assert.assertEquals(4, m.listView.getCount()); // 2 main + 1 toggle + 1 expanded clutter album (.Statuses)
   }
 
   @Test

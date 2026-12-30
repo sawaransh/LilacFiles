@@ -144,7 +144,9 @@ final class GridMotion {
       Object key =
           v instanceof FileCell
               ? ((FileCell) v).file
-              : (v.getTag() instanceof CloudFolder.Doc || v.getTag() instanceof java.io.File)
+              : (v.getTag() instanceof CloudFolder.Doc
+                      || v.getTag() instanceof java.io.File
+                      || v.getTag() instanceof String)
                   ? v.getTag()
                   : null;
       if (key != null) {
@@ -168,7 +170,8 @@ final class GridMotion {
                       v instanceof FileCell
                           ? ((FileCell) v).file
                           : (v.getTag() instanceof CloudFolder.Doc
-                                  || v.getTag() instanceof java.io.File)
+                                  || v.getTag() instanceof java.io.File
+                                  || v.getTag() instanceof String)
                               ? v.getTag()
                               : null;
                   RectF old = key == null ? null : before.get(key);

@@ -241,7 +241,9 @@ final class FileCell extends LinearLayout {
             : folder
                 ? null
                 : m.shape(m.pastels[k], tile ? 22 : 14));
-    if (tile && previewKind >= 0) image.setClipToOutline(true);
+    if (tile && previewKind >= 0) {
+      image.setClipToOutline(!(m.page == 4 && m.albumDir != null));
+    }
     int inset = folder ? 2 : tile ? 15 : 10;
     m.pad(image, inset, inset);
     updateMetadata();
@@ -349,5 +351,17 @@ final class FileCell extends LinearLayout {
       highlight.addUpdateListener(a -> surface.setColor(fill = (int) a.getAnimatedValue()));
       highlight.start();
     } else surface.setColor(fill = target);
+  }
+
+  void setGalleryCorners(boolean tl, boolean tr, boolean br, boolean bl) {
+    float r = m.dp(20);
+    surface.setCornerRadii(
+        new float[] {
+          tl ? r : 0, tl ? r : 0,
+          tr ? r : 0, tr ? r : 0,
+          br ? r : 0, br ? r : 0,
+          bl ? r : 0, bl ? r : 0
+        });
+    invalidateOutline();
   }
 }

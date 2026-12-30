@@ -3,24 +3,26 @@ package in.sawaransh.lilacfiles;
 import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
-import android.content.res.ColorStateList;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.LayerDrawable;
-import android.graphics.drawable.ScaleDrawable;
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.*;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
 
 /**
- * Clean Material 3 floating status capsule shared across deletions, moves, copies,
- * the media viewer, and photo comparison review. Matches Lilac's selection bar and toast styling.
+ * Full-stadium Material 3 floating status capsule shared across deletions, moves, copies,
+ * the media viewer, and photo comparison review. Matches the floating navigation dock's exact
+ * `height / 2` capsule rounding at all times and displays progress via a rightmost circular
+ * filling percentage pill.
  */
 final class DeleteBanner extends LinearLayout {
   final Main m;
   final LinearLayout iconBadge, actionWrap;
   final ImageView symbol, end, pauseBtn, cancelBtn;
   final TextView message, detail, count;
-  final ProgressBar bar;
+  final CircleProgress bar;
   final View barGap;
   final Runnable timeout = this::collapse;
   boolean running;
@@ -32,10 +34,19 @@ final class DeleteBanner extends LinearLayout {
     super(main);
     m = main;
     setOrientation(VERTICAL);
-    m.pad(this, 18, 12);
+    m.pad(this, 18, 10);
     setElevation(m.dp(5));
     setVisibility(GONE);
     setClickable(true);
+    setClipToOutline(true);
+    setOutlineProvider(
+        new ViewOutlineProvider() {
+          @Override
+          public void getOutline(View view, Outline outline) {
+            int w = view.getWidth(), h = view.getHeight();
+            if (w > 0 && h > 0) outline.setRoundRect(0, 0, w, h, h / 2f);
+          }
+        });
 
     LinearLayout row = m.add(this, m.row());
     row.setGravity(Gravity.CENTER_VERTICAL);
@@ -50,7 +61,7 @@ final class DeleteBanner extends LinearLayout {
     LinearLayout textCol = m.put(row, m.col(), 0, WRAP, 1);
     message = m.add(textCol, m.label("", 15, m.onChip, true));
     message.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-    message.setMaxLines(2);
+    message.setMaxLines(1);
     message.setEllipsize(TextUtils.TruncateAt.END);
 
     detail = m.add(textCol, m.one("", 12, m.onChip, false));
@@ -59,7 +70,8 @@ final class DeleteBanner extends LinearLayout {
 
     m.gap(row, 8);
 
-    count = m.put(row, m.one("", 13, m.onChip, true), WRAP, WRAP, 0);
+    // Kept updated for state/test inspection; hidden visually in favor of the right circle badge.
+    count = m.put(row, m.one("", 12, m.onChip, true), WRAP, WRAP, 0);
     count.setVisibility(GONE);
 
     actionWrap = m.put(row, m.row(), WRAP, WRAP, 0);
@@ -76,21 +88,20 @@ final class DeleteBanner extends LinearLayout {
     m.pad(cancelBtn, 7, 7);
     cancelBtn.setVisibility(GONE);
 
-    actionBtn = m.put(row, m.one("Open", 13, m.onChip, true), WRAP, 32, 0);
+    actionBtn = m.put(row, m.one("Open", 13, m.onChip, true), WRAP, 34, 0);
     actionBtn.setGravity(Gravity.CENTER);
-    m.pad(actionBtn, 12, 0);
+    m.pad(actionBtn, 14, 0);
     actionBtn.setVisibility(GONE);
+
+    // Circular filling percentage indicator on the rightmost side of the capsule
+    bar = m.put(row, new CircleProgress(m), 38, 38, 0);
+    bar.setVisibility(GONE);
 
     end = m.put(row, m.icon(ic_check, m.onChip), 22, 22, 0);
     end.setVisibility(GONE);
 
-    barGap = m.put(this, new Space(m), MATCH, 8, 0);
+    barGap = new Space(m);
     barGap.setVisibility(GONE);
-
-    bar =
-        m.put(
-            this, new ProgressBar(m, null, android.R.attr.progressBarStyleHorizontal), MATCH, 6, 0);
-    bar.setVisibility(GONE);
 
     setOnClickListener(
         v -> {
@@ -111,7 +122,8 @@ final class DeleteBanner extends LinearLayout {
   }
 
   private void styleSurface() {
-    setBackground(m.shape(m.chip, 24));
+    setBackground(m.shape(m.chip, 999));
+    invalidateOutline();
     iconBadge.setBackground(null);
     symbol.setColorFilter(m.onChip);
     message.setTextColor(m.onChip);
@@ -122,21 +134,9 @@ final class DeleteBanner extends LinearLayout {
     end.setColorFilter(m.onChip);
     pauseBtn.setColorFilter(m.onChip);
     cancelBtn.setColorFilter(m.onChip);
-    actionBtn.setBackground(m.shape((m.onChip & 0x00ffffff) | 0x22000000, 16));
+    actionBtn.setBackground(m.shape((m.onChip & 0x00ffffff) | 0x22000000, 999));
     actionBtn.setTextColor(m.onChip);
-
-    int trackColor = (m.onChip & 0x00ffffff) | 0x28000000;
-    LayerDrawable track =
-        new LayerDrawable(
-            new Drawable[] {
-              m.shape(trackColor, 3),
-              new ScaleDrawable(m.shape(m.accent, 3), Gravity.START, 1f, -1f)
-            });
-    track.setId(0, android.R.id.background);
-    track.setId(1, android.R.id.progress);
-    bar.setProgressDrawable(track);
-    bar.setIndeterminateTintList(ColorStateList.valueOf(m.accent));
-    bar.setProgressBackgroundTintList(ColorStateList.valueOf(trackColor));
+    bar.syncTheme();
   }
 
   private void animateIn() {
@@ -194,21 +194,21 @@ final class DeleteBanner extends LinearLayout {
       int total = Math.max(1, task.items.size());
       bar.setIndeterminate(total == 1);
       bar.setMax(total);
-      bar.setProgress(0);
-      barGap.setVisibility(VISIBLE);
+      bar.resetProgress();
       bar.setVisibility(VISIBLE);
       animateIn();
     }
     int total = task.items.size();
-    bar.setProgress(done, Motion.enabled());
+    bar.updateProgress(done, total);
     if (total > 1) {
       count.setText(done + " / " + total);
-      count.setVisibility(VISIBLE);
       detail.setText(Math.round(100f * done / total) + "% complete");
       detail.setVisibility(VISIBLE);
     } else {
-      count.setVisibility(GONE);
+      count.setText("");
     }
+    count.setVisibility(GONE);
+    invalidateOutline();
   }
 
   void complete(Deletion task, int success) {
@@ -217,6 +217,7 @@ final class DeleteBanner extends LinearLayout {
     running = false;
     boolean error = task.failures > 0;
     int total = task.items.size();
+    if (total > 1) count.setText(success + " / " + total);
     message.setText(
         error
             ? success + " of " + total + " completed · " + task.reason
@@ -228,17 +229,14 @@ final class DeleteBanner extends LinearLayout {
     cancelBtn.setVisibility(GONE);
     actionBtn.setVisibility(GONE);
     count.setVisibility(GONE);
+    bar.setIndeterminate(false);
+    bar.setVisibility(GONE);
+    barGap.setVisibility(GONE);
     end.setImageResource(error ? ic_info : ic_check);
     end.setColorFilter(m.onChip);
     end.setVisibility(VISIBLE);
     Motion.enter(end, 0, m.dp(5));
-    if (total > 1 && !error) {
-      bar.setIndeterminate(false);
-      bar.setProgress(success, Motion.enabled());
-    } else {
-      bar.setVisibility(GONE);
-      barGap.setVisibility(GONE);
-    }
+    invalidateOutline();
     m.ui.postDelayed(timeout, error ? 5000 : 1800);
   }
 
@@ -259,24 +257,29 @@ final class DeleteBanner extends LinearLayout {
       cancelBtn.setVisibility(VISIBLE);
       m.touch(pauseBtn, 0, 17, task::pause);
       m.touch(cancelBtn, 0, 17, task::cancel);
-      barGap.setVisibility(VISIBLE);
+      bar.resetProgress();
       bar.setVisibility(VISIBLE);
       animateIn();
     }
     pauseBtn.setImageResource(task.paused ? ic_play_arrow : ic_pause);
     pauseBtn.setContentDescription(task.paused ? "Resume transfer" : "Pause transfer");
-    detail.setText(task.paused ? "Paused" : task.detail);
-    detail.setVisibility(VISIBLE);
+    String sub = task.paused ? "Paused" : task.detail;
+    if (sub != null && !sub.isEmpty()) {
+      detail.setText(sub);
+      detail.setVisibility(VISIBLE);
+    } else {
+      detail.setVisibility(GONE);
+    }
     if (task.total > 0) {
       bar.setIndeterminate(false);
-      bar.setMax(task.total);
-      bar.setProgress(task.completed, Motion.enabled());
+      bar.updateProgress(task.completed, task.total);
       count.setText(task.completed + " / " + task.total);
-      count.setVisibility(VISIBLE);
     } else {
       bar.setIndeterminate(!task.paused);
-      count.setVisibility(GONE);
+      count.setText("");
     }
+    count.setVisibility(GONE);
+    invalidateOutline();
   }
 
   void completeTransfer(
@@ -297,15 +300,22 @@ final class DeleteBanner extends LinearLayout {
     pauseBtn.setVisibility(GONE);
     cancelBtn.setVisibility(GONE);
     count.setVisibility(GONE);
+    bar.setIndeterminate(false);
+    bar.setVisibility(GONE);
+    barGap.setVisibility(GONE);
     if (openAction != null && !error) {
       actionClick = openAction;
       actionBtn.setVisibility(VISIBLE);
-      m.touch(actionBtn, (m.onChip & 0x00ffffff) | 0x22000000, 16, () -> {
-        Runnable r = actionClick;
-        actionClick = null;
-        collapse();
-        if (r != null) r.run();
-      });
+      m.touch(
+          actionBtn,
+          (m.onChip & 0x00ffffff) | 0x22000000,
+          999,
+          () -> {
+            Runnable r = actionClick;
+            actionClick = null;
+            collapse();
+            if (r != null) r.run();
+          });
       end.setVisibility(GONE);
     } else {
       actionBtn.setVisibility(GONE);
@@ -314,10 +324,8 @@ final class DeleteBanner extends LinearLayout {
       end.setVisibility(VISIBLE);
       Motion.enter(end, 0, m.dp(5));
     }
-    bar.setIndeterminate(false);
-    bar.setVisibility(GONE);
-    barGap.setVisibility(GONE);
     if (getVisibility() != VISIBLE) animateIn();
+    invalidateOutline();
     m.ui.postDelayed(timeout, openAction != null ? 4500 : (error ? 5000 : 1800));
   }
 
@@ -342,5 +350,117 @@ final class DeleteBanner extends LinearLayout {
               }
             })
         .start();
+  }
+
+  /**
+   * Circular filling percentage indicator on the rightmost side of the capsule.
+   * Extends ProgressBar so existing progress/max/indeterminate queries work seamlessly.
+   */
+  static final class CircleProgress extends ProgressBar {
+    final Main m;
+    final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint ringTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Path circleClip = new Path();
+    final RectF arcBounds = new RectF();
+    float displayFraction;
+    ValueAnimator animator;
+
+    CircleProgress(Context c) {
+      super(c, null, android.R.attr.progressBarStyleHorizontal);
+      this.m = (Main) c;
+      setProgressDrawable(null);
+      setIndeterminateDrawable(null);
+      ringTrackPaint.setStyle(Paint.Style.STROKE);
+      ringPaint.setStyle(Paint.Style.STROKE);
+      ringPaint.setStrokeCap(Paint.Cap.ROUND);
+      textPaint.setTextAlign(Paint.Align.CENTER);
+      textPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, 700, false));
+      syncTheme();
+    }
+
+    void syncTheme() {
+      int base = m.onChip & 0x00ffffff;
+      bgPaint.setColor(base | 0x16000000);
+      ringTrackPaint.setColor(base | 0x24000000);
+      ringTrackPaint.setStrokeWidth(m.dp(2.4f));
+      fillPaint.setColor((m.accent & 0x00ffffff) | (m.dark ? 0x48000000 : 0x36000000));
+      ringPaint.setColor(m.accent);
+      ringPaint.setStrokeWidth(m.dp(2.6f));
+      textPaint.setColor(m.onChip);
+      textPaint.setTextSize(m.dp(10));
+      invalidate();
+    }
+
+    void resetProgress() {
+      if (animator != null) animator.cancel();
+      displayFraction = 0f;
+      super.setProgress(0);
+      invalidate();
+    }
+
+    void updateProgress(int done, int total) {
+      int max = Math.max(1, total);
+      int clamped = Math.max(0, Math.min(max, done));
+      setMax(max);
+      super.setProgress(clamped);
+      float target = clamped / (float) max;
+      if (!Motion.enabled()) {
+        displayFraction = target;
+        invalidate();
+        return;
+      }
+      if (animator != null) animator.cancel();
+      animator = ValueAnimator.ofFloat(displayFraction, target);
+      animator.setDuration(150);
+      animator.setInterpolator(Motion.EASE);
+      animator.addUpdateListener(
+          a -> {
+            displayFraction = (float) a.getAnimatedValue();
+            invalidate();
+          });
+      animator.start();
+    }
+
+    @Override
+    protected synchronized void onDraw(Canvas canvas) {
+      float w = getWidth(), h = getHeight();
+      if (w <= 0 || h <= 0) return;
+      float cx = w / 2f, cy = h / 2f;
+      float r = Math.min(w, h) / 2f;
+      float inset = m.dp(1.6f);
+      arcBounds.set(cx - r + inset, cy - r + inset, cx + r - inset, cy + r - inset);
+
+      // Circular backdrop + rising fill inside clipped circle
+      canvas.save();
+      circleClip.reset();
+      circleClip.addCircle(cx, cy, r - inset, Path.Direction.CW);
+      canvas.clipPath(circleClip);
+      canvas.drawColor(bgPaint.getColor());
+      if (!isIndeterminate() && displayFraction > 0.005f) {
+        float fillTop = (cy + r - inset) - (2f * (r - inset) * displayFraction);
+        canvas.drawRect(cx - r, fillTop, cx + r, cy + r, fillPaint);
+      }
+      canvas.restore();
+
+      // Circular track + active ring
+      canvas.drawOval(arcBounds, ringTrackPaint);
+      if (isIndeterminate()) {
+        float angle = (SystemClock.uptimeMillis() % 1100L) / 1100f * 360f;
+        canvas.drawArc(arcBounds, angle - 90f, 96f, false, ringPaint);
+        if (isAttachedToWindow() && getVisibility() == VISIBLE) postInvalidateOnAnimation();
+      } else {
+        float sweep = Math.max(4f, 360f * displayFraction);
+        if (displayFraction > 0f) {
+          canvas.drawArc(arcBounds, -90f, sweep, false, ringPaint);
+        }
+        int pct = Math.max(0, Math.min(100, Math.round(displayFraction * 100f)));
+        Paint.FontMetrics fm = textPaint.getFontMetrics();
+        float textY = cy - (fm.ascent + fm.descent) / 2f;
+        canvas.drawText(pct + "%", cx, textY, textPaint);
+      }
+    }
   }
 }

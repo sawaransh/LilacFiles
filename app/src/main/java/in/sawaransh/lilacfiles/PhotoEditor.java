@@ -3,38 +3,28 @@ package in.sawaransh.lilacfiles;
 import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
-import android.app.AlertDialog;
+import android.animation.ValueAnimator;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.media.MediaScannerConnection;
 import android.text.TextUtils;
-import android.transition.AutoTransition;
-import android.transition.TransitionManager;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
 import java.util.*;
 
 /**
- * Offline, zero-dependency Photo Editor styled with a dark Material 3 Expressive UI:
- * - Top bar: close circle on left, "Save Copy" pill + dropdown menu on right
- * - Center canvas: rounded white crop frame with L-handles, freehand drawing, live adjustments
- * - Bottom 3-tier controls: M3 thick slider, mode tabs (Crop / Draw / Adjust / Filters / More),
- *   and contextual sub-tool row.
+ * Offline, zero-dependency Photo Editor styled dynamically with the user's active Lilac Files
+ * theme (`m.bg`, `m.panel`, `m.raised`, `m.accent`, `m.onAccent`, `m.fg`, `m.sub`).
+ * Uses fixed-height control tiers, a sliding tab pill indicator, in-place sub-tool updates,
+ * smooth slider interpolation, and a custom themed save popover for zero-jitter transitions.
  */
 final class PhotoEditor {
-  private static final int BG = 0xff090a0e;
-  private static final int PANEL_BG = 0xff0d0f14;
-  private static final int BTN_DARK = 0xff23262f;
-  private static final int PILL_ACCENT = 0xffb3c5ff;
-  private static final int ON_ACCENT = 0xff162756;
-  private static final int TEXT_PRI = 0xfff0f2f8;
-  private static final int TEXT_MUTED = 0xff9aa0ae;
-  private static final int TRACK_BG = 0xff2a2e38;
-
   private static final int[] DRAW_COLORS = {
     0xffff5b35,
     0xffffffff,
@@ -81,10 +71,14 @@ final class PhotoEditor {
   final File file;
   Dialog owner;
   Bitmap source;
+  FrameLayout overlayRoot;
+  View activePopover;
   EditorCanvas canvasView;
   LinearLayout tray;
   FrameLayout sliderHost;
   LinearLayout subToolHost;
+  HorizontalScrollView tabScroll;
+  SlidingTabRow tabRow;
   final TextView[] tabViews = new TextView[MODE_TABS.length];
 
   int tab = 0; // 0=Crop, 1=Draw, 2=Adjust, 3=Filters, 4=More
@@ -101,9 +95,9 @@ final class PhotoEditor {
   float drawStroke = 14f;
   final List<Stroke> strokes = new ArrayList<>();
 
-  // 0=Contrast, 1=Brightness, 2=Saturation, 3=Black Point, 4=White Point, 5=Warmth, 6=Tint, 7=Highlights
   int adjustIndex = 0;
   final float[] adjustValues = new float[ADJUST_NAMES.length]; // -1f..1f
+  M3Slider activeAdjustSlider;
 
   int filterIndex = 0;
 
@@ -165,32 +159,41 @@ final class PhotoEditor {
     this.source = source;
   }
 
+  private RippleDrawable ripple(int fill, int radiusDp) {
+    int maskRip = m.dark ? 0x2affffff : 0x1c000000;
+    return new RippleDrawable(
+        ColorStateList.valueOf(maskRip), m.shape(fill, radiusDp), m.shape(Color.WHITE, radiusDp));
+  }
+
   private void show() {
     owner = new Dialog(m, android.R.style.Theme_Material_NoActionBar);
+    overlayRoot = new FrameLayout(m);
+    overlayRoot.setBackgroundColor(m.bg);
+
     LinearLayout root = m.col();
-    root.setBackgroundColor(BG);
-    root.setOnApplyWindowInsetsListener(
+    overlayRoot.addView(root, new FrameLayout.LayoutParams(MATCH, MATCH));
+    overlayRoot.setOnApplyWindowInsetsListener(
         (v, insets) -> {
           Insets a =
               insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-          v.setPadding(a.left, a.top, a.right, a.bottom);
+          root.setPadding(a.left, a.top, a.right, a.bottom);
           return insets;
         });
 
-    // Top bar: close circle on left, "Save Copy" pill + dropdown circle on right
+    // Top bar: close circle on left, themed "Save Copy" pill + dropdown circle on right
     LinearLayout top = m.add(root, m.row());
     top.setGravity(Gravity.CENTER_VERTICAL);
     m.pad(top, 14, 10);
 
-    ImageView close = circleButton(top, ic_close, "Close editor", BTN_DARK, TEXT_PRI, 44, owner::cancel);
-    close.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+    circleButton(top, ic_close, "Close editor", m.raised, m.fg, 44, owner::cancel);
     m.put(top, new Space(m), 0, 1, 1);
 
-    TextView saveCopy = m.one("Save Copy", 14, ON_ACCENT, true);
+    TextView saveCopy = m.one("Save Copy", 14, m.onAccent, true);
     saveCopy.setGravity(Gravity.CENTER);
     m.pad(saveCopy, 20, 0);
-    saveCopy.setBackground(m.shape(PILL_ACCENT, 22));
+    saveCopy.setBackground(ripple(m.accent, 22));
     saveCopy.setOnClickListener(v -> save(false));
+    Motion.press(saveCopy, .96f);
     m.put(top, saveCopy, WRAP, 44, 0);
 
     m.gap(top, 6);
@@ -199,71 +202,72 @@ final class PhotoEditor {
             top,
             ic_arrow_drop_down,
             "Save options",
-            PILL_ACCENT,
-            ON_ACCENT,
+            m.accent,
+            m.onAccent,
             44,
-            () -> showSaveMenu(saveCopy));
-    moreSave.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            () -> {});
+    moreSave.setOnClickListener(v -> showSavePopover(moreSave));
 
     // Interactive preview canvas
     canvasView = new EditorCanvas(m);
     m.put(root, canvasView, MATCH, 0, 1);
 
-    // Bottom 3-tier controls tray
+    // Bottom 3-tier controls tray styled in user's active theme panel
     tray = m.add(root, m.col());
-    tray.setBackgroundColor(PANEL_BG);
-    m.pad(tray, 12, 8);
+    GradientDrawable trayBg = new GradientDrawable();
+    trayBg.setColor(m.panel);
+    float tr = m.dp(26);
+    trayBg.setCornerRadii(new float[] {tr, tr, tr, tr, 0, 0, 0, 0});
+    tray.setBackground(trayBg);
+    m.pad(tray, 12, 10);
 
-    // Tier 1: contextual slider host (Draw thickness, Adjust intensity, Crop scale/ratio)
-    sliderHost = m.add(tray, new FrameLayout(m));
-    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, WRAP);
-    slp.bottomMargin = m.dp(8);
-    sliderHost.setLayoutParams(slp);
+    // Tier 1: fixed-height contextual slot (44dp) so canvas never shifts height across tabs
+    sliderHost = new FrameLayout(m);
+    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, m.dp(44));
+    slp.bottomMargin = m.dp(6);
+    tray.addView(sliderHost, slp);
 
-    // Tier 2: primary mode tabs (Crop / Draw / Adjust / Filters / More)
-    HorizontalScrollView tabScroll = m.add(tray, new HorizontalScrollView(m));
+    // Tier 2: primary mode tabs with smooth sliding pill indicator
+    tabScroll = m.add(tray, new HorizontalScrollView(m));
     tabScroll.setHorizontalScrollBarEnabled(false);
     tabScroll.setFillViewport(true);
-    LinearLayout tabRow = m.row();
+    tabRow = new SlidingTabRow(m);
     tabRow.setGravity(Gravity.CENTER);
-    tabScroll.addView(
-        tabRow, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER_HORIZONTAL));
+    tabScroll.addView(tabRow, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER_HORIZONTAL));
     for (int i = 0; i < MODE_TABS.length; i++) {
       final int idx = i;
-      TextView tv = m.put(tabRow, m.one(MODE_TABS[i], 14, TEXT_PRI, true), WRAP, 38, 0);
+      TextView tv = m.put(tabRow, m.one(MODE_TABS[i], 14, m.sub, true), WRAP, 38, 0);
       tv.setGravity(Gravity.CENTER);
       m.pad(tv, 16, 0);
-      tv.setOnClickListener(
-          v -> {
-            if (tab == idx) return;
-            tab = idx;
-            showCropScaleSlider = false;
-            showCropRatioBar = false;
-            animateTray();
-            updateTabs();
-            renderControls();
-            canvasView.invalidate();
-          });
+      tv.setOnClickListener(v -> switchTab(idx));
       tabViews[i] = tv;
       if (i < MODE_TABS.length - 1) m.gap(tabRow, 4);
     }
 
     m.gap(tray, 10);
 
-    // Tier 3: contextual sub-tool row
-    subToolHost = m.add(tray, m.col());
-    subToolHost.setMinimumHeight(m.dp(72));
+    // Tier 3: fixed-height contextual sub-tool row (70dp)
+    subToolHost = new LinearLayout(m);
+    subToolHost.setOrientation(LinearLayout.VERTICAL);
     subToolHost.setGravity(Gravity.CENTER_VERTICAL);
-    m.gap(tray, 6);
+    tray.addView(subToolHost, new LinearLayout.LayoutParams(MATCH, m.dp(70)));
 
-    updateTabs();
-    renderControls();
+    updateTabColors();
+    tabRow.post(() -> tabRow.snapTo(tab));
+    renderControls(0);
 
     Window w = owner.getWindow();
     w.setDecorFitsSystemWindows(false);
-    w.setBackgroundDrawable(new ColorDrawable(BG));
+    w.setBackgroundDrawable(new ColorDrawable(m.bg));
     w.setLayout(MATCH, MATCH);
-    owner.setContentView(root);
+    WindowInsetsController ic = w.getInsetsController();
+    if (ic != null) {
+      int lightBars =
+          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+      ic.setSystemBarsAppearance(m.dark ? 0 : lightBars, lightBars);
+    }
+    owner.setContentView(overlayRoot);
     owner.setOnDismissListener(
         d -> {
           if (source != null && !source.isRecycled()) source.recycle();
@@ -273,11 +277,49 @@ final class PhotoEditor {
     Motion.enter(root, 0, m.dp(18));
   }
 
-  private void animateTray() {
-    AutoTransition t = new AutoTransition();
-    t.setDuration(180);
-    t.setInterpolator(Motion.EASE);
-    TransitionManager.beginDelayedTransition(tray, t);
+  private void switchTab(int next) {
+    if (tab == next) return;
+    int dir = next > tab ? 1 : -1;
+    tab = next;
+    showCropScaleSlider = false;
+    showCropRatioBar = false;
+    updateTabColors();
+    tabRow.animateTo(tab);
+    centerTab(tab);
+    renderControls(dir);
+    canvasView.invalidate();
+  }
+
+  private void centerTab(int idx) {
+    View v = tabViews[idx];
+    if (v == null || tabScroll.getWidth() <= 0) return;
+    int targetX = Math.max(0, v.getLeft() + v.getWidth() / 2 - tabScroll.getWidth() / 2);
+    tabScroll.smoothScrollTo(targetX, 0);
+  }
+
+  private void updateTabColors() {
+    for (int i = 0; i < tabViews.length; i++) {
+      tabViews[i].setTextColor(i == tab ? m.onAccent : m.sub);
+    }
+  }
+
+  private void animateSectionSwap(View target, int dir) {
+    target.animate().cancel();
+    if (!Motion.enabled() || dir == 0) {
+      target.setAlpha(1f);
+      target.setTranslationX(0f);
+      target.setTranslationY(0f);
+      return;
+    }
+    target.setAlpha(0f);
+    target.setTranslationX(m.dp(10) * dir);
+    target
+        .animate()
+        .alpha(1f)
+        .translationX(0f)
+        .setDuration(170)
+        .setInterpolator(Motion.EASE)
+        .start();
   }
 
   private ImageView circleButton(
@@ -286,44 +328,176 @@ final class PhotoEditor {
     iv.setImageResource(iconRes);
     iv.setColorFilter(tint);
     iv.setContentDescription(desc);
-    iv.setBackground(m.shape(bg, sizeDp / 2));
+    iv.setBackground(ripple(bg, sizeDp / 2));
     int p = Math.max(m.dp(9), m.dp(sizeDp) / 4);
     iv.setPadding(p, p, p, p);
+    iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
     iv.setOnClickListener(v -> click.run());
+    Motion.press(iv, .93f);
     return m.put(parent, iv, sizeDp, sizeDp, 0);
   }
 
-  private void showSaveMenu(View anchor) {
-    PopupMenu pm = new PopupMenu(m, anchor);
-    pm.getMenu().add(0, 1, 0, "Save Copy");
-    pm.getMenu().add(0, 2, 1, "Overwrite Original");
-    pm.getMenu().add(0, 3, 2, "Reset All Edits");
-    pm.setOnMenuItemClickListener(
-        item -> {
-          if (item.getItemId() == 1) {
-            save(false);
-            return true;
-          }
-          if (item.getItemId() == 2) {
-            confirmOverwrite();
-            return true;
-          }
-          if (item.getItemId() == 3) {
-            resetAll();
-            return true;
-          }
-          return false;
+  private void dismissPopover() {
+    if (activePopover == null) return;
+    final View v = activePopover;
+    activePopover = null;
+    v.animate()
+        .alpha(0f)
+        .setDuration(Motion.enabled() ? 130 : 0)
+        .withEndAction(() -> overlayRoot.removeView(v))
+        .start();
+  }
+
+  /** Custom Material 3 themed dropdown menu anchored beneath the Save Copy button. */
+  private void showSavePopover(View anchor) {
+    dismissPopover();
+    FrameLayout scrim = new FrameLayout(m);
+    scrim.setBackgroundColor(m.dark ? 0x38000000 : 0x1e000000);
+    scrim.setOnClickListener(v -> dismissPopover());
+
+    LinearLayout card = m.col();
+    GradientDrawable bg = m.shape(m.panel, 22);
+    bg.setStroke(Math.max(1, m.dp(1)), m.line);
+    card.setBackground(bg);
+    card.setElevation(m.dp(10));
+    card.setClipToOutline(true);
+    m.pad(card, 6, 6);
+
+    addPopoverOption(
+        card,
+        ic_content_copy,
+        "Save as copy",
+        "Keep original untouched",
+        m.fg,
+        () -> save(false));
+    addPopoverOption(
+        card,
+        ic_file_save,
+        "Overwrite original",
+        "Replace " + file.getName(),
+        m.fg,
+        this::confirmOverwrite);
+    View div = new View(m);
+    div.setBackgroundColor(m.line);
+    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(MATCH, 1);
+    dlp.setMargins(m.dp(12), m.dp(4), m.dp(12), m.dp(4));
+    card.addView(div, dlp);
+    addPopoverOption(
+        card,
+        ic_reset_settings,
+        "Reset all edits",
+        "Revert every adjustment",
+        m.fg,
+        this::resetAll);
+
+    int[] loc = new int[2];
+    int[] rootLoc = new int[2];
+    anchor.getLocationInWindow(loc);
+    overlayRoot.getLocationInWindow(rootLoc);
+
+    FrameLayout.LayoutParams lp =
+        new FrameLayout.LayoutParams(m.dp(236), WRAP, Gravity.TOP | Gravity.END);
+    lp.topMargin = Math.max(m.dp(56), loc[1] - rootLoc[1] + anchor.getHeight() + m.dp(8));
+    lp.rightMargin = m.dp(14);
+    scrim.addView(card, lp);
+
+    overlayRoot.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
+    activePopover = scrim;
+
+    if (Motion.enabled()) {
+      scrim.setAlpha(0f);
+      scrim.animate().alpha(1f).setDuration(150).setInterpolator(Motion.EASE).start();
+      card.setPivotX(m.dp(220));
+      card.setPivotY(0f);
+      card.setScaleX(.88f);
+      card.setScaleY(.88f);
+      card.setTranslationY(-m.dp(6));
+      card.animate()
+          .scaleX(1f)
+          .scaleY(1f)
+          .translationY(0f)
+          .setDuration(180)
+          .setInterpolator(Motion.EASE)
+          .start();
+    }
+  }
+
+  private void addPopoverOption(
+      LinearLayout card,
+      int iconRes,
+      String title,
+      String subtitle,
+      int tint,
+      Runnable action) {
+    LinearLayout row = m.row();
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    m.pad(row, 12, 10);
+    row.setBackground(ripple(Color.TRANSPARENT, 16));
+
+    FrameLayout badge = m.put(row, new FrameLayout(m), 34, 34, 0);
+    badge.setBackground(m.shape(m.raised, 12));
+    ImageView iv = m.icon(iconRes, m.accent);
+    badge.addView(iv, new FrameLayout.LayoutParams(m.dp(18), m.dp(18), Gravity.CENTER));
+
+    m.gap(row, 12);
+    LinearLayout col = m.put(row, m.col(), 0, WRAP, 1);
+    m.add(col, m.one(title, 14, tint, true));
+    if (subtitle != null) {
+      TextView sub = m.add(col, m.one(subtitle, 11, m.sub, false));
+      sub.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+    }
+
+    row.setOnClickListener(
+        v -> {
+          dismissPopover();
+          action.run();
         });
-    pm.show();
+    card.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
   }
 
   private void confirmOverwrite() {
-    new AlertDialog.Builder(m)
-        .setTitle("Overwrite original?")
-        .setMessage("This replaces " + file.getName() + " with your edited version.")
-        .setNegativeButton("Cancel", null)
-        .setPositiveButton("Overwrite", (d, w) -> save(true))
-        .show();
+    Dialog d = new Dialog(m);
+    LinearLayout card = m.col();
+    GradientDrawable bg = m.shape(m.panel, 24);
+    bg.setStroke(Math.max(1, m.dp(1)), m.line);
+    card.setBackground(bg);
+    m.pad(card, 22, 20);
+    m.add(card, m.one("Overwrite original?", 18, m.fg, true));
+    m.gap(card, 8);
+    m.add(
+        card,
+        m.label(
+            "This replaces " + file.getName() + " directly with your edited photo.",
+            14,
+            m.sub,
+            false));
+    m.gap(card, 18);
+    LinearLayout actions = m.add(card, m.row());
+    actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+    TextView cancel = m.one("Cancel", 14, m.fg, true);
+    cancel.setGravity(Gravity.CENTER);
+    m.pad(cancel, 18, 0);
+    cancel.setBackground(ripple(m.raised, 20));
+    cancel.setOnClickListener(v -> d.dismiss());
+    m.put(actions, cancel, WRAP, 40, 0);
+    m.gap(actions, 8);
+    TextView confirm = m.one("Overwrite", 14, m.onAccent, true);
+    confirm.setGravity(Gravity.CENTER);
+    m.pad(confirm, 20, 0);
+    confirm.setBackground(ripple(m.accent, 20));
+    confirm.setOnClickListener(
+        v -> {
+          d.dismiss();
+          save(true);
+        });
+    m.put(actions, confirm, WRAP, 40, 0);
+    d.setContentView(card);
+    if (d.getWindow() != null) {
+      d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      d.getWindow().setLayout(m.dp(324), WRAP);
+    }
+    d.show();
+    Motion.enter(card, 0, m.dp(10));
   }
 
   private void resetAll() {
@@ -335,33 +509,151 @@ final class PhotoEditor {
     strokes.clear();
     Arrays.fill(adjustValues, 0f);
     filterIndex = 0;
-    animateTray();
-    renderControls();
+    renderControls(0);
     canvasView.invalidate();
   }
 
-  private void updateTabs() {
-    for (int i = 0; i < tabViews.length; i++) {
-      boolean active = i == tab;
-      tabViews[i].setBackground(active ? m.shape(PILL_ACCENT, 19) : null);
-      tabViews[i].setTextColor(active ? ON_ACCENT : 0xffcfd4e2);
-    }
+  private void setSliderHint(String text) {
+    sliderHost.removeAllViews();
+    TextView hint = m.one(text, 12, m.sub, false);
+    hint.setGravity(Gravity.CENTER);
+    sliderHost.addView(hint, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
   }
 
-  private void renderControls() {
+  private void renderControls(int dir) {
     sliderHost.removeAllViews();
     subToolHost.removeAllViews();
+    activeAdjustSlider = null;
 
     if (tab == 0) renderCropTools();
     else if (tab == 1) renderDrawTools();
     else if (tab == 2) renderAdjustTools();
     else if (tab == 3) renderFilterTools();
     else renderMoreTools();
+
+    if (dir != 0) {
+      animateSectionSwap(sliderHost, dir);
+      animateSectionSwap(subToolHost, dir);
+    }
   }
 
   private void renderCropTools() {
+    renderCropTopSlot();
+    LinearLayout row = m.add(subToolHost, m.row());
+    row.setGravity(Gravity.CENTER);
+    subAction(
+        row,
+        ic_rotate_right,
+        "Rotate",
+        rotation != 0,
+        () -> {
+          rotation = (rotation + 90) % 360;
+          renderCropToolsSubOnly();
+          canvasView.invalidate();
+        });
+    subAction(
+        row,
+        ic_crop_free,
+        "Ratio",
+        showCropRatioBar || cropAspect > 0f,
+        () -> {
+          showCropRatioBar = !showCropRatioBar;
+          showCropScaleSlider = false;
+          renderCropTopSlot();
+          animateSectionSwap(sliderHost, 1);
+          renderCropToolsSubOnly();
+        });
+    subAction(
+        row,
+        ic_zoom_in,
+        "Scale",
+        showCropScaleSlider || cropScale > 1.01f,
+        () -> {
+          showCropScaleSlider = !showCropScaleSlider;
+          showCropRatioBar = false;
+          renderCropTopSlot();
+          animateSectionSwap(sliderHost, 1);
+          renderCropToolsSubOnly();
+        });
+    subAction(
+        row,
+        ic_reset_settings,
+        "Reset",
+        false,
+        () -> {
+          rotation = 0;
+          flipX = flipY = false;
+          cropScale = 1f;
+          cropNorm.set(0f, 0f, 1f, 1f);
+          cropAspect = 0f;
+          showCropScaleSlider = false;
+          showCropRatioBar = false;
+          renderCropTopSlot();
+          renderCropToolsSubOnly();
+          canvasView.invalidate();
+        });
+  }
+
+  private void renderCropToolsSubOnly() {
+    subToolHost.removeAllViews();
+    LinearLayout row = m.add(subToolHost, m.row());
+    row.setGravity(Gravity.CENTER);
+    subAction(
+        row,
+        ic_rotate_right,
+        "Rotate",
+        rotation != 0,
+        () -> {
+          rotation = (rotation + 90) % 360;
+          renderCropToolsSubOnly();
+          canvasView.invalidate();
+        });
+    subAction(
+        row,
+        ic_crop_free,
+        "Ratio",
+        showCropRatioBar || cropAspect > 0f,
+        () -> {
+          showCropRatioBar = !showCropRatioBar;
+          showCropScaleSlider = false;
+          renderCropTopSlot();
+          animateSectionSwap(sliderHost, 1);
+          renderCropToolsSubOnly();
+        });
+    subAction(
+        row,
+        ic_zoom_in,
+        "Scale",
+        showCropScaleSlider || cropScale > 1.01f,
+        () -> {
+          showCropScaleSlider = !showCropScaleSlider;
+          showCropRatioBar = false;
+          renderCropTopSlot();
+          animateSectionSwap(sliderHost, 1);
+          renderCropToolsSubOnly();
+        });
+    subAction(
+        row,
+        ic_reset_settings,
+        "Reset",
+        false,
+        () -> {
+          rotation = 0;
+          flipX = flipY = false;
+          cropScale = 1f;
+          cropNorm.set(0f, 0f, 1f, 1f);
+          cropAspect = 0f;
+          showCropScaleSlider = false;
+          showCropRatioBar = false;
+          renderCropTopSlot();
+          renderCropToolsSubOnly();
+          canvasView.invalidate();
+        });
+  }
+
+  private void renderCropTopSlot() {
+    sliderHost.removeAllViews();
     if (showCropScaleSlider) {
-      sliderHost.setVisibility(View.VISIBLE);
       M3Slider scaleSlider =
           new M3Slider(
               m,
@@ -371,78 +663,53 @@ final class PhotoEditor {
                 cropScale = 1f + v * 2f;
                 canvasView.invalidate();
               });
-      sliderHost.addView(scaleSlider, new FrameLayout.LayoutParams(MATCH, m.dp(40)));
+      sliderHost.addView(scaleSlider, new FrameLayout.LayoutParams(MATCH, m.dp(40), Gravity.CENTER));
     } else if (showCropRatioBar) {
-      sliderHost.setVisibility(View.VISIBLE);
       HorizontalScrollView hs = new HorizontalScrollView(m);
       hs.setHorizontalScrollBarEnabled(false);
       LinearLayout row = m.row();
       row.setGravity(Gravity.CENTER_VERTICAL);
       hs.addView(row);
+      final TextView[] chips = new TextView[ASPECT_LABELS.length];
       for (int i = 0; i < ASPECT_LABELS.length; i++) {
+        final int idx = i;
         final float aspect = ASPECT_VALUES[i];
         boolean active = Math.abs(cropAspect - aspect) < 0.01f;
-        TextView chip = m.one(ASPECT_LABELS[i], 13, active ? ON_ACCENT : TEXT_PRI, true);
+        TextView chip = m.one(ASPECT_LABELS[i], 13, active ? m.onAccent : m.fg, true);
         chip.setGravity(Gravity.CENTER);
         m.pad(chip, 14, 0);
-        chip.setBackground(m.shape(active ? PILL_ACCENT : BTN_DARK, 18));
+        chip.setBackground(ripple(active ? m.accent : m.raised, 18));
+        chips[i] = chip;
         chip.setOnClickListener(
             v -> {
               cropAspect = aspect;
               applyAspectPreset(aspect);
-              renderControls();
+              for (int k = 0; k < chips.length; k++) {
+                boolean on = Math.abs(cropAspect - ASPECT_VALUES[k]) < 0.01f;
+                chips[k].setBackground(ripple(on ? m.accent : m.raised, 18));
+                chips[k].setTextColor(on ? m.onAccent : m.fg);
+              }
+              renderCropToolsSubOnly();
               canvasView.invalidate();
             });
-        m.put(row, chip, WRAP, 34, 0);
+        m.put(row, chip, WRAP, 36, 0);
         if (i < ASPECT_LABELS.length - 1) m.gap(row, 6);
       }
-      sliderHost.addView(hs, new FrameLayout.LayoutParams(MATCH, m.dp(40)));
+      sliderHost.addView(hs, new FrameLayout.LayoutParams(MATCH, m.dp(40), Gravity.CENTER));
     } else {
-      sliderHost.setVisibility(View.GONE);
+      setSliderHint("Drag corners to crop or inside frame to reposition");
     }
-
-    LinearLayout row = m.add(subToolHost, m.row());
-    row.setGravity(Gravity.CENTER);
-    subAction(row, ic_rotate_right, "Rotate", false, () -> {
-      rotation = (rotation + 90) % 360;
-      canvasView.invalidate();
-    });
-    subAction(row, ic_crop_free, "Ratio", showCropRatioBar, () -> {
-      showCropRatioBar = !showCropRatioBar;
-      showCropScaleSlider = false;
-      animateTray();
-      renderControls();
-    });
-    subAction(row, ic_zoom_in, "Scale", showCropScaleSlider, () -> {
-      showCropScaleSlider = !showCropScaleSlider;
-      showCropRatioBar = false;
-      animateTray();
-      renderControls();
-    });
-    subAction(row, ic_reset_settings, "Reset", false, () -> {
-      rotation = 0;
-      flipX = flipY = false;
-      cropScale = 1f;
-      cropNorm.set(0f, 0f, 1f, 1f);
-      cropAspect = 0f;
-      showCropScaleSlider = false;
-      showCropRatioBar = false;
-      animateTray();
-      renderControls();
-      canvasView.invalidate();
-    });
   }
 
   private void renderDrawTools() {
-    sliderHost.setVisibility(View.VISIBLE);
     M3Slider sizeSlider =
-        new M3Slider(
-            m,
-            false,
-            (drawStroke - 3f) / 45f,
-            v -> drawStroke = 3f + v * 45f);
-    sliderHost.addView(sizeSlider, new FrameLayout.LayoutParams(MATCH, m.dp(40)));
+        new M3Slider(m, false, (drawStroke - 3f) / 45f, v -> drawStroke = 3f + v * 45f);
+    sliderHost.addView(sizeSlider, new FrameLayout.LayoutParams(MATCH, m.dp(40), Gravity.CENTER));
+    rebuildDrawSubRow();
+  }
 
+  private void rebuildDrawSubRow() {
+    subToolHost.removeAllViews();
     LinearLayout row = m.add(subToolHost, m.row());
     row.setGravity(Gravity.CENTER);
 
@@ -450,12 +717,12 @@ final class PhotoEditor {
         row,
         ic_edit,
         "Draw mode",
-        drawEnabled ? PILL_ACCENT : BTN_DARK,
-        drawEnabled ? ON_ACCENT : TEXT_PRI,
+        drawEnabled ? m.accent : m.raised,
+        drawEnabled ? m.onAccent : m.fg,
         48,
         () -> {
           drawEnabled = !drawEnabled;
-          renderControls();
+          rebuildDrawSubRow();
         });
     m.gap(row, 14);
 
@@ -464,26 +731,27 @@ final class PhotoEditor {
             row,
             ic_undo,
             "Undo",
-            BTN_DARK,
-            strokes.isEmpty() ? 0x559aa0ae : TEXT_PRI,
+            m.raised,
+            strokes.isEmpty() ? m.sub : m.fg,
             48,
             () -> {
               if (!strokes.isEmpty()) {
                 strokes.remove(strokes.size() - 1);
                 canvasView.invalidate();
-                renderControls();
+                rebuildDrawSubRow();
               }
             });
+    undo.setAlpha(strokes.isEmpty() ? .45f : 1f);
     undo.setEnabled(!strokes.isEmpty());
     m.gap(row, 14);
 
-    // Wide color swatch pill matching the video
     View swatch = m.put(row, new View(m), 76, 48, 0);
     GradientDrawable sg = m.shape(drawColor, 24);
-    sg.setStroke(m.dp(2), 0x33ffffff);
+    sg.setStroke(m.dp(2), m.line);
     swatch.setBackground(sg);
     swatch.setContentDescription("Brush color");
     swatch.setOnClickListener(v -> showColorPicker());
+    Motion.press(swatch, .95f);
     m.gap(row, 14);
 
     ImageView clear =
@@ -491,22 +759,25 @@ final class PhotoEditor {
             row,
             ic_delete,
             "Clear drawing",
-            BTN_DARK,
-            strokes.isEmpty() ? 0x559aa0ae : TEXT_PRI,
+            m.raised,
+            strokes.isEmpty() ? m.sub : m.fg,
             48,
             () -> {
               strokes.clear();
               canvasView.invalidate();
-              renderControls();
+              rebuildDrawSubRow();
             });
+    clear.setAlpha(strokes.isEmpty() ? .45f : 1f);
     clear.setEnabled(!strokes.isEmpty());
   }
 
   private void showColorPicker() {
     LinearLayout panel = m.col();
-    panel.setBackground(m.shape(0xff181b22, 24));
+    GradientDrawable bg = m.shape(m.panel, 24);
+    bg.setStroke(Math.max(1, m.dp(1)), m.line);
+    panel.setBackground(bg);
     m.pad(panel, 18, 16);
-    m.add(panel, m.one("Brush color", 16, TEXT_PRI, true));
+    m.add(panel, m.one("Brush color", 16, m.fg, true));
     m.gap(panel, 12);
     LinearLayout row = m.add(panel, m.row());
     row.setGravity(Gravity.CENTER);
@@ -514,27 +785,28 @@ final class PhotoEditor {
     for (int c : DRAW_COLORS) {
       View dot = m.put(row, new View(m), 34, 34, 0);
       GradientDrawable g = m.shape(c, 17);
-      if (c == drawColor) g.setStroke(m.dp(3), PILL_ACCENT);
-      else g.setStroke(m.dp(1), 0x44ffffff);
+      if (c == drawColor) g.setStroke(m.dp(3), m.accent);
+      else g.setStroke(m.dp(1), m.line);
       dot.setBackground(g);
       dot.setOnClickListener(
           v -> {
             drawColor = c;
             drawEnabled = true;
             d.dismiss();
-            renderControls();
+            rebuildDrawSubRow();
           });
       m.gap(row, 8);
     }
     d.setContentView(panel);
-    if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+    if (d.getWindow() != null)
+      d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
     d.show();
+    Motion.enter(panel, 0, m.dp(10));
   }
 
   private void renderAdjustTools() {
-    sliderHost.setVisibility(View.VISIBLE);
     float norm = (adjustValues[adjustIndex] + 1f) / 2f;
-    M3Slider slider =
+    activeAdjustSlider =
         new M3Slider(
             m,
             true,
@@ -543,13 +815,18 @@ final class PhotoEditor {
               adjustValues[adjustIndex] = (v - 0.5f) * 2f;
               canvasView.invalidate();
             });
-    sliderHost.addView(slider, new FrameLayout.LayoutParams(MATCH, m.dp(40)));
+    sliderHost.addView(
+        activeAdjustSlider, new FrameLayout.LayoutParams(MATCH, m.dp(40), Gravity.CENTER));
 
     HorizontalScrollView hs = m.add(subToolHost, new HorizontalScrollView(m));
     hs.setHorizontalScrollBarEnabled(false);
     LinearLayout row = m.row();
     row.setGravity(Gravity.CENTER_VERTICAL);
     hs.addView(row);
+
+    final FrameLayout[] wraps = new FrameLayout[ADJUST_NAMES.length];
+    final ImageView[] icons = new ImageView[ADJUST_NAMES.length];
+    final TextView[] labels = new TextView[ADJUST_NAMES.length];
 
     for (int i = 0; i < ADJUST_NAMES.length; i++) {
       final int idx = i;
@@ -559,52 +836,86 @@ final class PhotoEditor {
       m.pad(item, 8, 2);
 
       FrameLayout iconWrap = m.put(item, new FrameLayout(m), 48, 36, 0);
-      if (active) iconWrap.setBackground(m.shape(PILL_ACCENT, 18));
+      iconWrap.setBackground(active ? m.shape(m.accent, 18) : null);
       ImageView iv = new ImageView(m);
       iv.setImageResource(ADJUST_ICONS[i]);
-      iv.setColorFilter(active ? ON_ACCENT : TEXT_PRI);
+      iv.setColorFilter(active ? m.onAccent : m.fg);
       iconWrap.addView(iv, new FrameLayout.LayoutParams(m.dp(22), m.dp(22), Gravity.CENTER));
 
       m.gap(item, 4);
-      TextView lbl = m.one(ADJUST_NAMES[i], 11, active ? TEXT_PRI : TEXT_MUTED, active);
+      TextView lbl = m.one(ADJUST_NAMES[i], 11, active ? m.fg : m.sub, active);
       lbl.setGravity(Gravity.CENTER);
       lbl.setSingleLine(true);
       m.add(item, lbl);
 
+      wraps[i] = iconWrap;
+      icons[i] = iv;
+      labels[i] = lbl;
+
       item.setOnClickListener(
           v -> {
+            if (adjustIndex == idx) return;
             adjustIndex = idx;
-            renderControls();
+            for (int k = 0; k < ADJUST_NAMES.length; k++) {
+              boolean on = k == adjustIndex;
+              wraps[k].setBackground(on ? m.shape(m.accent, 18) : null);
+              icons[k].setColorFilter(on ? m.onAccent : m.fg);
+              labels[k].setTextColor(on ? m.fg : m.sub);
+              labels[k].setTypeface(
+                  Typeface.create(Typeface.SANS_SERIF, on ? 700 : 400, false));
+            }
+            if (activeAdjustSlider != null) {
+              activeAdjustSlider.animateTo((adjustValues[adjustIndex] + 1f) / 2f);
+            }
           });
+      Motion.press(item, .95f);
       m.put(row, item, WRAP, WRAP, 0);
       if (i < ADJUST_NAMES.length - 1) m.gap(row, 4);
     }
   }
 
   private void renderFilterTools() {
-    sliderHost.setVisibility(View.VISIBLE);
     HorizontalScrollView hs = new HorizontalScrollView(m);
     hs.setHorizontalScrollBarEnabled(false);
     LinearLayout row = m.row();
     row.setGravity(Gravity.CENTER_VERTICAL);
     hs.addView(row);
+
+    final TextView[] chips = new TextView[FILTER_NAMES.length];
+    final TextView[] statusRef = new TextView[1];
+
+    Runnable syncChips =
+        () -> {
+          for (int k = 0; k < chips.length; k++) {
+            boolean on = k == filterIndex;
+            chips[k].setBackground(ripple(on ? m.accent : m.raised, 19));
+            chips[k].setTextColor(on ? m.onAccent : m.fg);
+          }
+          if (statusRef[0] != null) {
+            statusRef[0].setText(
+                filterIndex == 0 ? "Original" : FILTER_NAMES[filterIndex] + " · Selected");
+          }
+        };
+
     for (int i = 0; i < FILTER_NAMES.length; i++) {
       final int idx = i;
       boolean active = i == filterIndex;
-      TextView chip = m.one(FILTER_NAMES[i], 13, active ? ON_ACCENT : TEXT_PRI, true);
+      TextView chip = m.one(FILTER_NAMES[i], 13, active ? m.onAccent : m.fg, true);
       chip.setGravity(Gravity.CENTER);
       m.pad(chip, 16, 0);
-      chip.setBackground(m.shape(active ? PILL_ACCENT : BTN_DARK, 19));
+      chip.setBackground(ripple(active ? m.accent : m.raised, 19));
+      chips[i] = chip;
       chip.setOnClickListener(
           v -> {
             filterIndex = idx;
-            renderControls();
+            syncChips.run();
             canvasView.invalidate();
           });
+      Motion.press(chip, .95f);
       m.put(row, chip, WRAP, 38, 0);
       if (i < FILTER_NAMES.length - 1) m.gap(row, 6);
     }
-    sliderHost.addView(hs, new FrameLayout.LayoutParams(MATCH, m.dp(40)));
+    sliderHost.addView(hs, new FrameLayout.LayoutParams(MATCH, m.dp(40), Gravity.CENTER));
 
     LinearLayout bar = m.add(subToolHost, m.row());
     bar.setGravity(Gravity.CENTER);
@@ -612,12 +923,12 @@ final class PhotoEditor {
         bar,
         ic_reset_settings,
         "Clear filter",
-        BTN_DARK,
-        TEXT_PRI,
+        m.raised,
+        m.fg,
         44,
         () -> {
           filterIndex = 0;
-          renderControls();
+          syncChips.run();
           canvasView.invalidate();
         });
     m.gap(bar, 10);
@@ -625,28 +936,44 @@ final class PhotoEditor {
         m.one(
             filterIndex == 0 ? "Original" : FILTER_NAMES[filterIndex] + " · Selected",
             13,
-            TEXT_PRI,
+            m.fg,
             true);
     selected.setGravity(Gravity.CENTER);
     m.pad(selected, 18, 0);
-    selected.setBackground(m.shape(BTN_DARK, 22));
+    selected.setBackground(m.shape(m.raised, 22));
+    statusRef[0] = selected;
     m.put(bar, selected, WRAP, 44, 0);
   }
 
   private void renderMoreTools() {
-    sliderHost.setVisibility(View.GONE);
+    setSliderHint("Transform & file options");
+    rebuildMoreSubRow();
+  }
+
+  private void rebuildMoreSubRow() {
+    subToolHost.removeAllViews();
     LinearLayout row = m.add(subToolHost, m.row());
     row.setGravity(Gravity.CENTER);
-    subAction(row, ic_swap_horiz, "Flip H", flipX, () -> {
-      flipX = !flipX;
-      renderControls();
-      canvasView.invalidate();
-    });
-    subAction(row, ic_swap_vert, "Flip V", flipY, () -> {
-      flipY = !flipY;
-      renderControls();
-      canvasView.invalidate();
-    });
+    subAction(
+        row,
+        ic_swap_horiz,
+        "Flip H",
+        flipX,
+        () -> {
+          flipX = !flipX;
+          rebuildMoreSubRow();
+          canvasView.invalidate();
+        });
+    subAction(
+        row,
+        ic_swap_vert,
+        "Flip V",
+        flipY,
+        () -> {
+          flipY = !flipY;
+          rebuildMoreSubRow();
+          canvasView.invalidate();
+        });
     subAction(row, ic_reset_settings, "Reset All", false, this::resetAll);
     subAction(row, ic_file_save, "Overwrite", false, this::confirmOverwrite);
   }
@@ -657,17 +984,18 @@ final class PhotoEditor {
     item.setGravity(Gravity.CENTER_HORIZONTAL);
     m.pad(item, 6, 4);
     FrameLayout iconWrap = m.put(item, new FrameLayout(m), 48, 36, 0);
-    if (active) iconWrap.setBackground(m.shape(PILL_ACCENT, 18));
+    if (active) iconWrap.setBackground(m.shape(m.accent, 18));
     ImageView iv = new ImageView(m);
     iv.setImageResource(iconRes);
-    iv.setColorFilter(active ? ON_ACCENT : TEXT_PRI);
+    iv.setColorFilter(active ? m.onAccent : m.fg);
     iconWrap.addView(iv, new FrameLayout.LayoutParams(m.dp(22), m.dp(22), Gravity.CENTER));
     m.gap(item, 4);
-    TextView lbl = m.one(label, 12, active ? TEXT_PRI : TEXT_MUTED, active);
+    TextView lbl = m.one(label, 12, active ? m.fg : m.sub, active);
     lbl.setGravity(Gravity.CENTER);
     lbl.setEllipsize(TextUtils.TruncateAt.END);
     m.add(item, lbl);
     item.setOnClickListener(v -> click.run());
+    Motion.press(item, .94f);
     m.put(parent, item, 0, WRAP, 1);
   }
 
@@ -715,11 +1043,11 @@ final class PhotoEditor {
               0, 0, 0, 1, 0
             }));
 
-    if (filterIndex == 1) { // Vivid
+    if (filterIndex == 1) {
       ColorMatrix v = new ColorMatrix();
       v.setSaturation(1.38f);
       cm.postConcat(v);
-    } else if (filterIndex == 2) { // Warm
+    } else if (filterIndex == 2) {
       cm.postConcat(
           new ColorMatrix(
               new float[] {
@@ -728,7 +1056,7 @@ final class PhotoEditor {
                 0, 0, 0.90f, 0, -10,
                 0, 0, 0, 1, 0
               }));
-    } else if (filterIndex == 3) { // Cool
+    } else if (filterIndex == 3) {
       cm.postConcat(
           new ColorMatrix(
               new float[] {
@@ -737,11 +1065,11 @@ final class PhotoEditor {
                 0, 0, 1.12f, 0, 14,
                 0, 0, 0, 1, 0
               }));
-    } else if (filterIndex == 4) { // B&W
+    } else if (filterIndex == 4) {
       ColorMatrix bw = new ColorMatrix();
       bw.setSaturation(0f);
       cm.postConcat(bw);
-    } else if (filterIndex == 5) { // Noir
+    } else if (filterIndex == 5) {
       ColorMatrix bw = new ColorMatrix();
       bw.setSaturation(0f);
       cm.postConcat(bw);
@@ -753,7 +1081,7 @@ final class PhotoEditor {
                 0, 0, 1.35f, 0, -40,
                 0, 0, 0, 1, 0
               }));
-    } else if (filterIndex == 6) { // Fade
+    } else if (filterIndex == 6) {
       cm.postConcat(
           new ColorMatrix(
               new float[] {
@@ -762,7 +1090,7 @@ final class PhotoEditor {
                 0, 0, 0.92f, 0, 26,
                 0, 0, 0, 1, 0
               }));
-    } else if (filterIndex == 7) { // Vintage
+    } else if (filterIndex == 7) {
       cm.postConcat(
           new ColorMatrix(
               new float[] {
@@ -891,7 +1219,73 @@ final class PhotoEditor {
         () -> m.reveal(folder));
   }
 
-  /** Thick Material 3 Expressive pill slider with a crisp vertical bar thumb. */
+  /** Horizontal tab row that smoothly glides the active `m.accent` pill indicator between tabs. */
+  private final class SlidingTabRow extends LinearLayout {
+    final Paint pillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    float pillLeft, pillRight;
+    boolean initialized;
+    ValueAnimator animator;
+
+    SlidingTabRow(Context c) {
+      super(c);
+      setOrientation(HORIZONTAL);
+      setWillNotDraw(false);
+      pillPaint.setColor(m.accent);
+    }
+
+    void snapTo(int index) {
+      if (index < 0 || index >= tabViews.length || tabViews[index] == null) return;
+      View target = tabViews[index];
+      if (target.getWidth() <= 0) return;
+      pillLeft = target.getLeft();
+      pillRight = target.getRight();
+      initialized = true;
+      invalidate();
+    }
+
+    void animateTo(int index) {
+      if (index < 0 || index >= tabViews.length || tabViews[index] == null) return;
+      View target = tabViews[index];
+      if (target.getWidth() <= 0 || !initialized || !Motion.enabled()) {
+        snapTo(index);
+        return;
+      }
+      if (animator != null) animator.cancel();
+      final float startL = pillLeft, startR = pillRight;
+      final float endL = target.getLeft(), endR = target.getRight();
+      animator = ValueAnimator.ofFloat(0f, 1f);
+      animator.setDuration(210);
+      animator.setInterpolator(Motion.EASE);
+      animator.addUpdateListener(
+          a -> {
+            float f = (float) a.getAnimatedValue();
+            pillLeft = startL + (endL - startL) * f;
+            pillRight = startR + (endR - startR) * f;
+            invalidate();
+          });
+      animator.start();
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+      super.onLayout(changed, l, t, r, b);
+      if (!initialized || (changed && (animator == null || !animator.isRunning()))) {
+        snapTo(tab);
+      }
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+      if (initialized && pillRight > pillLeft) {
+        float h = getHeight();
+        float r = h / 2f;
+        canvas.drawRoundRect(pillLeft, 0, pillRight, h, r, r, pillPaint);
+      }
+      super.onDraw(canvas);
+    }
+  }
+
+  /** Thick Material 3 Expressive pill slider themed with `m.accent` and smooth value transitions. */
   private final class M3Slider extends View {
     final boolean centered;
     final java.util.function.Consumer<Float> onChange;
@@ -900,6 +1294,7 @@ final class PhotoEditor {
     final Paint gapPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     float value; // 0..1
+    ValueAnimator animator;
 
     M3Slider(
         Context c, boolean centered, float initial, java.util.function.Consumer<Float> onChange) {
@@ -907,10 +1302,29 @@ final class PhotoEditor {
       this.centered = centered;
       this.value = Math.max(0f, Math.min(1f, initial));
       this.onChange = onChange;
-      trackPaint.setColor(TRACK_BG);
-      activePaint.setColor(PILL_ACCENT);
-      gapPaint.setColor(PANEL_BG);
-      thumbPaint.setColor(PILL_ACCENT);
+      trackPaint.setColor(m.raised);
+      activePaint.setColor(m.accent);
+      gapPaint.setColor(m.panel);
+      thumbPaint.setColor(m.accent);
+    }
+
+    void animateTo(float next) {
+      float clamped = Math.max(0f, Math.min(1f, next));
+      if (animator != null) animator.cancel();
+      if (!Motion.enabled()) {
+        value = clamped;
+        invalidate();
+        return;
+      }
+      animator = ValueAnimator.ofFloat(value, clamped);
+      animator.setDuration(180);
+      animator.setInterpolator(Motion.EASE);
+      animator.addUpdateListener(
+          a -> {
+            value = (float) a.getAnimatedValue();
+            invalidate();
+          });
+      animator.start();
     }
 
     @Override
@@ -932,15 +1346,13 @@ final class PhotoEditor {
         if (ar - al > 1f) {
           canvas.drawRoundRect(al, cy - radius, ar, cy + radius, radius, radius, activePaint);
         }
-        // Subtle center origin dot
         canvas.drawCircle(mid, cy, m.dp(2.5f), gapPaint);
       } else {
         canvas.drawRoundRect(left, cy - radius, tx, cy + radius, radius, radius, activePaint);
       }
 
-      // Vertical bar thumb with dark separation gap matching the M3 video style
       float thumbW = m.dp(5);
-      float thumbH = m.dp(32);
+      float thumbH = m.dp(30);
       float gap = m.dp(3);
       canvas.drawRoundRect(
           tx - thumbW / 2f - gap,
@@ -967,6 +1379,7 @@ final class PhotoEditor {
       float v = Math.max(0f, Math.min(1f, (e.getX() - padX) / span));
       if (e.getActionMasked() == MotionEvent.ACTION_DOWN
           || e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+        if (animator != null) animator.cancel();
         getParent().requestDisallowInterceptTouchEvent(true);
         value = v;
         if (onChange != null) onChange.accept(value);
@@ -999,17 +1412,17 @@ final class PhotoEditor {
       drawPaint.setStyle(Paint.Style.STROKE);
       drawPaint.setStrokeCap(Paint.Cap.ROUND);
       drawPaint.setStrokeJoin(Paint.Join.ROUND);
-      dimPaint.setColor(0x99000000);
+      dimPaint.setColor(m.dark ? 0x99000000 : 0x70000000);
       boxPaint.setStyle(Paint.Style.STROKE);
       boxPaint.setStrokeWidth(m.dp(2.5f));
       boxPaint.setColor(Color.WHITE);
       handlePaint.setStyle(Paint.Style.STROKE);
       handlePaint.setStrokeCap(Paint.Cap.ROUND);
       handlePaint.setStrokeWidth(m.dp(5));
-      handlePaint.setColor(Color.WHITE);
+      handlePaint.setColor(m.accent);
       gridPaint.setStyle(Paint.Style.STROKE);
       gridPaint.setStrokeWidth(m.dp(1));
-      gridPaint.setColor(0x44ffffff);
+      gridPaint.setColor(0x55ffffff);
     }
 
     @Override
@@ -1065,22 +1478,16 @@ final class PhotoEditor {
 
         canvas.drawRoundRect(cl, ct, cr, cb, crRadius, crRadius, boxPaint);
 
-        // Bold white corner L-handles & short edge pill handles matching video
         float arm = m.dp(20);
-        // TL
         canvas.drawLine(cl, ct + crRadius, cl, Math.min(cb, ct + crRadius + arm), handlePaint);
         canvas.drawLine(cl + crRadius, ct, Math.min(cr, cl + crRadius + arm), ct, handlePaint);
-        // TR
         canvas.drawLine(cr, ct + crRadius, cr, Math.min(cb, ct + crRadius + arm), handlePaint);
         canvas.drawLine(cr - crRadius, ct, Math.max(cl, cr - crRadius - arm), ct, handlePaint);
-        // BL
         canvas.drawLine(cl, cb - crRadius, cl, Math.max(ct, cb - crRadius - arm), handlePaint);
         canvas.drawLine(cl + crRadius, cb, Math.min(cr, cl + crRadius + arm), cb, handlePaint);
-        // BR
         canvas.drawLine(cr, cb - crRadius, cr, Math.max(ct, cb - crRadius - arm), handlePaint);
         canvas.drawLine(cr - crRadius, cb, Math.max(cl, cr - crRadius - arm), cb, handlePaint);
 
-        // Edge midpoints
         float mx = (cl + cr) / 2f, my = (ct + cb) / 2f, em = m.dp(12);
         canvas.drawLine(mx - em, ct, mx + em, ct, handlePaint);
         canvas.drawLine(mx - em, cb, mx + em, cb, handlePaint);
@@ -1107,7 +1514,7 @@ final class PhotoEditor {
         if (e.getActionMasked() == MotionEvent.ACTION_UP
             || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
           activePath = null;
-          renderControls();
+          rebuildDrawSubRow();
           return true;
         }
         return true;

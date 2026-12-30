@@ -2381,21 +2381,15 @@ public class Main extends Activity {
                 if (needTree) folders.sort(name);
                 boolean groupAsFolders = p == 4 && categoryFolders() && albumDir == null;
                 boolean insideAlbum = p == 4 && albumDir != null;
+                if (p == 4 && !show && (groupAsFolders || insideAlbum)) {
+                  AlbumRows.appendKnownDotClutter(base, k, data, meta);
+                }
                 File targetAlbum = albumDir;
                 if (insideAlbum) {
                   data.removeIf(f -> !targetAlbum.equals(f.getParentFile()));
                 }
-                AlbumRows.Grouped grouped =
+                final AlbumRows.Grouped grouped =
                     groupAsFolders ? AlbumRows.groupSplit(data, meta, k, mode, root) : null;
-                boolean showClutter = showClutterAlbums;
-                List<AlbumRows.Album> displayedAlbums = null;
-                if (groupAsFolders) {
-                  displayedAlbums = new ArrayList<>(grouped.main);
-                  if (showClutter || grouped.main.isEmpty()) displayedAlbums.addAll(grouped.clutter);
-                }
-                final List<AlbumRows.Album> finalAlbums = displayedAlbums;
-                final int clutterCount = groupAsFolders ? grouped.clutter.size() : 0;
-                final boolean hasMainAlbums = groupAsFolders && !grouped.main.isEmpty();
                 boolean truncated = limited;
                 ui.post(
                     () -> {
@@ -2412,7 +2406,10 @@ public class Main extends Activity {
                       }
                       body.removeAllViews();
                       listView = null;
-                      if (data.isEmpty() || (groupAsFolders && finalAlbums.isEmpty())) {
+                      if (data.isEmpty()
+                          || (groupAsFolders
+                              && grouped.main.isEmpty()
+                              && grouped.clutter.isEmpty())) {
                         emptyList(p, truncated);
                         return;
                       }
@@ -2430,53 +2427,7 @@ public class Main extends Activity {
                       dockMotion.watch(g);
                       g.setSelector(new ColorDrawable(0));
                       if (groupAsFolders) {
-                        g.setAdapter(new AlbumRows(this, finalAlbums, k));
-                        if (clutterCount > 0 && hasMainAlbums) {
-                          LinearLayout footerRow = add(body, row());
-                          footerRow.setGravity(Gravity.CENTER_VERTICAL);
-                          pad(footerRow, 14, 10);
-                          footerRow.setBackground(shape(raised, 18));
-                          ((LinearLayout.LayoutParams) footerRow.getLayoutParams()).topMargin = dp(6);
-                          put(
-                              footerRow,
-                              icon(showClutter ? ic_visibility_off : ic_folder_open, sub),
-                              20,
-                              20,
-                              0);
-                          gap(footerRow, 10);
-                          put(
-                              footerRow,
-                              one(
-                                  (showClutter ? "Hide" : "Show")
-                                      + " other & app folders · "
-                                      + clutterCount,
-                                  13,
-                                  sub,
-                                  true),
-                              0,
-                              WRAP,
-                              1);
-                          put(
-                              footerRow,
-                              icon(
-                                  showClutter ? ic_keyboard_arrow_down : ic_chevron_right,
-                                  sub),
-                              18,
-                              18,
-                              0);
-                          footerRow.setOnClickListener(
-                              v -> {
-                                showClutterAlbums = !showClutterAlbums;
-                                if (Motion.enabled() && body != null) {
-                                  android.transition.Fade fade = new android.transition.Fade();
-                                  fade.setDuration(190);
-                                  fade.setInterpolator(Motion.EASE);
-                                  android.transition.TransitionManager.beginDelayedTransition(
-                                      body, fade);
-                                }
-                                load();
-                              });
-                        }
+                        g.setAdapter(new AlbumRows(this, grouped.main, grouped.clutter, k));
                       } else {
                         g.setAdapter(new FileRows(this, data, false, folderStamp));
                         if (reveal != null) {
@@ -2572,6 +2523,7 @@ public class Main extends Activity {
     Map<File, Integer> folders = new LinkedHashMap<>();
     for (int i = 0; i < listView.getCount(); i++) {
       Object item = listView.getItemAtPosition(i);
+      if (item == null) continue;
       File folder =
           item instanceof AlbumRows.Album
               ? ((AlbumRows.Album) item).folder
