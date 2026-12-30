@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.0.6](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.6) · 2026-12-30
+
+- Browse Secure in list or grid view. Filter by file type across nested folders and sort by name or date.
+- Unlock once to preview photos, videos, audio and text inside Secure. Leaving the app locks Secure again.
+- Insert tabs with the keyboard or the new Tab button in the editor. Keyboards that send Android’s Next action now insert a tab in the document.
+
 ## [3.0.5](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.5) · 2026-12-30
 
 ### Photo & Video Editor fixes & new tools (#99)

@@ -22,7 +22,7 @@ import java.io.File;
  */
 final class FileCell extends LinearLayout {
   final Main m;
-  final boolean tile, secondary, selectable;
+  final boolean tile, secondary, selectable, secure;
   final ImageView image, mark;
   final TextView name, detail;
   private final int baseRadiusDp;
@@ -49,7 +49,8 @@ final class FileCell extends LinearLayout {
     this.m = m;
     this.tile = tile;
     this.secondary = secondary;
-    selectable = m.page != 0;
+    secure = m.page == 6;
+    selectable = !secure && m.page != 0;
     setOrientation(tile ? VERTICAL : HORIZONTAL);
     setGravity(tile ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
     m.pad(this, tile ? 6 : 12, tile ? 10 : 8);
@@ -158,6 +159,15 @@ final class FileCell extends LinearLayout {
             else m.menu(file);
           });
     }
+    if (secure) {
+      setOnClickListener(v -> m.secure.open(file));
+      setOnLongClickListener(v -> {
+        m.secure.actions(file);
+        return true;
+      });
+      if (!tile) mark.setOnClickListener(v -> m.secure.actions(file));
+      return;
+    }
     mark.setOnLongClickListener(selectable ? v -> performLongClick() : null);
     if (selectable && !gallery && (!tile || m.navx.dual())) {
       image.setOnClickListener(v -> performClick());
@@ -193,7 +203,8 @@ final class FileCell extends LinearLayout {
 
   private void requestPreview() {
     cancelThumbnail();
-    thumbnail = m.thumb(image, file, previewKind, previewModified, previewLength);
+    thumbnail = secure ? m.secure.thumbnail(image, file, previewKind)
+        : m.thumb(image, file, previewKind, previewModified, previewLength);
   }
 
   java.util.function.BooleanSupplier changeCheck() {
@@ -233,6 +244,7 @@ final class FileCell extends LinearLayout {
     setScaleX(1);
     setScaleY(1);
     file = f;
+    if (secure) setContentDescription(f.getName());
     int k = metadata == null ? Disk.kind(f) : metadata.kind;
     folder = k < 0;
     String shown = f.getName();
@@ -260,7 +272,7 @@ final class FileCell extends LinearLayout {
     image.setScaleType(ImageView.ScaleType.FIT_CENTER);
     image.setImageResource(folder ? ic_folder_fill : FileIcons.symbol(f, m.symbols[k]));
     image.setColorFilter(folder ? m.accent : m.tints[k]);
-    previewKind = k >= 0 && k <= 2 && m.page != 3 ? k : -1;
+    previewKind = k >= 0 && k <= (secure ? 1 : 2) && m.page != 3 ? k : -1;
     previewModified = modified;
     previewLength = length;
     boolean unboxedFolder =
@@ -295,7 +307,7 @@ final class FileCell extends LinearLayout {
     m.pad(image, inset, inset);
     updateMetadata();
     if (previewKind >= 0 && (!tile || image.getWidth() > 0 || k == 2)) requestPreview();
-    if (k == 5 && m.page != 3) thumbnail = FileIcons.apk(m, image, f, modified, length);
+    if (!secure && k == 5 && m.page != 3) thumbnail = FileIcons.apk(m, image, f, modified, length);
     setTag(R.id.drag_destination, null);
     if (selectable && m.page != 3 && folder) m.navx.drop(this, f);
     picking = !m.selecting; // Force a complete reset when a recycled view changes files.

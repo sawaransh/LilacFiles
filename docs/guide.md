@@ -8,7 +8,7 @@ With **All files access**, windows at least 600 dp wide show a Home panel beside
 
 **Secure** moves items out of shared storage. Select files or folders and drag them onto **Secure**, or tap **Move** and use the lock beside **New folder**. Confirm once for the selection. To start inside Secure, unlock it and tap **Browse files**. Tap a folder to open it or tick its checkbox to include the whole folder.
 
-Choose **View privately** on a photo or video to view it inside Secure. Unlocking does not publish it to the gallery. **Copy to folder…** creates a shared copy. Copies made by older versions, cloud backups and other duplicates may still exist outside Secure.
+After unlocking, tap a photo, video, audio file or supported text file to preview it inside Secure. Use the type filters to include nested folders. Long-press a file for more actions. Unlocking does not publish it to the gallery. **Copy to folder…** creates a shared copy. Copies made by older versions, cloud backups and other duplicates may still exist outside Secure.
 
 Secure locks when Lilac pauses. It uses Android app-private storage and your device lock. **Copy out anything you need before uninstalling or clearing app data.**
 

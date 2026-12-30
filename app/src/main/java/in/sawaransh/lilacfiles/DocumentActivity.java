@@ -11,6 +11,7 @@ import android.os.*;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
+import android.view.inputmethod.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -190,6 +191,30 @@ public final class DocumentActivity extends Activity {
     }
   }
 
+  private boolean handleTab(KeyEvent event) {
+    if (event.getKeyCode() != KeyEvent.KEYCODE_TAB || !event.hasNoModifiers()) return false;
+    if (event.getAction() == KeyEvent.ACTION_UP) return true;
+    return event.getAction() == KeyEvent.ACTION_DOWN && insertTab();
+  }
+
+  private boolean insertTab() {
+    if (edit == null || !edit.isEnabled()) return false;
+    int start = edit.getSelectionStart(), end = edit.getSelectionEnd();
+    if (start < 0 || end < 0) return false;
+    edit.requestFocus();
+    edit.beginBatchEdit();
+    try {
+      Editable text = edit.getText();
+      BaseInputConnection.removeComposingSpans(text);
+      int left = Math.min(start, end);
+      text.replace(left, Math.max(start, end), "\t");
+      edit.setSelection(left + 1);
+    } finally {
+      edit.endBatchEdit();
+    }
+    return true;
+  }
+
   void setupEditor() {
     if (file != null) button(header, ic_file_save, "Save", this::save).setColorFilter(accent);
     button(header, ic_search, "Find", this::toggleFind);
@@ -209,7 +234,24 @@ public final class DocumentActivity extends Activity {
     button(find, ic_arrow_drop_down, "Next match", () -> search(false));
     button(find, ic_arrow_upward, "Previous match", () -> search(true));
     button(find, ic_close, "Close find", this::toggleFind);
-    edit = add(root, new EditText(this), MATCH, 0, 1);
+    edit = add(root, new EditText(this) {
+      @Override public InputConnection onCreateInputConnection(EditorInfo info) {
+        InputConnection base = super.onCreateInputConnection(info);
+        if (base == null) return null;
+        // Intercept before Android routes Tab to focus navigation. Literal commits
+        // continue through the normal input connection (including composing text).
+        return new InputConnectionWrapper(base, false) {
+          @Override public boolean sendKeyEvent(KeyEvent event) {
+            return handleTab(event) || super.sendKeyEvent(event);
+          }
+
+          @Override public boolean performEditorAction(int action) {
+            if (action == EditorInfo.IME_ACTION_NEXT) return insertTab();
+            return super.performEditorAction(action);
+          }
+        };
+      }
+    }, MATCH, 0, 1);
     edit.setSaveEnabled(false);
     edit.setGravity(Gravity.TOP | Gravity.START);
     edit.setBackgroundColor(panel);
@@ -225,32 +267,20 @@ public final class DocumentActivity extends Activity {
             | InputType.TYPE_TEXT_FLAG_MULTI_LINE
             | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
     edit.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-    // Some keyboards send KEYCODE_TAB instead of committing a literal tab.
-    // Consume both halves of the key press so focus stays in the document.
-    edit.setOnKeyListener((view, key, event) -> {
-      if (key != KeyEvent.KEYCODE_TAB || !event.hasNoModifiers()) return false;
-      if (event.getAction() == KeyEvent.ACTION_UP) return true;
-      if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
-      int start = edit.getSelectionStart(), end = edit.getSelectionEnd();
-      if (start < 0 || end < 0) return false;
-      edit.beginBatchEdit();
-      try {
-        Editable text = edit.getText();
-        android.view.inputmethod.BaseInputConnection.removeComposingSpans(text);
-        int left = Math.min(start, end);
-        text.replace(left, Math.max(start, end), "\t");
-        edit.setSelection(left + 1);
-      } finally {
-        edit.endBatchEdit();
-      }
-      return true;
-    });
+    edit.setOnKeyListener((view, key, event) -> handleTab(event));
     edit.setVerticalScrollBarEnabled(true);
     edit.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
     edit.setEnabled(false);
     edit.setHint("Opening…");
     tools = row();
     status = text(tools, "", 13, sub);
+    TextView tab = add(tools, new TextView(this), 48, 48, 0);
+    tab.setText("Tab");
+    tab.setContentDescription("Insert tab");
+    tab.setGravity(Gravity.CENTER);
+    tab.setTextColor(accent);
+    tab.setBackgroundResource(android.R.drawable.list_selector_background);
+    tab.setOnClickListener(v -> insertTab());
     button(tools, ic_undo, "Undo", () -> edit.onTextContextMenuItem(android.R.id.undo));
     button(tools, ic_redo, "Redo", () -> edit.onTextContextMenuItem(android.R.id.redo));
     if (uri != null) button(tools, ic_more_vert, "More", this::menu);

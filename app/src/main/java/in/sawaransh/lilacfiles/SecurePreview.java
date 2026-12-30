@@ -51,17 +51,44 @@ final class SecurePreview extends Dialog {
     if (!m.secure.unlocked || m.page != 6 || !m.secure.privateEntry(file)) return;
     m.dialog = this;
     show();
-    if (Disk.fileKind(file) == 1) {
+    Motion.enter(stage, 0, m.dp(12));
+    int kind = Disk.fileKind(file);
+    if (kind == 1 || kind == 2) {
       video = new VideoView(m);
       video.setSecure(true);
       stage.addView(video, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
-      video.setMediaController(new MediaController(m));
+      MediaController controls = new MediaController(m);
+      video.setMediaController(controls);
+      if (kind == 2) {
+        TextView title = m.label(file.getName(), 18, m.fg, true);
+        title.setGravity(Gravity.CENTER);
+        stage.addView(title, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER));
+        video.setOnPreparedListener(player -> {
+          if (isShowing() && m.dialog == this && m.secure.unlocked && video.isAttachedToWindow()) controls.show(0);
+        });
+      }
       video.setOnErrorListener((player, what, extra) -> {
         failed();
         return true;
       });
       video.setVideoPath(file.getAbsolutePath());
       video.start();
+    } else if (DocumentActivity.textFile(file)) {
+      ScrollView scroll = new ScrollView(m);
+      TextView text = m.label("", 16, m.fg, false);
+      m.pad(text, 18, 14);
+      scroll.addView(text);
+      stage.addView(scroll);
+      decode = m.images.submit(() -> {
+        try {
+          String body = new String(DocumentActivity.readLocal(file), java.nio.charset.StandardCharsets.UTF_8);
+          m.ui.post(() -> {
+            if (isShowing() && m.dialog == this && m.secure.unlocked) text.setText(body);
+          });
+        } catch (IOException | RuntimeException error) {
+          m.ui.post(this::failed);
+        }
+      });
     } else {
       photo = new ImageView(m);
       photo.setScaleType(ImageView.ScaleType.FIT_CENTER);

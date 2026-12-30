@@ -32,14 +32,34 @@ final class Secure {
   }
 
   private File current;
+  GridView grid;
+  private int filter = -1;
+  private boolean newest;
+  private java.util.concurrent.Future<?> pending;
+  private final Map<File, Integer> positions = new HashMap<>();
+
+  private void cancelScan() {
+    if (pending != null) pending.cancel(true);
+    pending = null;
+    grid = null;
+  }
 
   void reset() {
+    cancelScan();
+    positions.clear();
+    filter = -1;
     unlocked = false;
     current = null;
   }
 
   boolean up() {
-    if (!unlocked || current == null || current.equals(folder())) return false;
+    if (!unlocked || current == null) return false;
+    if (filter != -1) {
+      filter = -1;
+      m.render();
+      return true;
+    }
+    if (current.equals(folder())) return false;
     current = current.getParentFile();
     m.render();
     return true;
@@ -114,6 +134,7 @@ final class Secure {
           if (m.page == 6) {
             unlocked = true;
             m.render();
+            reveal(m.body, 0, 12);
           }
         });
   }
@@ -242,7 +263,7 @@ final class Secure {
     m.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     if (f.isFile()) {
       m.hint(sheet, m.size(f.length()));
-      if (Disk.fileKind(f) <= 1)
+      if (canPreview(f))
         m.option(sheet, ic_visibility, "View privately", () -> new SecurePreview(m, f).open());
     }
     m.option(sheet, ic_content_copy, "Copy to folder…", () ->
@@ -264,103 +285,190 @@ final class Secure {
     });
   }
 
+  private boolean canPreview(File file) {
+    return Disk.fileKind(file) <= 2 || DocumentActivity.textFile(file);
+  }
+
+  void open(File file) {
+    if (!unlocked || m.page != 6 || !privateEntry(file)) return;
+    if (file.isDirectory()) {
+      remember();
+      current = file;
+      filter = -1;
+      m.render();
+    } else if (canPreview(file)) new SecurePreview(m, file).open();
+    else actions(file);
+  }
+
+  private void remember() {
+    if (grid != null && filter < 0) positions.put(current, grid.getFirstVisiblePosition());
+  }
+
+  // Private thumbnails stay in the attached cell only, never in Browse's cache.
+  java.util.concurrent.Future<?> thumbnail(ImageView image, File file, int kind) {
+    GridView owner = grid;
+    Object request = new Object();
+    image.setTag(request);
+    int w = Math.min(640, Math.max(m.dp(64), image.getWidth()));
+    int h = Math.min(640, Math.max(m.dp(48), image.getHeight()));
+    return m.thumbs.submit(() -> {
+      try {
+        if (!privateEntry(file)) return;
+        android.util.Size size = new android.util.Size(w, h);
+        android.graphics.Bitmap bitmap = kind == 0
+            ? PreviewFrame.photo(file, size) : PreviewFrame.video(file, size);
+        if (bitmap == null) return;
+        m.ui.post(() -> {
+          if (!unlocked || owner != grid || image.getTag() != request || m.isDestroyed()) return;
+          image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+          image.clearColorFilter();
+          m.pad(image, 0, 0);
+          image.setImageBitmap(bitmap);
+          Motion.fade(image);
+        });
+      } catch (IOException | RuntimeException | OutOfMemoryError unavailable) {
+        // Keep the type icon when a preview cannot be decoded.
+      }
+    });
+  }
+
+  private void reveal(View view, int x, int y) {
+    if (!Motion.enabled()) return;
+    view.animate().cancel();
+    view.setAlpha(.55f);
+    view.setTranslationX(m.dp(x));
+    view.setTranslationY(m.dp(y));
+    view.animate().alpha(1).translationX(0).translationY(0)
+        .setDuration(190).setInterpolator(Motion.EASE).start();
+  }
+
   void show() {
+    cancelScan();
     LinearLayout h = m.add(m.frame, m.row());
-    m.pad(h, 16, 6);
+    m.pad(h, 10, m.side.shortWindow() ? 1 : 6);
     if (unlocked && (current == null || !privateEntry(current) || !current.isDirectory()))
       current = folder();
     boolean nested = unlocked && !current.equals(folder());
-    if (nested) m.button(h, ic_arrow_back, "Up", this::up);
-    m.put(h, m.one(nested ? current.getName() : "Secure", 24, m.fg, true), 0, WRAP, 1);
-    if (unlocked) m.button(h, ic_lock_fill, "Lock now", this::lock);
-    File[] files = unlocked ? current.listFiles() : null;
+    if (nested || filter >= 0) {
+      m.tonalButton(h, ic_arrow_back, "Up", this::up, true);
+      m.gap(h, 8);
+    }
+    String title = filter >= 0 ? m.kinds[filter] : nested ? current.getName() : "Secure";
+    m.put(h, m.one(title, 21, m.fg, true), 0, WRAP, 1);
     LinearLayout box = m.body = m.col();
-    if (files == null || files.length == 0) {
+    if (!unlocked) {
       ScrollView sc = m.put(m.frame, new ScrollView(m), MATCH, 0, 1);
       sc.setFillViewport(true);
       m.dockMotion.watch(sc);
       sc.addView(box);
-      m.pad(box, 20, 16);
+      m.pad(box, 24, 16);
       box.setGravity(Gravity.CENTER);
-      ImageView v = m.put(box, m.icon(ic_lock_fill, m.onChip), 88, 88, 0);
-      v.setBackground(m.shape(m.chip, 44));
-      m.pad(v, 24, 24);
-      m.gap(box, 20);
-      m.put(
-          box,
-          m.label(unlocked ? "Empty folder" : "Secure folder", 23, m.fg, true),
-          WRAP,
-          WRAP,
-          0);
-      TextView text =
-          m.add(
-              box,
-              m.label(
-                  unlocked
-                      ? "Move files and folders here to keep them out of shared storage."
-                      : "Unlock with your device screen lock. Private copies are removed when you"
-                          + " uninstall Lilac.",
-                  15,
-                  m.sub,
-                  false));
-      m.pad(text, 12, 16);
+      ImageView v = m.put(box, m.icon(ic_lock_fill, m.onChip), 80, 80, 0);
+      v.setBackground(m.shape(m.chip, 40));
+      m.pad(v, 22, 22);
+      m.gap(box, 18);
+      m.add(box, m.label("Secure folder", 23, m.fg, true)).setGravity(Gravity.CENTER);
+      TextView text = m.add(box, m.label("Unlock with your device screen lock.", 15, m.sub, false));
+      m.pad(text, 8, 14);
       text.setGravity(Gravity.CENTER);
-      m.put(
-          box,
-          m.pill(
-              unlocked ? ic_folder_open : ic_fingerprint,
-              unlocked ? "Browse files" : "Unlock",
-              m.accent,
-              m.onAccent,
-              unlocked ? () -> Folders.importToSecure(m) : this::unlock),
-          WRAP,
-          WRAP,
-          0);
+      m.put(box, m.pill(ic_fingerprint, "Unlock", m.accent, m.onAccent, this::unlock), WRAP, WRAP, 0);
       return;
     }
-    m.put(m.frame, box, MATCH, 0, 1);
-    m.pad(box, 16, 0);
-    m.add(box, m.pill(ic_folder_open, nested ? "Add to Secure root" : "Browse files",
-        m.chip, m.onChip, () -> Folders.importToSecure(m)));
-    m.gap(box, 8);
-    Arrays.sort(files, Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
-    ListView list = m.put(box, new ListView(m), MATCH, 0, 1);
-    list.setDivider(null);
-    m.dockMotion.watch(list);
-    list.setAdapter(new BaseAdapter() {
-      public int getCount() { return files.length; }
-      public File getItem(int position) { return files[position]; }
-      public long getItemId(int position) { return position; }
 
-      public View getView(int position, View recycled, ViewGroup parent) {
-        LinearLayout row = (LinearLayout) recycled;
-        if (row == null) {
-          row = m.row();
-          m.pad(row, 10, 4);
-          m.put(row, m.icon(ic_lock_fill, m.accent), 24, 24, 0);
-          TextView name = m.put(row, m.one("", 16, m.fg, false), 0, WRAP, 1);
-          m.pad(name, 14, 0);
-          m.button(row, ic_more_vert, "Options", () -> {});
-          row.setMinimumHeight(m.dp(56));
-        }
-        File f = getItem(position);
-        int kind = Disk.kind(f);
-        ((ImageView) row.getChildAt(0)).setImageResource(kind < 0 ? ic_folder_fill
-            : kind == 0 ? ic_image_fill : kind == 1 ? ic_movie_fill : ic_lock_fill);
-        ((TextView) row.getChildAt(1)).setText(f.getName());
-        View options = row.getChildAt(2);
-        options.setVisibility(kind < 0 ? View.VISIBLE : View.GONE);
-        options.setContentDescription("Options for " + f.getName());
-        options.setOnClickListener(v -> actions(f));
-        m.touch(row, 0, 18, () -> {
-          if (!unlocked || !privateEntry(f)) return;
-          if (kind < 0) {
-            current = f;
-            m.render();
-          } else actions(f);
+    m.grid = m.prefs.getBoolean("grid", false);
+    LinearLayout actions = m.actionGroup(h);
+    m.button(actions, ic_folder_open, "Browse files", () -> Folders.importToSecure(m));
+    m.button(actions, m.grid ? ic_view_list : ic_grid_view, m.grid ? "List view" : "Grid view",
+        () -> {
+          remember();
+          m.prefs.edit().putBoolean("grid", !m.grid).apply();
+          m.render();
         });
-        return row;
+    m.button(actions, ic_lock_fill, "Lock now", this::lock);
+    m.put(m.frame, box, MATCH, 0, 1);
+    m.pad(box, 10, 0);
+    LinearLayout controls = m.add(box, m.row());
+    HorizontalScrollView scroll = m.put(controls, new HorizontalScrollView(m), 0, 52, 1);
+    scroll.setHorizontalScrollBarEnabled(false);
+    LinearLayout chips = m.row();
+    scroll.addView(chips);
+    for (int i = -1; i < m.kinds.length; i++) {
+      int kind = i;
+      boolean active = filter == kind;
+      String label = kind < 0 ? "All" : m.kinds[kind];
+      LinearLayout chip = m.pill(kind < 0 ? ic_folder_fill : m.symbols[kind], label,
+          active ? m.chip : m.panel, active ? m.onChip : m.sub, () -> {
+            if (kind == filter) return;
+            remember();
+            filter = kind;
+            m.render();
+          });
+      chip.setSelected(active);
+      m.put(chips, chip, WRAP, 48, 0);
+      m.gap(chips, 6);
+      if (active) scroll.post(() -> scroll.scrollTo(chip.getLeft() - m.dp(12), 0));
+    }
+    m.button(controls, ic_sort, newest ? "Sort by name" : "Newest first", () -> {
+      newest = !newest;
+      positions.clear();
+      m.render();
+      m.toast(newest ? "Newest first" : "Name A–Z");
+    });
+    m.gap(box, 8);
+    GridView list = grid = m.put(box, new GridView(m), MATCH, 0, 1);
+    list.setSelector(android.R.color.transparent);
+    list.setVerticalScrollBarEnabled(false);
+    m.configureGrid(list);
+    m.dockMotion.watch(list);
+    TextView status = m.put(box, m.label("Loading…", 15, m.sub, false), MATCH, 0, 1);
+    status.setGravity(Gravity.CENTER);
+    list.setEmptyView(status);
+    File directory = current;
+    int kind = filter;
+    boolean byDate = newest;
+    boolean tiles = m.grid;
+    pending = m.scan.submit(() -> {
+      List<File> files = new ArrayList<>();
+      Map<File, Long> dates = new HashMap<>();
+      Set<File> dirs = new HashSet<>();
+      Deque<File> todo = new ArrayDeque<>();
+      todo.add(directory);
+      while (!todo.isEmpty()) {
+        File[] children = todo.removeFirst().listFiles();
+        if (children == null) continue;
+        for (File file : children) {
+          if (Thread.currentThread().isInterrupted()) return;
+          if (java.nio.file.Files.isSymbolicLink(file.toPath())) continue;
+          if (file.isDirectory()) {
+            if (kind >= 0) {
+              todo.add(file);
+              continue;
+            }
+            dirs.add(file);
+          } else if (kind >= 0 && Disk.fileKind(file) != kind) continue;
+          files.add(file);
+          if (byDate) dates.put(file, file.lastModified());
+        }
       }
+      Comparator<File> order = Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER);
+      if (byDate) order = Comparator.<File>comparingLong(dates::get).reversed().thenComparing(order);
+      files.sort(Comparator.<File, Boolean>comparing(f -> !dirs.contains(f)).thenComparing(order));
+      m.ui.post(() -> {
+        if (!unlocked || grid != list || m.isDestroyed()) return;
+        status.setText(kind >= 0 ? "No matching files" : "Empty folder");
+        list.setAdapter(new BaseAdapter() {
+          public int getCount() { return files.size(); }
+          public File getItem(int position) { return files.get(position); }
+          public long getItemId(int position) { return position; }
+          public View getView(int position, View recycled, ViewGroup parent) {
+            FileCell cell = recycled instanceof FileCell ? (FileCell) recycled
+                : new FileCell(m, tiles, false);
+            return cell.bind(getItem(position));
+          }
+        });
+        if (kind < 0) list.setSelection(positions.getOrDefault(directory, 0));
+        reveal(list, 10, 0);
+      });
     });
   }
 }

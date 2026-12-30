@@ -25,7 +25,8 @@ final class GridMotion {
   }
 
   GridView grid() {
-    return connected == null ? m.listView : connected.grid;
+    if (connected != null) return connected.grid;
+    return m.page == 6 ? m.secure.grid : m.listView;
   }
 
   boolean gallery() {

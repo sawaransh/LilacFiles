@@ -1424,6 +1424,39 @@ public class RunTest {
     Assert.assertEquals(1, gallery.getCount());
   }
 
+  void awaitSecure(Main m) throws Exception {
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+  }
+
+  @Test
+  public void secureFiltersNestedFilesWithoutExposingPublicActions() throws Exception {
+    Main m = start();
+    File base = m.secure.folder();
+    File folder = new File(base, "Folder");
+    folder.mkdirs();
+    new File(folder, "track.mp3").createNewFile();
+    new File(base, "notes.txt").createNewFile();
+    m.secure.unlocked = true;
+    m.go(6);
+    awaitSecure(m);
+    action(m.body, "Audio").performClick();
+    awaitSecure(m);
+    Assert.assertEquals(1, m.secure.grid.getCount());
+    Assert.assertNotNull(action(m.body, "track.mp3"));
+    action(m.frame, "Grid view").performClick();
+    awaitSecure(m);
+    Assert.assertTrue(m.secure.grid.getNumColumns() > 1);
+    m.back();
+    awaitSecure(m);
+    Assert.assertEquals(2, m.secure.grid.getCount());
+    action(m.body, "notes.txt").performClick();
+    Assert.assertTrue(m.dialog instanceof SecurePreview);
+    m.secure.lock();
+    Assert.assertNull(m.dialog);
+    Assert.assertNull(m.secure.grid);
+  }
+
   @Test
   public void secureMovePickerTransfersFolderAndFileWithoutPublishingPrivatePaths() throws Exception {
     Main m = start();
@@ -1444,6 +1477,7 @@ public class RunTest {
     click(m, "Move to Secure");
     click(m, "Move");
     waitJob(m);
+    awaitSecure(m);
     File moved = new File(base, "Holiday");
     Assert.assertFalse(album.exists());
     Assert.assertFalse(note.exists());
@@ -1460,14 +1494,14 @@ public class RunTest {
     Assert.assertNull(action(m.body, "Holiday"));
     m.secure.unlocked = true;
     m.render();
-    idle();
+    awaitSecure(m);
     action(m.body, "Holiday").performClick();
-    idle();
+    awaitSecure(m);
     action(m.body, "Nested").performClick();
-    idle();
+    awaitSecure(m);
     Assert.assertNotNull(action(m.body, "photo.jpg"));
     m.back();
-    idle();
+    awaitSecure(m);
     Assert.assertNotNull(action(m.body, "Nested"));
     m.secure.lock();
     Assert.assertNull(action(m.body, "Nested"));
@@ -1484,17 +1518,18 @@ public class RunTest {
     m.go(6);
     m.secure.unlocked = true;
     m.render();
-    idle();
-    action(m.body, "Browse files").performClick();
+    awaitSecure(m);
+    action(m.frame, "Browse files").performClick();
     click(m, "Select My folder");
     click(m, "Select My note.txt");
     click(m, "Move to Secure (2)");
     click(m, "Move");
     waitJob(m);
+    awaitSecure(m);
     Assert.assertEquals(6, m.page);
     Assert.assertNotNull(action(m.body, "My folder"));
     Assert.assertNotNull(action(m.body, "My note.txt"));
-    action(m.body, "Browse files").performClick();
+    action(m.frame, "Browse files").performClick();
     controller.pause();
     Assert.assertFalse(m.secure.unlocked);
     Assert.assertNull(m.dialog);
@@ -1518,9 +1553,9 @@ public class RunTest {
     Assert.assertNull(m.dialog);
     m.secure.unlocked = true;
     m.render();
-    idle();
+    awaitSecure(m);
     action(m.body, "red.png").performClick();
-    click(m, "View privately");
+
     idle();
     Assert.assertTrue(m.dialog instanceof SecurePreview);
     Assert.assertTrue((m.dialog.getWindow().getAttributes().flags
@@ -1556,11 +1591,12 @@ public class RunTest {
     m.go(6);
     m.secure.unlocked = true;
     m.render();
-    idle();
+    awaitSecure(m);
     action(m.body, "Options for Album").performClick();
     click(m, "Copy to folder…");
     click(m, "Copy here");
     waitJob(m);
+    awaitSecure(m);
     File exported = new File(m.dir, "Album/Trip/example.jpg");
     Assert.assertEquals("contents", java.nio.file.Files.readString(exported.toPath()));
     Assert.assertTrue(photo.isFile());
@@ -1568,9 +1604,10 @@ public class RunTest {
     click(m, "Delete private copy");
     click(m, "Delete");
     waitJob(m);
+    awaitSecure(m);
     Assert.assertFalse(folder.exists());
     Assert.assertTrue(exported.isFile());
-    Assert.assertNotNull(action(m.body, "Browse files"));
+    Assert.assertNotNull(action(m.frame, "Browse files"));
   }
 
   @Test
@@ -1590,6 +1627,7 @@ public class RunTest {
     menu.finish();
     click(m, "Move");
     waitJob(m);
+    awaitSecure(m);
     Assert.assertFalse(a.exists() || b.exists());
     Assert.assertEquals(2, m.secure.folder().listFiles().length);
   }
@@ -1604,11 +1642,12 @@ public class RunTest {
     original.createNewFile();
     m.secure.unlocked = true;
     m.go(6);
-    idle();
-    Assert.assertTrue(action(m.body, file.getName()).performClick());
+    awaitSecure(m);
+    Assert.assertTrue(action(m.body, file.getName()).performLongClick());
     click(m, "Delete private copy");
     click(m, "Delete");
     waitJob(m);
+    awaitSecure(m);
     Assert.assertFalse(file.exists());
     Assert.assertEquals("Private copy deleted", m.banner.message.getText().toString());
     Assert.assertTrue(original.isFile());
@@ -4425,12 +4464,17 @@ public class RunTest {
           a.edit.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
       keyboard.commitText("\t", 1);
       Assert.assertEquals("one\n\t\ttwo", a.edit.getText().toString());
+      keyboard.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB));
+      keyboard.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_TAB));
+      keyboard.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
+      action(a.tools, "Insert tab").performClick();
+      Assert.assertEquals("one\n\t\t\t\t\ttwo", a.edit.getText().toString());
       a.edit.setSelection(3, 0);
       a.edit.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB));
       Assert.assertEquals(1, a.edit.getSelectionStart());
       a.save();
       awaitEditor(a);
-      Assert.assertEquals("\t\n\t\ttwo", java.nio.file.Files.readString(f.toPath()));
+      Assert.assertEquals("\t\n\t\t\t\t\ttwo", java.nio.file.Files.readString(f.toPath()));
     } finally {
       screen.pause().stop().destroy();
     }
