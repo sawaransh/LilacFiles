@@ -1229,7 +1229,6 @@ public class Main extends Activity {
 
       put(h, icon(mark, accent), 44, 44, 0);
       put(h, one("Lilac Files", 23, fg, true), 0, WRAP, 1);
-      button(h, ic_settings, "Settings", this::settings);
       ScrollView access = put(frame, new ScrollView(this), MATCH, 0, 1);
       access.setFillViewport(true);
       body = col();
@@ -1258,6 +1257,11 @@ public class Main extends Activity {
           WRAP,
           0);
       gap(body, 10);
+      // Before storage access is granted, the Locations drawer is unavailable.
+      if (!side.wide()) {
+        put(body, pill(ic_settings, "Settings", panel, fg, this::settings), WRAP, WRAP, 0);
+        gap(body, 10);
+      }
       providers.shortcuts(body, Providers.Surface.FOLDERS_ONLY);
       return;
     }
@@ -1319,7 +1323,6 @@ public class Main extends Activity {
       button(actions, ic_check, "Done", () -> finishPreview(false));
     } else {
       button(actions, ic_search, "Search files", this::search).setTag("searchAnchor");
-      button(actions, ic_settings, "Settings", this::settings);
     }
     gap(body, 17);
     LinearLayout[] parts = new LinearLayout[HomeLayout.names.length];
@@ -1575,25 +1578,17 @@ public class Main extends Activity {
     selectionCount =
         put(selectionBar, one("", page == 0 ? 15 : 21, page == 0 ? onChip : fg, true), 0, WRAP, 1);
     selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    if ((side.shortWindow() || page == 5) && page != 0) {
-      button(selectionBar, ic_select_all, "Select all", this::selectAll);
-      button(selectionBar, ic_sync, "Invert", tools::invert);
+    int[] actions = Dock.selectionActions(this);
+    if (side.shortWindow() || page == 5 || page == 0) {
+      if (!Dock.contains(actions, 7))
+        button(selectionBar, ic_select_all, "Select all", this::selectAll);
+      if (page != 0 && !Dock.contains(actions, 17))
+        button(selectionBar, ic_sync, "Invert", tools::invert);
     }
-    if (page != 3)
-      button(selectionBar, ic_star, "Star selection", () -> star(new ArrayList<>(selected)));
-    if (page == 1) {
-      button(
-          selectionBar,
-          ic_drive_file_move,
-          "Move",
-          () -> chooseDestination(new ArrayList<>(selected), true));
-      // Preserve access to batch operations if More was customized away.
-      boolean hasMore = false;
-      for (int id : Dock.order(this, true)) if (id == 14) hasMore = true;
-      if (!hasMore) {
-        ImageView more = button(selectionBar, ic_more_vert, "Selection options", () -> {});
-        more.setOnClickListener(this::selectionOptions);
-      }
+    if (page != 3 && !Dock.contains(actions, 14)) {
+      ImageView more = button(selectionBar, ic_more_vert, "Selection options", () -> {});
+      more.setTag("selectionMore");
+      more.setOnClickListener(this::selectionOptions);
     }
     showSelectionHeader();
   }
@@ -1775,9 +1770,13 @@ public class Main extends Activity {
       pad(rangeRow, 16, 1);
       rangeRow.setMinimumHeight(dp(58));
       put(rangeRow, one("Swipe across to select", 13, sub, false), 0, WRAP, 1);
-      tonalButton(rangeRow, ic_select_all, "Select all", this::selectAll, true);
-      gap(rangeRow, 8);
-      tonalButton(rangeRow, ic_sync, "Invert selection", this.tools::invert, true);
+      int[] actions = Dock.selectionActions(this);
+      if (!Dock.contains(actions, 7))
+        tonalButton(rangeRow, ic_select_all, "Select all", this::selectAll, true);
+      if (!Dock.contains(actions, 17)) {
+        gap(rangeRow, 8);
+        tonalButton(rangeRow, ic_sync, "Invert selection", this.tools::invert, true);
+      }
       tools.setVisibility(selecting ? View.GONE : View.VISIBLE);
       rangeRow.setVisibility(selecting ? View.VISIBLE : View.GONE);
       pad(tools, 12, 5);
@@ -2774,11 +2773,8 @@ public class Main extends Activity {
           empty && rangeDrag.grid == null
               ? (selectCopyMode ? "Select items to copy" : "Select files")
               : selected.size() + " selected");
-      if (page == 1) {
-        int keepVisible = side.shortWindow() ? 4 : 2;
-        for (int i = keepVisible; i < selectionBar.getChildCount(); i++)
-          selectionBar.getChildAt(i).setVisibility(empty ? View.GONE : View.VISIBLE);
-      }
+      View more = selectionBar.findViewWithTag("selectionMore");
+      if (more != null) more.setVisibility(empty ? View.GONE : View.VISIBLE);
     }
     if (page == 0) {
       updateCells(homeRecent);
@@ -2947,6 +2943,17 @@ public class Main extends Activity {
       option(items, ic_file_save, "Convert", () -> Conversions.show(this, f));
   }
 
+  void selectionFallbacks(LinearLayout items, List<File> files) {
+    int[] actions = Dock.selectionActions(this);
+    if (!Dock.contains(actions, 15))
+      option(items, ic_drive_file_move, "Move to…", () -> chooseDestination(files, true));
+    if (!Dock.contains(actions, Dock.STAR)) {
+      Set<String> starred = stars();
+      boolean remove = files.stream().allMatch(file -> starred.contains(file.getPath()));
+      option(items, ic_star, remove ? "Remove star" : "Star", () -> star(files));
+    }
+  }
+
   private void selectionSingleItems(
       LinearLayout items,
       ScrollView popupPanel,
@@ -2960,6 +2967,7 @@ public class Main extends Activity {
       populateMenu(items, target);
       return;
     }
+    selectionFallbacks(items, one);
     if (!target.isDirectory()) {
       if (Disk.ext(target).equals("apk")) {
         option(items, ic_android, "Install app", () -> installApk(target));
@@ -3434,8 +3442,6 @@ public class Main extends Activity {
       return;
     }
     LinearLayout l = sheet("Options");
-    if (!selecting && listView != null && listView.getCount() > 0)
-      option(l, ic_check_box, "Select files", this::beginSelect);
     if (side.shortWindow()) {
       option(l, ic_refresh, "Refresh", this::refreshFiles);
       if (page == 1 && !navx.pref("pullHidden", true))
@@ -3445,45 +3451,27 @@ public class Main extends Activity {
             hidden ? "Hide hidden files" : "Show hidden files",
             navx::hidden);
     }
-    if (page == 1 || page == 4 && category == 0)
-      option(
-          l,
-          ic_photo_library,
-          "Duplicate photos",
-          () -> Duplicates.photos(this, page == 1 ? dir : root));
-    if (page == 4 && category == 0)
-      option(
-          l,
-          ic_difference,
-          "Compare similar photos",
-          () -> new Duplicates(this, true, root).open());
     if (page == 1) {
-      option(l, ic_folder_open, "Go to folder", navx::path);
-      if (!Dock.contains(Dock.order(this, true), 6)) option(l, ic_add, "New", this::createMenu);
+      if (!volumes.atRoot(dir) && Modules.installed(this, Modules.COMPARE))
+        option(l, ic_compare_arrows, "Compare folder", () -> FolderCompare.open(this, dir));
       undo.offer(l);
-      if (!volumes.atRoot(dir))
+      if (!volumes.atRoot(dir) && !Dock.contains(Dock.order(this, false), 3))
         option(
             l,
             ic_star,
             stars().contains(dir.getPath()) ? "Remove folder bookmark" : "Bookmark this folder",
             () -> star(Collections.singletonList(dir)));
-      option(l, ic_add, "New tab", () -> navx.newTab(root));
       if (!volumes.atRoot(dir))
         option(l, ic_palette, "Customize folder", () -> organize.folder(dir));
       option(l, ic_tag_outline, "File tags", organize::library);
-      option(l, ic_tab, "Manage tabs", this::tabsSheet);
       option(
           l,
           ic_vertical_split,
           navx.dual() ? "Close second panel" : "Dual panel",
           navx::dualToggle);
-      option(l, ic_difference, "Find duplicates", tools::duplicates);
-      option(
-          l, ic_image_fill, "Compare similar photos", () -> new Duplicates(this, true, dir).open());
       option(l, ic_history, "Folder history", tools::history);
       option(l, ic_open_in_new, "Other storage & cloud", providers::locations);
       option(l, ic_content_copy, "Copy path", () -> tools.copyPath(dir));
-      option(l, ic_upload_file, "Import files", () -> pick(dir));
     }
 
     if (page == 2 && stars().size() > 1)
@@ -3604,7 +3592,8 @@ public class Main extends Activity {
     }
 
     hint(l, "Organize");
-    option(l, ic_star, stars().contains(f.getPath()) ? "Remove star" : "Star", () -> star(one));
+    if (!fromDock || !Dock.contains(Dock.selectionOrder(this), Dock.STAR))
+      option(l, ic_star, stars().contains(f.getPath()) ? "Remove star" : "Star", () -> star(one));
     option(
         l,
         ic_add_to_home,
@@ -3617,10 +3606,9 @@ public class Main extends Activity {
         isHiddenFile ? ic_visibility : ic_visibility_off,
         isHiddenFile ? "Unhide" : "Hide",
         () -> toggleHideFile(f));
-    if (!fromDock) {
-      option(l, ic_content_copy, "Copy to…", () -> chooseDestination(one, false));
+    if (!fromDock) option(l, ic_content_copy, "Copy to…", () -> chooseDestination(one, false));
+    if (!fromDock || !Dock.contains(Dock.selectionOrder(this), 15))
       option(l, ic_drive_file_move, "Move to…", () -> chooseDestination(one, true));
-    }
     if (dialog instanceof MediaStage) {
       MediaStage stage = (MediaStage) dialog;
       optionRow(

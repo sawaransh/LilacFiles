@@ -145,6 +145,7 @@ final class Tools {
 
   void populateBatch(LinearLayout l, List<File> files, boolean compact) {
     if (!compact) m.hint(l, "Organize");
+    m.selectionFallbacks(l, files);
     m.option(l, ic_edit, "Batch rename", () -> rename(files, "File"));
     if (!Dock.contains(Dock.selectionOrder(m), 23)) {
       m.option(

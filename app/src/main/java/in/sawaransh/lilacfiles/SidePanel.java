@@ -233,7 +233,7 @@ final class SidePanel {
       for (int i = 0; i < 7; i++) {
         int n = i;
         if ((mask & (1 << n)) != 0)
-          item(QuickAccess.icons[n], QuickAccess.labels[n], false, () -> QuickAccess.open(m, n));
+          item(QuickAccess.icon(m, n), QuickAccess.labels[n], false, () -> QuickAccess.open(m, n));
       }
     }
     if (layout.shows(HomeLayout.CATEGORIES) && layout.categories != 0) {

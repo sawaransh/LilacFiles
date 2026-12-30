@@ -57,7 +57,7 @@ final class HomeLayout {
   }
 
   int key() {
-    return Objects.hash(order, visible, tools, categories, limit, QuickAccess.mask(m));
+    return Objects.hash(order, visible, tools, categories, limit, QuickAccess.mask(m), QuickAccess.iconKey(m));
   }
 
   void mount(LinearLayout body, LinearLayout[] sections) {
@@ -282,9 +282,9 @@ final class HomeLayout {
         "Restore default layout",
         3,
         () -> {
-          m.prefs
-              .edit()
-              .remove(ORDER)
+          android.content.SharedPreferences.Editor reset = m.prefs.edit();
+          for (int i = 1; i < QuickAccess.paths.length; i++) Shortcut.quick(m, i).clear(reset);
+          reset.remove(ORDER)
               .remove(VISIBLE)
               .remove(TILES)
               .remove(ACTIONS)
@@ -339,7 +339,7 @@ final class HomeLayout {
       if ((mask & (1 << i)) != 0) {
         if (count++ >= 5) break;
         ImageView tile =
-            m.put(strip, m.icon(icons[i], id == CATEGORIES ? m.tints[i] : m.onChip), 27, 25, 0);
+            m.put(strip, m.icon(id == QUICK ? QuickAccess.icon(m, i) : icons[i], id == CATEGORIES ? m.tints[i] : m.onChip), 27, 25, 0);
         tile.setBackground(m.shape(id == CATEGORIES ? m.pastels[i] : m.chip, 9));
         m.pad(tile, 5, 4);
         m.gap(strip, 4);
@@ -378,7 +378,9 @@ final class HomeLayout {
       }
       return;
     }
-    m.hint(ui.box, "Tap a tile to include or remove it. Highlighted tiles appear in this order.");
+    m.hint(ui.box, id == QUICK
+        ? "Tap to show or hide a tile. Hold a folder to change its icon."
+        : "Tap a tile to include or remove it. Highlighted tiles appear in this order.");
     QuickAccess.tiles(
         m,
         m.add(ui.box, m.col()),

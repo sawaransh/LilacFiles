@@ -325,14 +325,6 @@ final class BrowseFab {
     List<ActionItem> list = new ArrayList<>();
     boolean atRoot = m.volumes.atRoot(dir);
 
-    if (!atRoot && Modules.installed(m, Modules.COMPARE)) {
-      list.add(
-          new ActionItem(
-              ic_compare_arrows,
-              "Compare folder",
-              false,
-              () -> FolderCompare.open(m, dir)));
-    }
     if (Modules.installed(m, Modules.CONNECT)) {
       list.add(
           new ActionItem(
@@ -348,14 +340,6 @@ final class BrowseFab {
               "Archive this folder",
               false,
               () -> m.compress(Collections.singletonList(dir))));
-    }
-    if (!m.navx.dual() && m.navx.pref("tabs", true)) {
-      list.add(
-          new ActionItem(
-              ic_tab,
-              "New tab here",
-              false,
-              () -> m.navx.newTab(dir)));
     }
     list.add(
         new ActionItem(

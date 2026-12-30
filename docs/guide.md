@@ -40,7 +40,7 @@ In landscape, three-dot menus slide in from the side. You can open **Settings** 
 Open **Settings → Home layout**. Drag a handle to move a section and tap the eye to show or hide it. Changes save automatically. Tap **Preview** to try your layout at full size. Tap the pencil to keep editing or the check mark to finish.
 
 - **Storage tools** lets you keep Clean up, Storage or both. Connected folders appear once you pin a folder.
-- **Categories** and **Quick access** let you choose individual tiles. Highlighted tiles appear on Home.
+- **Categories** and **Quick access** let you choose individual tiles. Highlighted tiles appear on Home. Hold a Quick access folder on Home or in the layout editor to choose its icon. Choose **Default** and tap **Save** to restore it.
 - **Recent files** shows one to six files. To put favorites in that spot, hide Recent files, show **Starred** and drag it into position. You can also show both sections.
 
 **Restore default layout** resets the section order, visibility and tile choices. Your files and stars stay intact.

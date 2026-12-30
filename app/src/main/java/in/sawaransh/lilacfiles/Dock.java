@@ -48,7 +48,8 @@ final class Dock extends LinearLayout {
     ic_check_box,
     ic_toolbox,
     ic_share,
-    ic_folder_zip_fill
+    ic_folder_zip_fill,
+    ic_star
   };
   static final String[] labels = {
     "Home",
@@ -74,10 +75,12 @@ final class Dock extends LinearLayout {
     "Select files",
     "Toolbox",
     "Share",
-    "Create archive"
+    "Create archive",
+    "Star"
   };
-  static final int[] fileActions = {13, 15, 22, 4, 14};
-  static final int[] allFileActions = {13, 15, 22, 4, 23, 7, 17, 16, 14};
+  static final int STAR = 24;
+  static final int[] fileActions = {13, 15, 22, STAR, 4, 14};
+  static final int[] allFileActions = {13, 15, 22, STAR, 4, 23, 7, 17, 16, 14};
   static final int[] binActions = {16, 7, 17, 18, 19};
   static final int[] browse = {0, 13, 6, 14, 4};
   static final int MAX_TOOLS = 7;
@@ -100,6 +103,10 @@ final class Dock extends LinearLayout {
     } catch (NumberFormatException e) {
       return fileActions.clone();
     }
+  }
+
+  static int[] selectionActions(Main m) {
+    return m.page == 3 ? binActions : selectionOrder(m);
   }
 
   static String key(boolean tools) {
@@ -200,7 +207,7 @@ final class Dock extends LinearLayout {
     super(m);
     this.m = m;
     tools = false;
-    actions = m.page == 3 ? binActions : selectionOrder(m);
+    actions = selectionActions(m);
     picking = m.selecting;
     actionMix = picking ? 1 : 0;
     destinations = order(m, false);
@@ -277,6 +284,10 @@ final class Dock extends LinearLayout {
         Math.min(getWidth(), m.dp(640)));
   }
 
+  float selectionWidth() {
+    return Math.max(navWidth(), Math.min(getWidth(), m.dp(10 + 48 * actions.length)));
+  }
+
   float toolsWidth() {
     return expand(
         Math.min(
@@ -301,7 +312,7 @@ final class Dock extends LinearLayout {
 
   @Override
   protected void onLayout(boolean changed, int l, int t, int r, int b) {
-    float width = tools ? toolsWidth() : navWidth();
+    float width = picking ? selectionWidth() : tools ? toolsWidth() : navWidth();
     float edge = (getWidth() - width) / 2 + getPaddingLeft();
     int x = Math.round(edge);
     for (int i = 0; i < getChildCount(); i++) {
@@ -349,7 +360,7 @@ final class Dock extends LinearLayout {
 
   void toolbar(DockPose pose, boolean selection) {
     int[] slots = selection ? actions : toolIds;
-    pose.reset(selection ? navWidth() : toolsWidth());
+    pose.reset(selection ? selectionWidth() : toolsWidth());
     float spacing = (pose.width - 2 * getPaddingLeft()) / slots.length;
     pose.radius = Math.min(m.dp(23), spacing / 2 - m.dp(1));
     pose.opacity = 0;
@@ -496,7 +507,13 @@ final class Dock extends LinearLayout {
     int id = picking ? actions[i] : ids[i];
     String title = picking && id == 4 ? "Move to bin" : labels[id];
     item.setContentDescription(title);
-    item.setTooltipText(title);
+    boolean bookmark = !picking && id == 3 && m.page == 1 && !m.volumes.atRoot(m.dir);
+    item.setOnLongClickListener(bookmark ? v -> {
+      m.star(java.util.Collections.singletonList(m.dir));
+      return true;
+    } : null);
+    item.setLongClickable(bookmark);
+    item.setTooltipText(bookmark ? "Hold to toggle folder bookmark" : title);
     item.setSelected(!picking && !tools && i == active);
   }
 
@@ -535,6 +552,9 @@ final class Dock extends LinearLayout {
       return;
     }
     switch (picking ? actions[i] : ids[i]) {
+      case STAR:
+        if (!m.selected.isEmpty()) m.star(new ArrayList<>(m.selected));
+        break;
       case 15:
         m.chooseDestination(new ArrayList<>(m.selected), true);
         break;

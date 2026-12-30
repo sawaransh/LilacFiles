@@ -13,10 +13,12 @@ import java.io.File;
 /** Display preferences are separate from drive identities, provider metadata and file paths. */
 final class Shortcut {
   private static final String[] SYMBOLS = {
-    "Default", "Terminal", "USB", "Storage", "Folder", "Cloud", "Photos", "Music"
+    "Default", "Terminal", "USB", "Storage", "Folder", "Cloud", "Photos", "Music",
+    "Videos", "Code", "Documents", "Downloads", "Archive", "Books", "Apps", "Starred"
   };
   private static final int[] ICONS = {
-    0, ic_terminal, ic_usb, ic_storage, ic_folder_open, ic_cloud, ic_photo, ic_music_note
+    0, ic_terminal, ic_usb, ic_storage, ic_folder_open, ic_cloud, ic_photo, ic_music_note,
+    ic_movie_fill, ic_code, ic_description_fill, ic_download, ic_archive_fill, ic_book_2, ic_android, ic_star_fill
   };
   final Main m;
   final String key, original;
@@ -27,6 +29,69 @@ final class Shortcut {
     this.key = key;
     this.original = original;
     this.defaultIcon = defaultIcon;
+  }
+
+  static Shortcut quick(Main m, int id) {
+    return new Shortcut(m, "quick:" + QuickAccess.paths[id], QuickAccess.labels[id], QuickAccess.icons[id]);
+  }
+
+  private Runnable iconGrid(LinearLayout box, int[] selected) {
+    TextView caption = m.add(box, m.label("", 14, m.sub, true));
+    m.pad(caption, 10, 6);
+    ImageView[] buttons = new ImageView[SYMBOLS.length];
+    Runnable update =
+        () -> {
+          caption.setText("Icon · " + SYMBOLS[selected[0]]);
+          for (int i = 0; i < buttons.length; i++) {
+            boolean active = i == selected[0];
+            buttons[i].setSelected(active);
+            buttons[i].setColorFilter(active ? m.onChip : m.sub);
+            buttons[i].setBackground(m.shape(active ? m.chip : m.raised, 18));
+          }
+        };
+    for (int i = 0; i < buttons.length; i += 4) {
+      LinearLayout line = m.add(box, m.row());
+      for (int j = i; j < i + 4; j++) {
+        int index = j;
+        if (j > i) m.gap(line, 6);
+        ImageView button = buttons[j] = m.put(line, m.icon(icon(j), m.fg), 0, 52, 1);
+        m.pad(button, 13, 13);
+        button.setContentDescription(SYMBOLS[j] + " icon");
+        button.setTooltipText(SYMBOLS[j]);
+        button.setOnClickListener(
+            v -> {
+              selected[0] = index;
+              update.run();
+            });
+        Motion.press(button, .94f);
+      }
+      m.gap(box, 6);
+    }
+    update.run();
+    return update;
+  }
+
+  void editIcon(Runnable changed) {
+    PickerPanel picker = new PickerPanel(m, original + " icon");
+    int[] selected = {choice()};
+    iconGrid(picker.box, selected);
+    m.gap(picker.box, 8);
+    LinearLayout actions = m.add(picker.box, m.row());
+    m.put(actions, m.pill(0, "Cancel", m.raised, m.fg, picker::dismiss), 0, WRAP, 1);
+    m.gap(actions, 8);
+    m.put(actions, m.pill(ic_check, "Save", m.accent, m.onAccent, () -> {
+      SharedPreferences.Editor edit = m.prefs.edit();
+      saveIcon(edit, selected[0]);
+      edit.apply();
+      picker.dismiss();
+      changed.run();
+    }), 0, WRAP, 1);
+    picker.show();
+  }
+
+  private void saveIcon(SharedPreferences.Editor edit, int index) {
+    if (index == 0) edit.remove("shortcutIcon:" + key);
+    else edit.putString("shortcutIcon:" + key, SYMBOLS[index]);
   }
 
   static Shortcut drive(Main m, Volumes.Drive d) {
@@ -104,39 +169,8 @@ final class Shortcut {
     input.setBackground(m.shape(m.raised, 18));
     m.pad(input, 16, 14);
     m.gap(box, 14);
-    TextView caption = m.add(box, m.label("", 14, m.sub, true));
-    m.pad(caption, 10, 6);
     int[] selected = {choice()};
-    ImageView[] buttons = new ImageView[SYMBOLS.length];
-    Runnable update =
-        () -> {
-          caption.setText("Icon · " + SYMBOLS[selected[0]]);
-          for (int i = 0; i < buttons.length; i++) {
-            boolean active = i == selected[0];
-            buttons[i].setSelected(active);
-            buttons[i].setColorFilter(active ? m.onChip : m.sub);
-            buttons[i].setBackground(m.shape(active ? m.chip : m.raised, 18));
-          }
-        };
-    for (int i = 0; i < buttons.length; i += 4) {
-      LinearLayout line = m.add(box, m.row());
-      for (int j = i; j < i + 4; j++) {
-        int index = j;
-        if (j > i) m.gap(line, 6);
-        ImageView button = buttons[j] = m.put(line, m.icon(icon(j), m.fg), 0, 52, 1);
-        m.pad(button, 13, 13);
-        button.setContentDescription(SYMBOLS[j] + " icon");
-        button.setTooltipText(SYMBOLS[j]);
-        button.setOnClickListener(
-            v -> {
-              selected[0] = index;
-              update.run();
-            });
-        Motion.press(button, .94f);
-      }
-      m.gap(box, 6);
-    }
-    update.run();
+    Runnable update = iconGrid(box, selected);
     m.gap(box, 10);
     LinearLayout actions = m.add(box, m.row());
     m.put(
@@ -165,7 +199,7 @@ final class Shortcut {
           SharedPreferences.Editor edit = m.prefs.edit();
           clear(edit);
           if (!value.equals(original)) edit.putString("shortcutName:" + key, value);
-          if (selected[0] != 0) edit.putString("shortcutIcon:" + key, SYMBOLS[selected[0]]);
+          saveIcon(edit, selected[0]);
           edit.apply();
           m.providers.revision++;
           if (folder != null) {

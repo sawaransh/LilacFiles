@@ -36,6 +36,16 @@ final class QuickAccess {
     ic_delete
   };
 
+  static int icon(Main m, int id) {
+    return id > 0 && id < paths.length ? Shortcut.quick(m, id).icon() : icons[id];
+  }
+
+  static int iconKey(Main m) {
+    int hash = 1;
+    for (int i = 1; i < paths.length; i++) hash = 31 * hash + icon(m, i);
+    return hash;
+  }
+
   static int mask(Main m) {
     return m.prefs.getInt("quickAccessMask", 3);
   }
@@ -72,7 +82,24 @@ final class QuickAccess {
       } else m.gap(row, 8);
       LinearLayout tile = m.put(row, m.row(), 0, customize ? 72 : 52, 1);
       m.pad(tile, customize ? 10 : 12, 0);
-      m.put(tile, m.icon(icons[i], m.accent), 21, 21, 0);
+      boolean folder = (!customize || "quickAccessMask".equals(key)) && id > 0 && id < paths.length;
+      ImageView glyph = m.put(tile, m.icon(folder ? icon(m, id) : icons[id], m.accent), 21, 21, 0);
+      if (folder) {
+        tile.setOnLongClickListener(v -> {
+          Shortcut.quick(m, id).editIcon(() -> {
+            glyph.setImageResource(icon(m, id));
+            Motion.fade(glyph);
+            if (customize) m.settingsUi.refreshOnClose = true;
+            else {
+              // The visible tile now differs from the cached Home layout.
+              m.homeOptions = 0;
+              m.side.bind();
+            }
+          });
+          return true;
+        });
+        tile.setTooltipText("Hold to change icon");
+      }
       m.gap(tile, 7);
       TextView title = m.put(tile, m.one(labels[i], 14, m.fg, true), 0, 44, 1);
       title.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, 2);

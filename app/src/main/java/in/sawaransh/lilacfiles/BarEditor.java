@@ -55,7 +55,7 @@ final class BarEditor {
             ? "Drag the handles to reorder selection actions. Choose up to seven buttons."
             : mode == 1
                 ? "Drag the handles to reorder. Choose up to seven tools."
-                : "Drag the handles to reorder. Home and Browse stay available.");
+                : "Drag the handles to reorder. Hold Starred in Browse to bookmark the current folder.");
     m.add(screen.box, list);
     for (int id : enabled) row(list, id, true);
     int[] choices = choices();
@@ -75,6 +75,7 @@ final class BarEditor {
 
   void save() {
     m.prefs.edit().putString(prefKey(), android.text.TextUtils.join(",", enabled)).apply();
+    if (mode == 2) screen.refreshOnClose = true;
     m.updateFooter(false);
     screen.show(screenId());
   }

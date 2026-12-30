@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.0.8](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.8) · 2026-12-30
+
+### Quick access icons, drawing colors and navigation (#93)
+
+- Hold a Quick access folder on Home or in Home layout settings to choose its icon. The side panel uses the same icon.
+- Pick brush colors from a grid in both editors. Selecting a color switches from Mosaic to the pen.
+- Star selected items beside Bin. Hold Starred in Browse to bookmark the current folder.
+- Simplified Home and selection controls. Compare folder is now in the folder menu. Import files stays under +.
+
 ## [3.0.7](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.7) · 2026-12-30
 
 ### Photo orientation and gallery gestures (#100)

@@ -28,17 +28,6 @@ import java.util.*;
 final class PhotoEditor {
   static final int DISCARD_RED = 0xffdc3545;
 
-  private static final int[] DRAW_COLORS = {
-    0xffff5b35,
-    0xffffffff,
-    0xff111111,
-    0xffff5252,
-    0xffffd740,
-    0xff69f0ae,
-    0xff40c4ff,
-    0xffb388ff,
-    0xffff80ab
-  };
 
   private static final String[] MODE_TABS = {"Crop", "Draw", "Adjust", "Filters", "More"};
 
@@ -101,7 +90,7 @@ final class PhotoEditor {
 
   boolean drawEnabled = true;
   boolean mosaicMode = false;
-  int drawColor = DRAW_COLORS[0];
+  int drawColor = BrushPalette.DEFAULT;
   float drawStroke = 14f;
   final List<Stroke> strokes = new ArrayList<>();
 
@@ -683,9 +672,7 @@ final class PhotoEditor {
   }
 
   private void rebuildDrawSubRow() {
-    subToolHost.removeAllViews();
-    LinearLayout row = m.add(subToolHost, m.row());
-    row.setGravity(Gravity.CENTER);
+    LinearLayout row = MediaEditors.strip(m, subToolHost);
 
     boolean penActive = drawEnabled && !mosaicMode;
     boolean mosaicActive = drawEnabled && mosaicMode;
@@ -749,7 +736,13 @@ final class PhotoEditor {
     swatch.setBackground(sg);
     swatch.setAlpha(mosaicActive ? .48f : 1f);
     swatch.setContentDescription("Brush color");
-    swatch.setOnClickListener(v -> showColorPicker());
+    swatch.setStateDescription(BrushPalette.name(drawColor));
+    swatch.setOnClickListener(v -> BrushPalette.show(m, drawColor, color -> {
+      drawColor = color;
+      mosaicMode = false;
+      drawEnabled = true;
+      rebuildDrawSubRow();
+    }));
     Motion.press(swatch, .95f);
     m.gap(row, 10);
 
@@ -768,40 +761,6 @@ final class PhotoEditor {
             });
     clear.setAlpha(strokes.isEmpty() ? .45f : 1f);
     clear.setEnabled(!strokes.isEmpty());
-  }
-
-  private void showColorPicker() {
-    LinearLayout panel = m.col();
-    GradientDrawable bg = m.shape(m.panel, 24);
-    bg.setStroke(Math.max(1, m.dp(1)), m.line);
-    panel.setBackground(bg);
-    m.pad(panel, 18, 16);
-    m.add(panel, m.one("Brush color", 16, m.fg, true));
-    m.gap(panel, 12);
-    LinearLayout row = m.add(panel, m.row());
-    row.setGravity(Gravity.CENTER);
-    Dialog d = new Dialog(m);
-    for (int c : DRAW_COLORS) {
-      View dot = m.put(row, new View(m), 34, 34, 0);
-      GradientDrawable g = m.shape(c, 17);
-      if (c == drawColor) g.setStroke(m.dp(3), m.accent);
-      else g.setStroke(m.dp(1), m.line);
-      dot.setBackground(g);
-      dot.setOnClickListener(
-          v -> {
-            drawColor = c;
-            mosaicMode = false;
-            drawEnabled = true;
-            d.dismiss();
-            rebuildDrawSubRow();
-          });
-      m.gap(row, 8);
-    }
-    d.setContentView(panel);
-    if (d.getWindow() != null)
-      d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-    d.show();
-    Motion.enter(panel, 0, m.dp(10));
   }
 
   private void renderAdjustTools() {

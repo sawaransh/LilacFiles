@@ -4159,7 +4159,8 @@ public class RunTest {
     Assert.assertNotNull(action(dock, "Copy"));
     m.homeRecent.getChildAt(1).performClick();
     Assert.assertEquals(2, m.selected.size());
-    action(dock, "Select all").performClick();
+    Assert.assertNull(action(dock, "Select all"));
+    action(m.selectionBar, "Select all").performClick();
     idle();
     Assert.assertEquals(6, m.selected.size());
     Assert.assertEquals(y, m.homeScroll.getScrollY());
@@ -4670,6 +4671,41 @@ public class RunTest {
     idle();
     Assert.assertEquals(0, m.page);
     Assert.assertEquals(1f, action(m.frame, "Search files").getAlpha(), .001);
+  }
+
+  @Test
+  public void quickAccessIconsPersistWithoutChangingTheFolder() throws Exception {
+    Main m = start();
+    int layout = new HomeLayout(m).key();
+    int mask = QuickAccess.mask(m);
+    View downloads = action(m.body, "Downloads");
+    Assert.assertTrue(downloads.performLongClick());
+    idle();
+    PickerPanel picker = (PickerPanel) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    action(picker.box, "Code icon").performClick();
+    action(picker.box, "Save").performClick();
+    idle();
+    Assert.assertEquals(R.drawable.ic_code, QuickAccess.icon(m, 1));
+    Assert.assertNotEquals(layout, new HomeLayout(m).key());
+    Assert.assertEquals(mask, QuickAccess.mask(m));
+    m.render();
+    idle();
+    m.settings();
+    click(m, "Home layout");
+    click(m, "Quick access");
+    action(m.settingsUi.box, "Downloads").performLongClick();
+    picker = (PickerPanel) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    Assert.assertTrue(action(picker.box, "Code icon").isSelected());
+    action(picker.box, "Videos icon").performClick();
+    action(picker.box, "Cancel").performClick();
+    Assert.assertEquals(R.drawable.ic_code, QuickAccess.icon(m, 1));
+    action(m.settingsUi.box, "Downloads").performLongClick();
+    picker = (PickerPanel) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    action(picker.box, "Default icon").performClick();
+    action(picker.box, "Save").performClick();
+    Assert.assertEquals(QuickAccess.icons[1], QuickAccess.icon(m, 1));
+    Assert.assertEquals(mask, QuickAccess.mask(m));
+    m.close();
   }
 
   @Test
@@ -6313,6 +6349,24 @@ public class RunTest {
     Assert.assertEquals(128, b.get(1) & 255);
   }
 
+  private void checkBrushPalette(View editor) {
+    action(editor, "Mosaic brush").performClick();
+    action(editor, "Brush color").performClick();
+    idle();
+    PickerPanel picker = (PickerPanel) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    Assert.assertTrue(action(picker.box, "Orange").isSelected());
+    action(picker.box, "Pink").performClick();
+    idle();
+    Assert.assertFalse(picker.isShowing());
+    Assert.assertEquals("Pink", action(editor, "Brush color").getStateDescription());
+    action(editor, "Brush color").performClick();
+    picker = (PickerPanel) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    Assert.assertTrue(action(picker.box, "Pink").isSelected());
+    action(picker.box, "Blue").performClick();
+    idle();
+    Assert.assertEquals("Blue", action(editor, "Brush color").getStateDescription());
+  }
+
   @Test
   public void photoAndVideoEditorsOpenAndSwitchTabsWithoutCrashing() throws Exception {
     Main m = start();
@@ -6351,6 +6405,7 @@ public class RunTest {
       View t = action(decor, tabName);
       Assert.assertNotNull(tabName, t);
       t.performClick();
+      if (tabName.equals("Draw")) checkBrushPalette(decor);
       if (tabName.equals("Adjust")) Assert.assertNotNull(action(decor, "Hue"));
       if (tabName.equals("More")) Assert.assertNull(action(decor, "Overwrite"));
       idle();
@@ -6387,6 +6442,8 @@ public class RunTest {
     Assert.assertNull(action(vDecor, "Save options"));
     action(vDecor, "Flip V").performClick();
     action(vDecor, "Reset all").performClick();
+    action(vDecor, "Draw").performClick();
+    checkBrushPalette(vDecor);
     action(vDecor, "Adjust").performClick();
     Assert.assertNotNull(action(vDecor, "Hue"));
     action(vDecor, "More").performClick();
@@ -6778,7 +6835,7 @@ public class RunTest {
   }
 
   @Test
-  public void browseFabRendersMaterialTonalPillsAndLaunchesCompare() throws Exception {
+  public void browseFabKeepsCreationActionsAndMovesCompareToOptions() throws Exception {
     Main m = start();
     File projects = new File(m.root, "Projects");
     Assert.assertTrue(projects.mkdirs());
@@ -6794,7 +6851,18 @@ public class RunTest {
     Assert.assertNotNull(m.browseFab.menuCol);
     Assert.assertTrue(m.browseFab.menuCol.getChildCount() >= 4);
 
-    View compareAction = action(m.browseFab.menuCol, "Compare folder");
+    Assert.assertNull(action(m.browseFab.menuCol, "New tab here"));
+    Assert.assertNull(action(m.browseFab.menuCol, "Compare folder"));
+    Assert.assertNotNull(action(m.browseFab.menuCol, "Import files"));
+    m.browseFab.close(false);
+    m.options();
+    idle();
+    View options = m.dialog.getWindow().getDecorView();
+    for (String label : new String[] {"Select files", "Duplicate photos", "Go to folder",
+        "Bookmark this folder", "New tab", "Manage tabs", "Find duplicates",
+        "Compare similar photos", "Import files"})
+      Assert.assertNull(label, action(options, label));
+    View compareAction = action(options, "Compare folder");
     Assert.assertNotNull(compareAction);
     compareAction.performClick();
     idle();
@@ -6909,6 +6977,70 @@ public class RunTest {
   }
 
   @Test
+  @org.robolectric.annotation.Config(qualifiers = "w840dp-h390dp-land")
+  public void selectionBarLandscapeOnlyShowsMissingActions() throws Exception {
+    Main m = start();
+    m.prefs.edit().putString("selectionLayout", "7,15,17,24,4,14").apply();
+    File file = new File(m.root, "Select.txt");
+    Assert.assertTrue(file.createNewFile());
+    m.openDir(m.root);
+    idle();
+    m.toggle(file);
+    idle();
+    for (String name : new String[] {"Move", "Star", "Select all", "Invert"}) {
+      Assert.assertNotNull(name, action(m.dock, name));
+      Assert.assertNull(name, action(m.selectionBar, name));
+    }
+    Assert.assertNull(action(m.selectionBar, "Star selection"));
+    m.clearSelection();
+    m.prefs.edit().remove("selectionLayout").apply();
+    m.render();
+    m.toggle(file);
+    idle();
+    Assert.assertNotNull(action(m.selectionBar, "Select all"));
+    Assert.assertNull(action(m.dock, "Select all"));
+  }
+
+  @Test
+  public void selectionBarBookmarksAndCustomFallbacks() throws Exception {
+    Main m = start();
+    Assert.assertNull(action(m.brand, "Settings"));
+    File dir = new File(m.root, "Projects");
+    Assert.assertTrue(dir.mkdir());
+    File f = new File(dir, "Report.txt");
+    Assert.assertTrue(f.createNewFile());
+    m.openDir(dir);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertTrue(action(m.dock, "Starred").performLongClick());
+    Assert.assertTrue(m.stars().contains(dir.getPath()));
+    m.toggle(f);
+    idle();
+    Assert.assertNull(action(m.selectionBar, "Star selection"));
+    Assert.assertNull(action(m.selectionBar, "Move"));
+    Assert.assertNotNull(action(m.dock, "Move"));
+    action(m.dock, "Star").performClick();
+    Assert.assertTrue(m.stars().contains(f.getPath()));
+    Assert.assertFalse(m.selecting);
+    m.prefs.edit().putString("mainLayout", "0,1,4").putString("selectionLayout", "7,13,14").apply();
+    m.render();
+    idle();
+    m.options();
+    click(m, "Remove folder bookmark");
+    Assert.assertFalse(m.stars().contains(dir.getPath()));
+    m.toggle(f);
+    idle();
+    Assert.assertNotNull(action(m.dock, "Select all"));
+    Assert.assertNull(action(m.rangeRow, "Select all"));
+    m.selectionOptions();
+    idle();
+    View menu = m.dialog.getWindow().getDecorView();
+    Assert.assertNotNull(action(menu, "Remove star"));
+    Assert.assertNotNull(action(menu, "Move to…"));
+    m.close();
+  }
+
+  @Test
   public void selectionBarExcludesArchiveByDefaultAndAllowsCustomization() throws Exception {
     Main m = start();
     File f = new File(m.root, "Report.txt");
@@ -6920,7 +7052,7 @@ public class RunTest {
     idle();
 
     Assert.assertFalse(Dock.contains(Dock.selectionOrder(m), 23));
-    Assert.assertEquals(5, dock(m).getChildCount());
+    Assert.assertEquals(6, dock(m).getChildCount());
     m.clearSelection();
 
     // Customize Selection bar in Settings -> Navigation bars -> Selection bar
@@ -6933,7 +7065,7 @@ public class RunTest {
 
     m.toggle(f);
     idle();
-    Assert.assertEquals(6, dock(m).getChildCount());
+    Assert.assertEquals(7, dock(m).getChildCount());
   }
 
   @Test
