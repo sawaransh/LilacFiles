@@ -9,6 +9,8 @@ import android.graphics.drawable.*;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
@@ -25,6 +27,8 @@ final class PhotoSurface extends ImageView {
   final ScaleGestureDetector pinch;
 
   int index, axis, turn;
+  float lastAngle, twist, previewAngle;
+  boolean tracking, snapping, saving, changed;
   float zoom = 1, x, y, page, dy, vx, vy;
   boolean multi, dead;
   ValueAnimator motion;
@@ -35,6 +39,7 @@ final class PhotoSurface extends ImageView {
     Drawable image;
     int width, height;
     String type;
+    BasicFileAttributes opened;
   }
 
   PhotoSurface(MediaStage stage) {
@@ -96,7 +101,7 @@ final class PhotoSurface extends ImageView {
             m,
             new ScaleGestureDetector.SimpleOnScaleGestureListener() {
               public boolean onScale(ScaleGestureDetector d) {
-                if (ready()) scale(zoom * d.getScaleFactor(), d.getFocusX(), d.getFocusY());
+                if (ready() && Math.abs(twist) < 12) scale(zoom * d.getScaleFactor(), d.getFocusX(), d.getFocusY());
                 return true;
               }
             });
@@ -149,6 +154,7 @@ final class PhotoSurface extends ImageView {
   Picture decode(File f) {
     try {
       Picture p = new Picture();
+      p.opened = Files.readAttributes(f.toPath(), BasicFileAttributes.class);
       p.image =
           ImageDecoder.decodeDrawable(
               ImageDecoder.createSource(f),
@@ -262,11 +268,95 @@ final class PhotoSurface extends ImageView {
   }
 
   void rotate() {
-    if (ready()) {
-      turn = (turn + 1) % 4;
-      reset();
+    if (ready() && !snapping && !saving) snap(1, false);
+  }
+
+  static float angleDelta(float from, float to) {
+    return (to - from + 540f) % 360f - 180f;
+  }
+
+  private void trackRotation(MotionEvent event) {
+    if (event.getPointerCount() != 2 || event.getActionMasked() == MotionEvent.ACTION_POINTER_UP) {
+      tracking = false;
+      return;
+    }
+    float dx = event.getX(1) - event.getX(0), dy = event.getY(1) - event.getY(0);
+    if (Math.hypot(dx, dy) < m.dp(24)) {
+      tracking = false;
+      return;
+    }
+    float angle = (float) Math.toDegrees(Math.atan2(dy, dx));
+    if (tracking) {
+      twist += angleDelta(lastAngle, angle);
+      // Leave a dead zone so ordinary pinch zoom stays level.
+      previewAngle = Math.copySign(Math.max(0, Math.abs(twist) - 10), twist);
       invalidate();
     }
+    tracking = true;
+    lastAngle = angle;
+  }
+
+  private void snap(int steps, boolean offerSave) {
+    float from = previewAngle, startZoom = zoom, startX = x, startY = y;
+    snapping = true;
+    animateTo(210, t -> {
+      previewAngle = from + (steps * 90f - from) * t;
+      if (steps != 0) {
+        zoom = startZoom + (1 - startZoom) * t;
+        x = startX * (1 - t);
+        y = startY * (1 - t);
+      }
+    }, () -> {
+      snapping = false;
+      turn = Math.floorMod(turn + steps, 4);
+      previewAngle = 0;
+      clamp();
+      invalidate();
+      if (offerSave && turn != 0 && steps != 0 && ready() && s.menu == null) {
+        Picture p = nearby.get(s.file);
+        if (p == null || p.image instanceof Animatable || !m.valid(s.file)
+            || !("image/jpeg".equals(p.type) || "image/webp".equals(p.type) || "image/png".equals(p.type))) {
+          s.notifyUser("View only · This format can’t be rotated in place");
+        } else s.confirmRotation(p, steps);
+      }
+    });
+  }
+
+  void undoTwist(int steps) {
+    if (ready()) snap(-steps, false);
+  }
+
+  void saveRotation(Picture picture, Runnable finish) {
+    File target = s.file;
+    int steps = turn;
+    saving = true;
+    m.images.submit(() -> {
+      boolean saved = false;
+      Picture updated = null;
+      try {
+        PhotoRotation.save(target, steps, picture.type, picture.opened);
+        saved = true;
+        MediaUpdates updates = new MediaUpdates();
+        updates.add(null, target);
+        updates.publish(m);
+        updated = decode(target);
+      } catch (IOException | RuntimeException | OutOfMemoryError unavailable) {
+        // Keep the rotated preview even if storage is read-only or full.
+      }
+      boolean success = saved;
+      Picture result = updated;
+      m.ui.post(() -> {
+        saving = false;
+        if (dead || s.closing || !target.equals(s.file)) return;
+        finish.run();
+        changed |= success;
+        if (result != null) {
+          nearby.put(target, result);
+          display();
+        }
+        s.notifyUser(success ? "Rotation saved" : "Couldn’t save rotation · Original unchanged");
+      });
+    });
   }
 
   void reset() {
@@ -432,7 +522,7 @@ final class PhotoSurface extends ImageView {
   }
 
   public boolean onTouchEvent(MotionEvent e) {
-    if (s.deleting || waiting != null) return true;
+    if (snapping || saving || s.deleting || waiting != null) return true;
     if (dead || s.closing) return true;
     if (s.info.getVisibility() == View.VISIBLE) {
       if (e.getActionMasked() == MotionEvent.ACTION_UP) s.back();
@@ -446,6 +536,8 @@ final class PhotoSurface extends ImageView {
       }
       pending = 0;
       multi = false;
+      tracking = false;
+      twist = 0;
       axis = 0;
       vx = vy = 0;
     }
@@ -453,9 +545,14 @@ final class PhotoSurface extends ImageView {
       multi = true;
       page = dy = 0;
     }
+    if (ready()) trackRotation(e);
     pinch.onTouchEvent(e);
     gestures.onTouchEvent(e);
-    if (action == MotionEvent.ACTION_CANCEL) settle(0);
+    if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+        && multi && ready() && previewAngle != 0) {
+      int steps = action == MotionEvent.ACTION_CANCEL ? 0 : Math.round(twist / 90f);
+      snap(steps, true);
+    } else if (action == MotionEvent.ACTION_CANCEL) settle(0);
     else if (action == MotionEvent.ACTION_UP && !multi) {
       if (axis == 2 && (dy > m.dp(92) || vy > m.dp(850))) s.back();
       else if (axis == 2 && (dy < -m.dp(72) || vy < -m.dp(850))) {
@@ -478,12 +575,14 @@ final class PhotoSurface extends ImageView {
       if (p == null) continue;
       int turns = d == 0 ? turn : 0;
       float w = p.image.getIntrinsicWidth(), h = p.image.getIntrinsicHeight();
-      float scale =
-          Math.min(getWidth() / (turns % 2 == 0 ? w : h), getHeight() / (turns % 2 == 0 ? h : w));
+      float degrees = turns * 90f + (d == 0 ? previewAngle : 0);
+      double radians = Math.toRadians(degrees);
+      float cos = (float) Math.abs(Math.cos(radians)), sin = (float) Math.abs(Math.sin(radians));
+      float scale = Math.min(getWidth() / (w * cos + h * sin), getHeight() / (h * cos + w * sin));
       c.save();
       c.translate(
           getWidth() / 2f + page + d * (getWidth() + m.dp(12)) + x, getHeight() / 2f + y + dy);
-      c.rotate(turns * 90);
+      c.rotate(degrees);
       c.scale(scale * zoom, scale * zoom);
       c.translate(-w / 2, -h / 2);
       p.image.setBounds(0, 0, (int) w, (int) h);

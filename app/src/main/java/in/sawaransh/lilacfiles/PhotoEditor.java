@@ -157,16 +157,7 @@ final class PhotoEditor {
 
   private static Bitmap decodeEditable(File f, int maxEdge) {
     try {
-      BitmapFactory.Options bounds = new BitmapFactory.Options();
-      bounds.inJustDecodeBounds = true;
-      BitmapFactory.decodeFile(f.getPath(), bounds);
-      if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
-      int sample = 1;
-      int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
-      while (maxDim / sample > maxEdge) sample *= 2;
-      BitmapFactory.Options opts = new BitmapFactory.Options();
-      opts.inSampleSize = sample;
-      return BitmapFactory.decodeFile(f.getPath(), opts);
+      return PhotoRotation.decode(f, maxEdge);
     } catch (Throwable e) {
       return null;
     }
@@ -372,13 +363,13 @@ final class PhotoEditor {
     tabScroll.addView(tabRow, new FrameLayout.LayoutParams(WRAP, WRAP));
     for (int i = 0; i < MODE_TABS.length; i++) {
       final int idx = i;
-      TextView tv = m.put(tabRow, m.one(MODE_TABS[i], 14, m.sub, true), WRAP, 38, 0);
+      TextView tv = m.put(tabRow, m.one(MODE_TABS[i], 14, m.sub, true), WRAP, m.side.shortWindow() ? 40 : 48, 0);
       tv.setGravity(Gravity.CENTER);
       m.pad(tv, 16, 0);
       tv.setContentDescription(MODE_TABS[i]);
       tv.setOnClickListener(v -> switchTab(idx));
       tabViews[i] = tv;
-      if (i < MODE_TABS.length - 1) m.gap(tabRow, 4);
+      if (i < MODE_TABS.length - 1) m.gap(tabRow, 8);
     }
 
     m.gap(tray, 10);
@@ -579,6 +570,7 @@ final class PhotoEditor {
         "Rotate",
         rotation != 0,
         () -> {
+          canvasView.animateTurn();
           rotation = (rotation + 90) % 360;
           invalidateMosaic();
           renderCropToolsSubOnly();
@@ -981,7 +973,7 @@ final class PhotoEditor {
     item.setSelected(active);
     item.setOnClickListener(v -> click.run());
     Motion.press(item, .94f);
-    m.put(parent, item, 74, WRAP, 0);
+    m.put(parent, item, 82, WRAP, 0);
   }
 
   private void applyAspectPreset(float aspect) {
@@ -1493,6 +1485,23 @@ final class PhotoEditor {
       imageRect.set(left, top, left + zw, top + zh);
     }
 
+    private float remainingTurn;
+    private ValueAnimator turnAnimator;
+
+    void animateTurn() {
+      if (!Motion.enabled()) return;
+      if (turnAnimator != null) turnAnimator.cancel();
+      remainingTurn -= 90f;
+      turnAnimator = ValueAnimator.ofFloat(remainingTurn, 0f);
+      turnAnimator.setDuration(245);
+      turnAnimator.setInterpolator(Motion.EASE);
+      turnAnimator.addUpdateListener(a -> {
+        remainingTurn = (float) a.getAnimatedValue();
+        invalidate();
+      });
+      turnAnimator.start();
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
       if (source == null || source.isRecycled()) return;
@@ -1504,6 +1513,15 @@ final class PhotoEditor {
       float liveScale = imageRect.width() / Math.max(1f, iw);
 
       canvas.save();
+      if (remainingTurn != 0) {
+        double angle = Math.toRadians(remainingTurn);
+        float cos = (float) Math.abs(Math.cos(angle)), sin = (float) Math.abs(Math.sin(angle));
+        float width = imageRect.width(), height = imageRect.height();
+        float fit = Math.min((getWidth() - 2 * m.dp(18)) / (width * cos + height * sin),
+            (getHeight() - 2 * m.dp(18)) / (height * cos + width * sin));
+        canvas.scale(fit * viewZoom, fit * viewZoom, imageRect.centerX(), imageRect.centerY());
+        canvas.rotate(remainingTurn, imageRect.centerX(), imageRect.centerY());
+      }
       canvas.clipRect(imageRect);
       canvas.translate(imageRect.centerX(), imageRect.centerY());
       canvas.scale((flipX ? -1f : 1f) * cropScale, (flipY ? -1f : 1f) * cropScale);
@@ -1515,6 +1533,7 @@ final class PhotoEditor {
           source, null, new RectF(-rawW / 2f, -rawH / 2f, rawW / 2f, rawH / 2f), imgPaint);
       canvas.restore();
 
+      if (remainingTurn != 0) return;
       // Strictly clip all pen and mosaic strokes to imageRect so nothing ever bleeds out of bounds.
       if (!strokes.isEmpty()) {
         boolean hasMosaic = false;

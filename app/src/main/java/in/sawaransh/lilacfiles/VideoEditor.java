@@ -367,13 +367,13 @@ final class VideoEditor {
     tabScroll.addView(tabRow, new FrameLayout.LayoutParams(WRAP, WRAP));
     for (int i = 0; i < MODE_TABS.length; i++) {
       final int idx = i;
-      TextView tv = m.put(tabRow, m.one(MODE_TABS[i], 14, m.sub, true), WRAP, 38, 0);
+      TextView tv = m.put(tabRow, m.one(MODE_TABS[i], 14, m.sub, true), WRAP, m.side.shortWindow() ? 40 : 48, 0);
       tv.setGravity(Gravity.CENTER);
       m.pad(tv, 16, 0);
       tv.setContentDescription(MODE_TABS[i]);
       tv.setOnClickListener(v -> switchTab(idx));
       tabViews[i] = tv;
-      if (i < MODE_TABS.length - 1) m.gap(tabRow, 4);
+      if (i < MODE_TABS.length - 1) m.gap(tabRow, 8);
     }
 
     m.gap(tray, 8);
@@ -1494,7 +1494,7 @@ final class VideoEditor {
     item.setSelected(active);
     item.setOnClickListener(v -> click.run());
     Motion.press(item, .94f);
-    if (tab == 0) m.put(parent, item, 74, WRAP, 0);
+    if (tab == 0) m.put(parent, item, 82, WRAP, 0);
     else m.put(parent, item, 0, WRAP, 1);
   }
 

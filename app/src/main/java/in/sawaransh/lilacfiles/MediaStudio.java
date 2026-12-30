@@ -243,7 +243,7 @@ final class MediaStudio {
     m.transfer(
         "Editing image",
         () -> {
-          Bitmap bmp = BitmapFactory.decodeFile(src.getPath());
+          Bitmap bmp = PhotoRotation.decode(src, Integer.MAX_VALUE);
           Disk.check(bmp != null, "Unable to decode image");
           Matrix mat = new Matrix();
           if (flipX) mat.postScale(-1f, 1f);

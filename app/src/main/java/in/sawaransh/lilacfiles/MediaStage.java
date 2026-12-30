@@ -387,6 +387,40 @@ final class MediaStage extends Dialog {
 
   boolean deleting;
 
+  private Runnable cancelRotation;
+
+  void confirmRotation(PhotoSurface.Picture picture, int steps) {
+    if (closing || menu != null || deleting) return;
+    menu = new FrameLayout(m);
+    menu.setOnClickListener(v -> hideMenu());
+    cancelRotation = () -> photo.undoTwist(steps);
+    LinearLayout panel = m.col();
+    panel.setClickable(true);
+    panel.setBackground(m.shape(m.panel, 26));
+    m.pad(panel, 18, 16);
+    TextView title = m.add(panel, m.label("Save rotation to original?", 17, m.fg, true));
+    if ("image/png".equals(picture.type))
+      m.add(panel, m.label("PNG metadata may be removed.", 13, m.sub, false));
+    m.gap(panel, 12);
+    LinearLayout actions = m.add(panel, m.row());
+    m.put(actions, m.pill(0, "Cancel", m.raised, m.fg, this::hideMenu), 0, WRAP, 1);
+    m.gap(actions, 8);
+    m.put(actions, m.pill(0, "Save", m.accent, m.onAccent, () -> {
+      if (photo.saving || closing) return;
+      cancelRotation = null;
+      title.setText("Saving rotation…");
+      actions.setVisibility(View.GONE);
+      menu.setOnClickListener(null);
+      photo.saveRotation(picture, this::hideMenu);
+    }), 0, WRAP, 1);
+    FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(
+        Math.min(m.dp(360), root.getWidth() - m.dp(24)), WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    layout.bottomMargin = m.dp(16) + bottom.getPaddingBottom();
+    menu.addView(panel, layout);
+    root.addView(menu, new FrameLayout.LayoutParams(MATCH, MATCH));
+    Motion.enter(panel, 0, m.dp(12));
+  }
+
   void confirmDelete() {
     if (m.busy
         || deleting
@@ -446,6 +480,10 @@ final class MediaStage extends Dialog {
   }
 
   void hideMenu() {
+    if (cancelRotation != null) {
+      cancelRotation.run();
+      cancelRotation = null;
+    }
     if (menuReveal != null) {
       menuReveal.cancel();
       menuReveal = null;
@@ -558,6 +596,7 @@ final class MediaStage extends Dialog {
   }
 
   void back() {
+    if (photo != null && photo.saving) return;
     if (menu != null) {
       hideMenu();
       return;
@@ -595,7 +634,10 @@ final class MediaStage extends Dialog {
   @Override
   protected void onStop() {
 
-    if (photo != null) photo.release();
+    if (photo != null) {
+      photo.release();
+      if (photo.changed && !m.isFinishing() && !m.isDestroyed()) m.refreshFiles();
+    }
     if (movie != null) movie.release();
     if (m.dialog == this) m.dialog = null;
     super.onStop();

@@ -2725,7 +2725,51 @@ public class RunTest {
     Assert.assertEquals(epoch, m.epoch);
   }
 
+  @Test
+  public void galleryRotationSnapsAndRequiresConfirmation() throws Exception {
+    Assert.assertEquals(2f, PhotoSurface.angleDelta(179, -179), .001);
+    Assert.assertEquals(-2f, PhotoSurface.angleDelta(-179, 179), .001);
+    Assert.assertEquals(7, PhotoRotation.orientation(2, 1));
+    Assert.assertEquals(1, PhotoRotation.orientation(6, -1));
+    for (int i = 1; i <= 8; i++)
+      Assert.assertEquals(i, PhotoRotation.orientation(PhotoRotation.orientation(i, 1), -1));
+    Main m = start();
+    File file = new File(m.root, "Turn.png");
+    try (FileOutputStream out = new FileOutputStream(file)) {
+      Bitmap.createBitmap(120, 60, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+    byte[] before = java.nio.file.Files.readAllBytes(file.toPath());
+    m.open(file);
+    awaitPreview(m);
+    MediaStage stage = (MediaStage) m.dialog;
+    float x = stage.root.getWidth() / 2f, y = stage.root.getHeight() / 2f;
+    pinch(stage, x, y, 250, 310);
+    Assert.assertNull(stage.menu);
+    Assert.assertEquals(0, stage.photo.turn);
+    pinch(stage, x, y, 250, 250, true);
+    Assert.assertEquals(1, stage.photo.turn);
+    Assert.assertNotNull(stage.menu);
+    stage.back();
+    idle();
+    Assert.assertEquals(0, stage.photo.turn);
+    Assert.assertArrayEquals(before, java.nio.file.Files.readAllBytes(file.toPath()));
+    pinch(stage, x, y, 250, 250, true);
+    action(stage.menu, "Save").performClick();
+    for (int i = 0; i < 80 && stage.photo.saving; i++) {
+      Thread.sleep(20);
+      idle();
+    }
+    Assert.assertTrue(stage.photo.changed);
+    Assert.assertEquals(0, stage.photo.turn);
+    Assert.assertEquals(60, PhotoRotation.decode(file, 256).getWidth());
+    m.close();
+  }
+
   void pinch(Window.Callback m, float x, float y, float start, float end) {
+    pinch(m, x, y, start, end, false);
+  }
+
+  void pinch(Window.Callback m, float x, float y, float start, float end, boolean twist) {
     long now = SystemClock.uptimeMillis();
     MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[2];
     MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[2];
@@ -2748,6 +2792,11 @@ public class RunTest {
       float span = i < 2 ? start : end;
       coords[0].x = x - span / 2;
       coords[1].x = x + span / 2;
+      if (twist && i >= 2) {
+        coords[0].x = coords[1].x = x;
+        coords[0].y = y - span / 2;
+        coords[1].y = y + span / 2;
+      }
       MotionEvent event =
           MotionEvent.obtain(
               now,

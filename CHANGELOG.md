@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.0.7](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.7) · 2026-12-30
+
+### Photo orientation and gallery gestures (#100)
+
+- Photos retain their camera orientation in the editor and saved copies.
+- Twist a photo with two fingers in the gallery to snap to 90° steps. Tap Save to update the original or Cancel to undo the turn.
+- In-place rotation supports writable JPEG, static WebP and static PNG files. PNG metadata may be removed.
+- Smoother rotation and more space between tools in the photo and video editors.
+
 ## [3.0.6](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.6) · 2026-12-30
 
 - Browse Secure in list or grid view. Filter by file type across nested folders and sort by name or date.
