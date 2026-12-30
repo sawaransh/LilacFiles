@@ -37,8 +37,8 @@ final class LyricList extends ListView {
           removeCallbacks(follow);
           browsing = false;
           service.seek(time);
-          recenter = true;
-          sync(time);
+          recenter = false;
+          sync(time, v);
         });
     setOnTouchListener(
         (v, e) -> {
@@ -137,6 +137,7 @@ final class LyricList extends ListView {
   }
 
   void display(Lyrics lyrics, int tint) {
+    if (data == lyrics && accent == tint) return;
     accent = tint;
     if (data == lyrics) {
       invalidateViews();
@@ -202,12 +203,16 @@ final class LyricList extends ListView {
   }
 
   void sync(int ms) {
+    sync(ms, null);
+  }
+
+  private void sync(int ms, View tapped) {
     if (data == null || data.times.isEmpty() || getHeight() == 0 || !isShown()) return;
     int index = data.index(ms);
     // Repositioning the list must preserve the previous highlight until it is cleared.
     boolean jump = recenter;
     recenter = false;
-    if (index == active && !jump) return;
+    if (index == active && !jump && tapped == null) return;
     int old = active;
     active = index;
     for (int i = 0; i < getChildCount(); i++) {
@@ -216,7 +221,18 @@ final class LyricList extends ListView {
     }
     if (browsing) return;
     int target = Math.max(0, index);
-    if (!Motion.enabled() || jump || Math.abs(index - old) > 4) setSelectionFromTop(target, 0);
+    if (tapped != null && Motion.enabled()) {
+      // Scroll by the measured distance so wrapped lines settle at the same anchor.
+      int distance = tapped.getTop() - getPaddingTop();
+      smoothScrollBy(distance, 280);
+      tapped.animate().cancel();
+      tapped.animate().scaleX(.94f).scaleY(.94f).alpha(1f)
+          .setDuration(85).setInterpolator(Motion.EASE)
+          .withEndAction(() -> {
+            if (getPositionForView(tapped) == active)
+              style((TextView) tapped, active, true);
+          }).start();
+    } else if (!Motion.enabled() || jump || Math.abs(index - old) > 4) setSelectionFromTop(target, 0);
     else smoothScrollToPositionFromTop(target, 0, 330);
   }
 }

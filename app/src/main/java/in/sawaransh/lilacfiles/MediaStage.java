@@ -176,7 +176,7 @@ final class MediaStage extends Dialog {
     bar.setBackground(m.shape(tone(0xff084987, 0xff262626), 31));
     bar.setElevation(m.dp(5));
     icon(bar, ic_share, "Share", () -> m.external(file, true));
-    icon(bar, ic_lock_fill, "Copy to Secure", () -> m.secure.copy(file));
+    icon(bar, ic_lock_fill, "Move to Secure", () -> m.secure.move(java.util.List.of(file)));
     heart =
         icon(
             bar,

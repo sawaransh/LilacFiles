@@ -12,7 +12,7 @@ final class Song {
   final File file;
   final Uri uri;
   final long size, modified;
-  String title, artist = "", album = "", raw = "", source = "";
+  String title, artist = "", album = "", albumArtist = "", genre = "", raw = "", source = "";
   Bitmap cover;
   Lyrics lyrics = new Lyrics(null);
   boolean loaded, online, searching;
@@ -56,6 +56,8 @@ final class Song {
       title = tag(reader, MediaMetadataRetriever.METADATA_KEY_TITLE, title);
       artist = tag(reader, MediaMetadataRetriever.METADATA_KEY_ARTIST, "");
       album = tag(reader, MediaMetadataRetriever.METADATA_KEY_ALBUM, "");
+      albumArtist = tag(reader, MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST, "");
+      genre = tag(reader, MediaMetadataRetriever.METADATA_KEY_GENRE, "");
       byte[] picture = reader.getEmbeddedPicture();
       if (picture != null) cover = AudioTags.decode(picture);
     } catch (IOException | RuntimeException ignored) {

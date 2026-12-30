@@ -225,6 +225,26 @@ public final class DocumentActivity extends Activity {
             | InputType.TYPE_TEXT_FLAG_MULTI_LINE
             | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
     edit.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+    // Some keyboards send KEYCODE_TAB instead of committing a literal tab.
+    // Consume both halves of the key press so focus stays in the document.
+    edit.setOnKeyListener((view, key, event) -> {
+      if (key != KeyEvent.KEYCODE_TAB || !event.hasNoModifiers()) return false;
+      if (event.getAction() == KeyEvent.ACTION_UP) return true;
+      if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+      int start = edit.getSelectionStart(), end = edit.getSelectionEnd();
+      if (start < 0 || end < 0) return false;
+      edit.beginBatchEdit();
+      try {
+        Editable text = edit.getText();
+        android.view.inputmethod.BaseInputConnection.removeComposingSpans(text);
+        int left = Math.min(start, end);
+        text.replace(left, Math.max(start, end), "\t");
+        edit.setSelection(left + 1);
+      } finally {
+        edit.endBatchEdit();
+      }
+      return true;
+    });
     edit.setVerticalScrollBarEnabled(true);
     edit.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
     edit.setEnabled(false);

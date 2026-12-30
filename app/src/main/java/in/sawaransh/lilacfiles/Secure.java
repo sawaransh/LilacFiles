@@ -31,8 +31,22 @@ final class Secure {
     return new File(base, "Secure");
   }
 
-  void lock() {
+  private File current;
+
+  void reset() {
     unlocked = false;
+    current = null;
+  }
+
+  boolean up() {
+    if (!unlocked || current == null || current.equals(folder())) return false;
+    current = current.getParentFile();
+    m.render();
+    return true;
+  }
+
+  void lock() {
+    reset();
     if (m.page == 6) {
       m.close();
       m.render();
@@ -155,39 +169,118 @@ final class Secure {
             + " this lock affects the entire device. Secure locks when you leave.");
   }
 
-  void copy(File f) {
-    m.confirm(
-        "Copy to Secure?",
-        "The original stays where it is. Secure copies require your device screen lock to view and"
-            + " are deleted if you uninstall Lilac.",
-        "Copy",
-        () ->
-            m.job(
-                () -> {
-                  Disk.check(
-                      m.getSystemService(KeyguardManager.class).isDeviceSecure(),
-                      "Set a device screen lock first");
-                  Disk.check(m.valid(f) && f.isFile(), "File unavailable");
-                  folder().mkdirs();
-                  Disk.transfer(f, Disk.unique(folder(), f.getName()), false);
-                  return "Copied to Secure";
-                },
-                null));
+  void move(List<File> selection) {
+    List<File> items = m.top(new ArrayList<>(new LinkedHashSet<>(selection)));
+    if (items.isEmpty()) return;
+    if (!m.getSystemService(KeyguardManager.class).isDeviceSecure()) {
+      m.toast("Set a device PIN, password or pattern first");
+      return;
+    }
+    String count = items.size() == 1 ? "1 item" : items.size() + " items";
+    m.confirm("Move " + count + " to Secure?",
+        "Originals will leave shared storage. Unlock Secure to copy them back out before uninstalling Lilac or clearing app data.",
+        "Move", () -> m.transfer("Moving to Secure", () -> {
+          moveItems(items);
+          return "Moved " + count + " to Secure";
+        }, null));
+  }
+
+  void moveItems(List<File> items) throws IOException {
+    File base = folder();
+    Disk.check(m.getSystemService(KeyguardManager.class).isDeviceSecure(), "Set a screen lock first");
+    Disk.safe(base);
+    Disk.check(base.isDirectory() || base.mkdir(), "Secure folder unavailable");
+    for (File f : items) {
+      Disk.check(m.all && m.valid(f) && !m.volumes.atRoot(f) && f.exists(), "Source unavailable");
+    }
+    MediaUpdates media = new MediaUpdates();
+    Set<File> removed = new HashSet<>();
+    try {
+      int done = 0;
+      for (File f : items) {
+        Disk.checkpoint(0);
+        File target = Disk.unique(base, f.getName());
+        try {
+          Disk.moveAcrossDrives(f, target);
+        } finally {
+          if (target.exists()) media.add(f, target);
+          if (!f.exists()) removed.add(f);
+        }
+        if (Disk.monitor.get() != null) Disk.monitor.get().progress(++done, items.size());
+      }
+    } finally {
+      media.publish(m, false);
+      if (!removed.isEmpty()) m.ui.post(() -> {
+        m.homeIndex.invalidate();
+        if (m.homeIndex.result != null)
+          m.homeIndex.result.recent.removeIf(entry -> Deletion.contains(removed, entry.file));
+        Set<String> stars = m.stars();
+        if (stars.removeIf(path -> Deletion.contains(removed, new File(path))))
+          m.prefs.edit().putStringSet("stars", stars).apply();
+        m.homeIndex.worker.execute(() -> {
+          for (String suffix : new String[] {"", "-h"}) {
+            new android.util.AtomicFile(new File(m.getCacheDir(), "search-v1" + suffix)).delete();
+            new android.util.AtomicFile(new File(m.getFilesDir(), "home-v1" + suffix)).delete();
+          }
+        });
+      });
+    }
+  }
+
+  boolean privateEntry(File f) {
+    try {
+      Disk.safe(f);
+      return !f.equals(folder()) && Disk.inside(folder(), f) && (f.isFile() || f.isDirectory());
+    } catch (IOException | SecurityException e) {
+      return false;
+    }
+  }
+
+  void actions(File f) {
+    if (!unlocked || !privateEntry(f)) return;
+    LinearLayout sheet = m.sheet(f.getName());
+    m.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    if (f.isFile()) {
+      m.hint(sheet, m.size(f.length()));
+      if (Disk.fileKind(f) <= 1)
+        m.option(sheet, ic_visibility, "View privately", () -> new SecurePreview(m, f).open());
+    }
+    m.option(sheet, ic_content_copy, "Copy to folder…", () ->
+        Folders.choose(m, "Copy out of Secure", "Copy here", dest -> {
+          if (!unlocked || !privateEntry(f) || !m.valid(dest)) return;
+          m.transfer("Copying from Secure", () -> {
+            File target = Disk.unique(dest, f.getName());
+            Disk.transfer(f, target, false);
+            MediaUpdates media = new MediaUpdates();
+            media.add(null, target);
+            media.publish(m);
+            return "Copied to " + m.title(dest);
+          }, null);
+        }));
+    m.option(sheet, ic_delete_forever, "Delete private copy", () -> {
+      m.confirm("Delete private copy?", f.getName() + (f.isDirectory() ? " and all its contents" : ""),
+          "Delete", () -> m.startDeletion(Collections.singletonList(f), true, true));
+      m.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    });
   }
 
   void show() {
     LinearLayout h = m.add(m.frame, m.row());
     m.pad(h, 16, 6);
-    m.put(h, m.one("Secure", 26, m.fg, true), 0, WRAP, 1);
+    if (unlocked && (current == null || !privateEntry(current) || !current.isDirectory()))
+      current = folder();
+    boolean nested = unlocked && !current.equals(folder());
+    if (nested) m.button(h, ic_arrow_back, "Up", this::up);
+    m.put(h, m.one(nested ? current.getName() : "Secure", 24, m.fg, true), 0, WRAP, 1);
     if (unlocked) m.button(h, ic_lock_fill, "Lock now", this::lock);
-    ScrollView sc = m.put(m.frame, new ScrollView(m), MATCH, 0, 1);
-    sc.setFillViewport(true);
-    m.dockMotion.watch(sc);
+    File[] files = unlocked ? current.listFiles() : null;
     LinearLayout box = m.body = m.col();
-    sc.addView(box);
-    m.pad(box, 20, 16);
-    File[] files = unlocked ? folder().listFiles() : null;
     if (files == null || files.length == 0) {
+      ScrollView sc = m.put(m.frame, new ScrollView(m), MATCH, 0, 1);
+      sc.setFillViewport(true);
+      m.dockMotion.watch(sc);
+      sc.addView(box);
+      m.pad(box, 20, 16);
       box.setGravity(Gravity.CENTER);
       ImageView v = m.put(box, m.icon(ic_lock_fill, m.onChip), 88, 88, 0);
       v.setBackground(m.shape(m.chip, 44));
@@ -195,7 +288,7 @@ final class Secure {
       m.gap(box, 20);
       m.put(
           box,
-          m.label(unlocked ? "No private copies" : "Secure folder", 23, m.fg, true),
+          m.label(unlocked ? "Empty folder" : "Secure folder", 23, m.fg, true),
           WRAP,
           WRAP,
           0);
@@ -204,8 +297,7 @@ final class Secure {
               box,
               m.label(
                   unlocked
-                      ? "Use the lock button in a photo or video, or choose Copy to Secure in a"
-                          + " file menu."
+                      ? "Move files and folders here to keep them out of shared storage."
                       : "Unlock with your device screen lock. Private copies are removed when you"
                           + " uninstall Lilac.",
                   15,
@@ -220,62 +312,55 @@ final class Secure {
               unlocked ? "Browse files" : "Unlock",
               m.accent,
               m.onAccent,
-              unlocked ? () -> m.go(1) : this::unlock),
+              unlocked ? () -> Folders.importToSecure(m) : this::unlock),
           WRAP,
           WRAP,
           0);
       return;
     }
-    m.hint(box, "Copy files out of Secure before uninstalling Lilac.");
-    Arrays.sort(files, Comparator.comparing(File::getName));
-    for (File f : files)
-      if (f.isFile()) {
-        m.option(
-            box,
-            ic_lock_fill,
-            f.getName(),
-            () -> {
-              LinearLayout sheet = m.sheet(f.getName());
-              m.hint(sheet, m.size(f.length()));
-              m.option(
-                  sheet,
-                  ic_content_copy,
-                  "Copy to folder…",
-                  () ->
-                      Folders.choose(
-                          m,
-                          "Copy out of Secure",
-                          "Copy here",
-                          folder -> {
-                            if (!unlocked) return;
-                            m.job(
-                                () -> {
-                                  Disk.transfer(f, Disk.unique(folder, f.getName()), false);
-                                  return "Copied to " + m.title(folder);
-                                },
-                                null);
-                          }));
-              m.option(
-                  sheet,
-                  ic_delete_forever,
-                  "Delete private copy",
-                  () ->
-                      m.confirm(
-                          "Delete private copy?",
-                          f.getName(),
-                          "Delete",
-                          () -> m.startDeletion(Collections.singletonList(f), true, true)));
-            });
-        box.getChildAt(box.getChildCount() - 1).setTag(f);
-      }
-  }
+    m.put(m.frame, box, MATCH, 0, 1);
+    m.pad(box, 16, 0);
+    m.add(box, m.pill(ic_folder_open, nested ? "Add to Secure root" : "Browse files",
+        m.chip, m.onChip, () -> Folders.importToSecure(m)));
+    m.gap(box, 8);
+    Arrays.sort(files, Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+    ListView list = m.put(box, new ListView(m), MATCH, 0, 1);
+    list.setDivider(null);
+    m.dockMotion.watch(list);
+    list.setAdapter(new BaseAdapter() {
+      public int getCount() { return files.length; }
+      public File getItem(int position) { return files[position]; }
+      public long getItemId(int position) { return position; }
 
-  void removeRows(Set<File> files) {
-    for (int i = m.body.getChildCount() - 1; i >= 0; i--)
-      if (files.contains(m.body.getChildAt(i).getTag())) m.body.removeViewAt(i);
-    if (m.body.getChildCount() == 1) {
-      m.body.removeAllViews();
-      m.hint(m.body, "No private copies");
-    }
+      public View getView(int position, View recycled, ViewGroup parent) {
+        LinearLayout row = (LinearLayout) recycled;
+        if (row == null) {
+          row = m.row();
+          m.pad(row, 10, 4);
+          m.put(row, m.icon(ic_lock_fill, m.accent), 24, 24, 0);
+          TextView name = m.put(row, m.one("", 16, m.fg, false), 0, WRAP, 1);
+          m.pad(name, 14, 0);
+          m.button(row, ic_more_vert, "Options", () -> {});
+          row.setMinimumHeight(m.dp(56));
+        }
+        File f = getItem(position);
+        int kind = Disk.kind(f);
+        ((ImageView) row.getChildAt(0)).setImageResource(kind < 0 ? ic_folder_fill
+            : kind == 0 ? ic_image_fill : kind == 1 ? ic_movie_fill : ic_lock_fill);
+        ((TextView) row.getChildAt(1)).setText(f.getName());
+        View options = row.getChildAt(2);
+        options.setVisibility(kind < 0 ? View.VISIBLE : View.GONE);
+        options.setContentDescription("Options for " + f.getName());
+        options.setOnClickListener(v -> actions(f));
+        m.touch(row, 0, 18, () -> {
+          if (!unlocked || !privateEntry(f)) return;
+          if (kind < 0) {
+            current = f;
+            m.render();
+          } else actions(f);
+        });
+        return row;
+      }
+    });
   }
 }

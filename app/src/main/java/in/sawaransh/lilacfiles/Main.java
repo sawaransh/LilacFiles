@@ -978,7 +978,8 @@ public class Main extends Activity {
       browseFab.close(true);
     } else if (selecting) {
       clearSelection();
-    } else if (page == 0 && previewHome) finishPreview(true);
+    } else if (page == 6 && secure.up()) return;
+    else if (page == 0 && previewHome) finishPreview(true);
     else if (page == 4 && albumDir != null) {
       albumDir = null;
       slideDirection = -1;
@@ -1049,7 +1050,7 @@ public class Main extends Activity {
     header = selectionBar = sortRow = rangeRow = null;
     searchChoices = null;
     selecting = !selected.isEmpty();
-    if (page != 6) secure.unlocked = false;
+    if (page != 6) secure.reset();
     if (secure.unlocked) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
     side.bind();
@@ -2539,14 +2540,9 @@ public class Main extends Activity {
 
   void configureGrid(GridView g) {
     int width = tree.fileWidth();
-    boolean albumMode = gallery() && categoryFolders() && albumDir == null;
+    boolean albumMode = gridMotion.albumGrid();
     boolean insideGalleryAlbum = gallery() && albumDir != null;
-    g.setNumColumns(
-        grid
-            ? (albumMode
-                ? Math.max(2, Math.min(4, width / 160))
-                : gridMotion.columns(width))
-            : 1);
+    g.setNumColumns(grid ? gridMotion.columns(width) : 1);
     g.setHorizontalSpacing(dp(insideGalleryAlbum ? 3 : albumMode ? 9 : gallery() ? 4 : 7));
     g.setVerticalSpacing(
         dp(grid ? (insideGalleryAlbum ? 3 : albumMode ? 9 : gallery() ? 4 : 7) : 4));
@@ -3639,7 +3635,7 @@ public class Main extends Activity {
     if (f.isDirectory()) option(l, ic_palette, "Customize folder", () -> organize.folder(f));
     if (f.isDirectory() && stars().contains(f.getPath()))
       option(l, ic_edit, "Edit shortcut", () -> Shortcut.bookmark(this, f).edit(false));
-    if (f.isFile()) option(l, ic_lock_fill, "Copy to Secure", () -> secure.copy(f));
+    option(l, ic_lock_fill, "Move to Secure", () -> secure.move(one));
     option(l, ic_content_copy, "Copy path", () -> tools.copyPath(f));
 
     hint(l, "Tools & archive");
@@ -3941,9 +3937,12 @@ public class Main extends Activity {
     List<File> items = new ArrayList<>(files);
     Folders.choose(
         this,
+        null,
         cut ? "Move to" : "Copy to",
         cut ? "Move here" : "Copy here",
-        dest -> transferTo(items, cut, dest));
+        true,
+        dest -> transferTo(items, cut, dest),
+        cut ? () -> secure.move(items) : null);
   }
 
   List<File> top(List<File> files) {
@@ -4553,7 +4552,7 @@ public class Main extends Activity {
     Set<File> removed = new HashSet<>(task.removed);
     removed.addAll(task.missing);
     if (task.privateCopy) {
-      if (page == 6 && secure.unlocked) secure.removeRows(removed);
+      if (page == 6 && secure.unlocked) render();
       banner.complete(task, completed);
       return;
     }

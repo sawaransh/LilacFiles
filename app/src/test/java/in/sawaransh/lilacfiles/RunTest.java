@@ -1425,6 +1425,176 @@ public class RunTest {
   }
 
   @Test
+  public void secureMovePickerTransfersFolderAndFileWithoutPublishingPrivatePaths() throws Exception {
+    Main m = start();
+    Shadows.shadowOf(m.getSystemService(android.app.KeyguardManager.class)).setIsDeviceSecure(true);
+    File album = new File(m.root, "Holiday");
+    File photo = new File(album, "Nested/photo.jpg");
+    Assert.assertTrue(photo.getParentFile().mkdirs());
+    java.nio.file.Files.writeString(photo.toPath(), "photo");
+    File note = new File(m.root, "note.txt");
+    java.nio.file.Files.writeString(note.toPath(), "new");
+    File base = m.secure.folder();
+    base.mkdirs();
+    File existing = new File(base, "note.txt");
+    java.nio.file.Files.writeString(existing.toPath(), "old");
+    m.go(1);
+    m.chooseDestination(java.util.List.of(album, photo, note), true);
+    waitFor(m, "New folder");
+    click(m, "Move to Secure");
+    click(m, "Move");
+    waitJob(m);
+    File moved = new File(base, "Holiday");
+    Assert.assertFalse(album.exists());
+    Assert.assertFalse(note.exists());
+    Assert.assertEquals("old", java.nio.file.Files.readString(existing.toPath()));
+    Assert.assertEquals("new", java.nio.file.Files.readString(new File(base, "note (1).txt").toPath()));
+    Assert.assertEquals("photo", java.nio.file.Files.readString(new File(moved, "Nested/photo.jpg").toPath()));
+    Assert.assertFalse(m.valid(moved));
+    MediaUpdates updates = new MediaUpdates();
+    updates.add(album, moved);
+    java.util.List<String> scanned = new java.util.ArrayList<>();
+    updates.batches(false, paths -> scanned.addAll(java.util.Arrays.asList(paths)));
+    Assert.assertEquals(java.util.List.of(photo.getPath()), scanned);
+    m.go(6);
+    Assert.assertNull(action(m.body, "Holiday"));
+    m.secure.unlocked = true;
+    m.render();
+    idle();
+    action(m.body, "Holiday").performClick();
+    idle();
+    action(m.body, "Nested").performClick();
+    idle();
+    Assert.assertNotNull(action(m.body, "photo.jpg"));
+    m.back();
+    idle();
+    Assert.assertNotNull(action(m.body, "Nested"));
+    m.secure.lock();
+    Assert.assertNull(action(m.body, "Nested"));
+  }
+
+  @Test
+  public void secureBrowseImportsSelectionAndLocksOnPause() throws Exception {
+    Main m = start();
+    Shadows.shadowOf(m.getSystemService(android.app.KeyguardManager.class)).setIsDeviceSecure(true);
+    File note = new File(m.root, "My note.txt");
+    File dir = new File(m.root, "My folder");
+    Assert.assertTrue(dir.mkdir());
+    Assert.assertTrue(note.createNewFile());
+    m.go(6);
+    m.secure.unlocked = true;
+    m.render();
+    idle();
+    action(m.body, "Browse files").performClick();
+    click(m, "Select My folder");
+    click(m, "Select My note.txt");
+    click(m, "Move to Secure (2)");
+    click(m, "Move");
+    waitJob(m);
+    Assert.assertEquals(6, m.page);
+    Assert.assertNotNull(action(m.body, "My folder"));
+    Assert.assertNotNull(action(m.body, "My note.txt"));
+    action(m.body, "Browse files").performClick();
+    controller.pause();
+    Assert.assertFalse(m.secure.unlocked);
+    Assert.assertNull(m.dialog);
+    Assert.assertNull(action(m.body, "My note.txt"));
+    controller.resume();
+  }
+
+  @Test
+  public void securePhotoStaysPrivateAndClosesOnPause() throws Exception {
+    Main m = start();
+    File base = m.secure.folder();
+    base.mkdirs();
+    File photo = new File(base, "red.png");
+    try (FileOutputStream out = new FileOutputStream(photo)) {
+      Bitmap image = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);
+      image.eraseColor(Color.RED);
+      image.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+    m.go(6);
+    new SecurePreview(m, photo).open();
+    Assert.assertNull(m.dialog);
+    m.secure.unlocked = true;
+    m.render();
+    idle();
+    action(m.body, "red.png").performClick();
+    click(m, "View privately");
+    idle();
+    Assert.assertTrue(m.dialog instanceof SecurePreview);
+    Assert.assertTrue((m.dialog.getWindow().getAttributes().flags
+        & WindowManager.LayoutParams.FLAG_SECURE) != 0);
+    Assert.assertFalse(new File(m.root, "red.png").exists());
+    controller.pause();
+    Assert.assertNull(m.dialog);
+    Assert.assertFalse(m.secure.unlocked);
+    controller.resume();
+  }
+
+  @Test
+  public void secureMoveRejectsMissingLockAndUnsafeSelections() throws Exception {
+    Main m = start();
+    File source = new File(m.root, "keep.txt");
+    source.createNewFile();
+    android.app.KeyguardManager lock = m.getSystemService(android.app.KeyguardManager.class);
+    Shadows.shadowOf(lock).setIsDeviceSecure(false);
+    Assert.assertThrows(IOException.class, () -> m.secure.moveItems(java.util.List.of(source)));
+    Shadows.shadowOf(lock).setIsDeviceSecure(true);
+    Assert.assertThrows(IOException.class, () -> m.secure.moveItems(java.util.List.of(source, m.root)));
+    Assert.assertThrows(IOException.class, () -> m.secure.moveItems(java.util.List.of(source, m.secure.folder())));
+    Assert.assertTrue(source.exists());
+  }
+
+  @Test
+  public void secureFolderCopyOutAndDeleteStaySeparate() throws Exception {
+    Main m = start();
+    File folder = new File(m.secure.folder(), "Album");
+    File photo = new File(folder, "Trip/example.jpg");
+    Assert.assertTrue(photo.getParentFile().mkdirs());
+    java.nio.file.Files.writeString(photo.toPath(), "contents");
+    m.go(6);
+    m.secure.unlocked = true;
+    m.render();
+    idle();
+    action(m.body, "Options for Album").performClick();
+    click(m, "Copy to folder…");
+    click(m, "Copy here");
+    waitJob(m);
+    File exported = new File(m.dir, "Album/Trip/example.jpg");
+    Assert.assertEquals("contents", java.nio.file.Files.readString(exported.toPath()));
+    Assert.assertTrue(photo.isFile());
+    action(m.body, "Options for Album").performClick();
+    click(m, "Delete private copy");
+    click(m, "Delete");
+    waitJob(m);
+    Assert.assertFalse(folder.exists());
+    Assert.assertTrue(exported.isFile());
+    Assert.assertNotNull(action(m.body, "Browse files"));
+  }
+
+  @Test
+  public void secureDragCancelAndConfirm() throws Exception {
+    Main m = start();
+    Shadows.shadowOf(m.getSystemService(android.app.KeyguardManager.class)).setIsDeviceSecure(true);
+    File a = new File(m.root, "a.txt"), b = new File(m.root, "b.txt");
+    Assert.assertTrue(a.createNewFile() && b.createNewFile());
+    m.go(1);
+    DragMenu menu = new DragMenu(m, new Navigator.Drag(java.util.List.of(a, b)));
+    View bar = ((ViewGroup) menu.panel.getChildAt(1)).getChildAt(2);
+    DragMenu.Target secure = (DragMenu.Target) bar.getTag(R.id.drag_destination);
+    secure.onDrop.run();
+    m.close();
+    Assert.assertTrue(a.exists() && b.exists());
+    secure.onDrop.run();
+    menu.finish();
+    click(m, "Move");
+    waitJob(m);
+    Assert.assertFalse(a.exists() || b.exists());
+    Assert.assertEquals(2, m.secure.folder().listFiles().length);
+  }
+
+  @Test
   public void deletePrivateCopyAndKeepOriginal() throws Exception {
     Main m = start();
     File folder = m.secure.folder();
@@ -2633,8 +2803,38 @@ public class RunTest {
   }
 
   @Test
+  public void albumGridRemembersPinchIndependentlyOfPhotos() throws Exception {
+    Main m = start();
+    File album = new File(m.root, "DCIM/Camera");
+    Assert.assertTrue(album.mkdirs());
+    for (int i = 0; i < 12; i++) new File(album, "photo" + i + ".jpg").createNewFile();
+    m.category = 0;
+    m.prefs.edit().putInt("photoColumns", 2).apply();
+    m.go(4);
+    snap(m, "albumsBeforePinch");
+    View first = m.listView.getChildAt(0);
+    int[] pos = new int[2];
+    first.getLocationOnScreen(pos);
+    int resized = m.listView.getNumColumns() + 1;
+    pinch(m, pos[0] + first.getWidth() / 2f, pos[1] + first.getHeight() / 2f,
+        m.dp(160), m.dp(114));
+    Assert.assertEquals(resized, m.listView.getNumColumns());
+    m.openAlbum(album);
+    snap(m, "insideResizedAlbum");
+    Assert.assertEquals(2, m.listView.getNumColumns());
+    m.gridMotion.resize(m.listView, 4, 0, 0);
+    m.back();
+    snap(m, "albumsAfterPinch");
+    Assert.assertEquals(resized, m.listView.getNumColumns());
+    m.openAlbum(album);
+    snap(m, "photosAfterPinch");
+    Assert.assertEquals(4, m.listView.getNumColumns());
+  }
+
+  @Test
   public void pinchKeepsGridAndDoesNotOpenFilesOrSwitchSections() throws Exception {
     Main m = start();
+    m.prefs.edit().putBoolean("catFolders:0", false).apply();
     for (int i = 0; i < 36; i++) new File(m.root, "image" + i + ".jpg").createNewFile();
     m.category = 0;
     m.go(4);
@@ -3621,6 +3821,16 @@ public class RunTest {
       m.go(1);
       snap(m, "mini17");
       Assert.assertSame(m.footer, m.music.mini.getParent());
+      m.music.expand();
+      idle();
+      MusicPlayer.Player expanded = m.music.player;
+      click(m, "Minimize");
+      if (Motion.enabled()) Assert.assertNotNull(expanded.collapse);
+      idle();
+      Assert.assertNull(m.music.player);
+      Assert.assertTrue(m.music.mini.isShown());
+      Assert.assertSame(song, MusicService.current.song);
+      Assert.assertTrue(s.playing);
     } finally {
       MusicService.current = null;
     }
@@ -3644,13 +3854,22 @@ public class RunTest {
       }
       Song initial = new Song(f);
       String words = "[00:01.20]A short line\n[00:03.30]第二行";
-      TagWriter writer = new TagWriter("New title", "New artist", "New album", words, null);
+      TagWriter writer = new TagWriter("New title", "New artist", "New album", "Band", "Jazz", words, null);
       writer.save(initial);
       Assert.assertEquals(words, AudioTags.lyrics(f));
       Assert.assertThrows(IOException.class, () -> writer.save(initial));
       new TagWriter("Rename", "Another", "Album", null, null).save(new Song(f));
       Assert.assertEquals(words, AudioTags.lyrics(f));
       byte[] modified = java.nio.file.Files.readAllBytes(f.toPath());
+      String tags = new String(modified, java.nio.charset.StandardCharsets.ISO_8859_1);
+      Assert.assertTrue(tags.contains(ext.equals("mp3") ? "TPE2" : "ALBUMARTIST=Band"));
+      Assert.assertTrue(tags.contains(ext.equals("mp3") ? "TCON" : "GENRE=Jazz"));
+      new TagWriter(null, null, null, "", "", null, null).save(new Song(f));
+      String cleared = new String(java.nio.file.Files.readAllBytes(f.toPath()),
+          java.nio.charset.StandardCharsets.ISO_8859_1);
+      Assert.assertFalse(cleared.contains(ext.equals("mp3") ? "TPE2" : "ALBUMARTIST="));
+      Assert.assertFalse(cleared.contains(ext.equals("mp3") ? "TCON" : "GENRE="));
+      Assert.assertEquals(words, AudioTags.lyrics(f));
       Assert.assertArrayEquals(
           audio,
           java.util.Arrays.copyOfRange(modified, modified.length - audio.length, modified.length));
@@ -4180,6 +4399,41 @@ public class RunTest {
   void awaitEditor(DocumentActivity a) throws Exception {
     a.io.submit(() -> {}).get(4, TimeUnit.SECONDS);
     idle();
+  }
+
+  @Test
+  public void editorAcceptsTabKeysAndCommittedTabs() throws Exception {
+    Main m = start();
+    File f = new File(m.root, "indent.txt");
+    java.nio.file.Files.writeString(f.toPath(), "one\ntwo");
+    m.open(f);
+    android.content.Intent intent = Shadows.shadowOf(m).getNextStartedActivity();
+    org.robolectric.android.controller.ActivityController<DocumentActivity> screen =
+        Robolectric.buildActivity(DocumentActivity.class, intent).setup();
+    DocumentActivity a = screen.get();
+    try {
+      awaitEditor(a);
+      a.edit.requestFocus();
+      a.edit.setSelection(4);
+      for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP})
+        Assert.assertTrue(a.edit.dispatchKeyEvent(new KeyEvent(action, KeyEvent.KEYCODE_TAB)));
+      Assert.assertEquals("one\n\ttwo", a.edit.getText().toString());
+      Assert.assertEquals(5, a.edit.getSelectionStart());
+      Assert.assertTrue(a.edit.hasFocus());
+      Assert.assertTrue(a.dirty);
+      android.view.inputmethod.InputConnection keyboard =
+          a.edit.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
+      keyboard.commitText("\t", 1);
+      Assert.assertEquals("one\n\t\ttwo", a.edit.getText().toString());
+      a.edit.setSelection(3, 0);
+      a.edit.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB));
+      Assert.assertEquals(1, a.edit.getSelectionStart());
+      a.save();
+      awaitEditor(a);
+      Assert.assertEquals("\t\n\t\ttwo", java.nio.file.Files.readString(f.toPath()));
+    } finally {
+      screen.pause().stop().destroy();
+    }
   }
 
   @Test
@@ -5950,6 +6204,23 @@ public class RunTest {
   }
 
   @Test
+  public void hueAndMirrorPreserveNeutralColoursAndStrides() {
+    Assert.assertArrayEquals(new ColorMatrix().getArray(), MediaEditors.hue(0).getArray(), 0f);
+    float[] matrix = MediaEditors.hue(.5f).getArray();
+    for (int i : new int[]{0, 5, 10})
+      Assert.assertEquals(1f, matrix[i] + matrix[i+1] + matrix[i+2], .001f);
+    java.nio.ByteBuffer u = java.nio.ByteBuffer.allocate(4), v = java.nio.ByteBuffer.allocate(4);
+    u.put(0, (byte)128).put(2, (byte)138);
+    v.put(0, (byte)128).put(2, (byte)108);
+    java.nio.ByteBuffer a = java.nio.ByteBuffer.allocate(2), b = java.nio.ByteBuffer.allocate(2);
+    new VideoTransform(true, false, .5f).chroma(u,v,a,b,4,2,2,1,0,0,2,1);
+    Assert.assertEquals(108, a.get(0) & 255);
+    Assert.assertEquals(118, b.get(0) & 255);
+    Assert.assertEquals(128, a.get(1) & 255);
+    Assert.assertEquals(128, b.get(1) & 255);
+  }
+
+  @Test
   public void photoAndVideoEditorsOpenAndSwitchTabsWithoutCrashing() throws Exception {
     Main m = start();
     File img = new File(m.root, "sample.png");
@@ -5985,7 +6256,10 @@ public class RunTest {
     decor.draw(new Canvas(canvasBmp));
     for (String tabName : new String[] {"Draw", "Adjust", "Filters", "More", "Crop"}) {
       View t = action(decor, tabName);
-      if (t != null) t.performClick();
+      Assert.assertNotNull(tabName, t);
+      t.performClick();
+      if (tabName.equals("Adjust")) Assert.assertNotNull(action(decor, "Hue"));
+      if (tabName.equals("More")) Assert.assertNull(action(decor, "Overwrite"));
       idle();
       decor.measure(
           View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
@@ -5993,9 +6267,10 @@ public class RunTest {
       decor.layout(0, 0, 1080, 2260);
       decor.draw(new Canvas(canvasBmp));
     }
-    View saveOpts = action(decor, "Save options");
-    Assert.assertNotNull(saveOpts);
-    saveOpts.performClick();
+    Assert.assertNull(action(decor, "Save options"));
+    Assert.assertNotNull(action(decor, "Flip H"));
+    Assert.assertNotNull(action(decor, "Flip V"));
+    action(decor, "Reset all").performClick();
     idle();
     photoDialog.dismiss();
     stage.dismiss();
@@ -6014,6 +6289,15 @@ public class RunTest {
         View.MeasureSpec.makeMeasureSpec(2260, View.MeasureSpec.EXACTLY));
     vDecor.layout(0, 0, 1080, 2260);
     vDecor.draw(new Canvas(canvasBmp));
+    action(vDecor, "Crop").performClick();
+    Assert.assertNotNull(action(vDecor, "Flip H"));
+    Assert.assertNull(action(vDecor, "Save options"));
+    action(vDecor, "Flip V").performClick();
+    action(vDecor, "Reset all").performClick();
+    action(vDecor, "Adjust").performClick();
+    Assert.assertNotNull(action(vDecor, "Hue"));
+    action(vDecor, "More").performClick();
+    Assert.assertNull(action(vDecor, "Overwrite"));
     videoDialog.dismiss();
     canvasBmp.recycle();
   }

@@ -1,0 +1,1 @@
+Lilac Files 3.0.4: Move files & folders into private Secure storage with nested folder browsing and a FLAG_SECURE viewer, SDR video mirror & hue transform export + TextureView live preview, external editor strip in More, Album Artist & Genre tag editing, morphing music player minimize animation, independent album/photo pinch zoom memory, and Tab key support in the text editor.

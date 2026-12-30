@@ -36,6 +36,9 @@ final class Folders {
   final boolean allowRoot;
   final Consumer<File> accept;
   final Dialog owner;
+  private Runnable moveToSecure;
+  private Set<File> imports;
+  private LinearLayout importButton;
   final Dialog parentWorkspace;
   final BiConsumer<LinearLayout, File> header;
 
@@ -72,6 +75,11 @@ final class Folders {
       String action,
       boolean allowRoot,
       Consumer<File> accept) {
+    choose(m, initialDir, title, action, allowRoot, accept, null);
+  }
+
+  static void choose(Main m, File initialDir, String title, String action, boolean allowRoot,
+      Consumer<File> accept, Runnable secure) {
     if (!m.all) {
       m.accessInfo();
       return;
@@ -80,10 +88,18 @@ final class Folders {
         initialDir != null && m.valid(initialDir) && initialDir.isDirectory()
             ? initialDir
             : m.valid(m.dir) && m.dir.isDirectory() ? m.dir : m.root;
-    new Folders(m, title, action, allowRoot, accept).navigateTo(start, 0, false);
+    new Folders(m, title, action, allowRoot, accept, secure).navigateTo(start, 0, false);
   }
 
-  private Folders(Main m, String title, String action, boolean allowRoot, Consumer<File> accept) {
+  static void importToSecure(Main m) {
+    if (!m.secure.unlocked || m.page != 6) return;
+    choose(m, m.root, "Browse files", "Move to Secure", true, null, null);
+  }
+
+  private Folders(Main m, String title, String action, boolean allowRoot, Consumer<File> accept,
+      Runnable secure) {
+    moveToSecure = secure;
+    if (accept == null) imports = new LinkedHashSet<>();
     this.allowRoot = allowRoot;
     this.title = title;
     this.m = m;
@@ -218,9 +234,15 @@ final class Folders {
     m.pad(headerRow, 4, 2);
     TextView headingTv = m.put(headerRow, m.one(heading, 20, m.fg, true), 0, WRAP, 1);
     headingTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-    ImageView newFolderBtn =
-        m.button(headerRow, ic_create_new_folder, "New folder", this::toggleNewFolderBar);
-    newFolderBtn.setColorFilter(m.fg);
+    if (moveToSecure != null)
+      m.tonalButton(headerRow, ic_lock_fill, "Move to Secure", () -> {
+        closePickerOnly();
+        moveToSecure.run();
+      }, true);
+    if (imports == null)
+      m.button(headerRow, ic_create_new_folder, "New folder", this::toggleNewFolderBar)
+          .setColorFilter(m.fg);
+    if (m.secure.unlocked) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     m.button(headerRow, ic_close, "Close", pickerDialog::cancel);
 
     crumbHost = m.add(topZone, m.col());
@@ -453,8 +475,18 @@ final class Folders {
           boolean failed = false;
           try {
             for (File f : Disk.list(folder))
-              if (f.isDirectory() && (hidden || !f.isHidden()) && m.valid(f)) children.add(f);
+              if ((hidden || !f.isHidden()) && (f.isDirectory() || imports != null && f.isFile())
+                  && m.valid(f)) children.add(f);
             children.sort(Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+            if (imports != null) {
+              Set<File> dirs = new HashSet<>();
+              for (File child : children) if (child.isDirectory()) dirs.add(child);
+              children.sort(Comparator.comparing(f -> !dirs.contains(f)));
+              m.ui.post(() -> {
+                if (owner == m.dialog && generation == id) importList(children, dirs, navDir);
+              });
+              return;
+            }
           } catch (IOException | SecurityException ex) {
             failed = true;
           }
@@ -622,6 +654,16 @@ final class Folders {
       m.put(footerHost, upBtn, WRAP, WRAP, 0);
       m.gap(footerHost, 10);
     }
+    if (imports != null) {
+      importButton = m.pill(ic_lock_fill, action, m.accent, m.onAccent, () -> {
+        if (imports.isEmpty() || !m.secure.unlocked) return;
+        closePickerOnly();
+        m.secure.move(new ArrayList<>(imports));
+      });
+      m.put(footerHost, importButton, 0, WRAP, 1);
+      updateImportCount();
+      return;
+    }
     if (!folder.equals(root) || allowRoot) {
       LinearLayout confirmBtn =
           m.pill(
@@ -640,6 +682,63 @@ final class Folders {
       confirmBtn.setContentDescription(action);
       m.put(footerHost, confirmBtn, 0, WRAP, 1);
     }
+  }
+
+  private void updateImportCount() {
+    importButton.setEnabled(!imports.isEmpty());
+    importButton.setAlpha(imports.isEmpty() ? .45f : 1f);
+    TextView label = (TextView) importButton.getChildAt(importButton.getChildCount() - 1);
+    label.setText(imports.isEmpty() ? action : "Move to Secure (" + imports.size() + ")");
+  }
+
+  private void importList(List<File> files, Set<File> dirs, int direction) {
+    listStage.removeAllViews();
+    if (files.isEmpty()) {
+      TextView empty = m.label("Empty folder", 15, m.sub, false);
+      empty.setGravity(Gravity.CENTER);
+      listStage.addView(empty);
+      return;
+    }
+    ListView list = new ListView(m);
+    list.setDivider(null);
+    list.setAdapter(new BaseAdapter() {
+      public int getCount() { return files.size(); }
+      public File getItem(int i) { return files.get(i); }
+      public long getItemId(int i) { return i; }
+
+      public View getView(int i, View reuse, ViewGroup parent) {
+        File f = getItem(i);
+        boolean dir = dirs.contains(f);
+        LinearLayout row = (LinearLayout) reuse;
+        if (row == null) {
+          row = m.row();
+          m.pad(row, 18, 3);
+          m.put(row, m.icon(ic_folder_fill, m.accent), 24, 24, 0);
+          m.put(row, m.one("", 15, m.fg, false), 0, WRAP, 1);
+          m.put(row, new CheckBox(m), 48, 48, 0);
+        }
+        ((ImageView) row.getChildAt(0)).setImageResource(dir ? ic_folder_fill : ic_article_fill);
+        TextView title = (TextView) row.getChildAt(1);
+        m.pad(title, 12, 0);
+        title.setText(f.getName());
+        CheckBox check = (CheckBox) row.getChildAt(2);
+        check.setButtonTintList(ColorStateList.valueOf(m.accent));
+        check.setContentDescription("Select " + f.getName());
+        check.setChecked(imports.contains(f));
+        check.setOnClickListener(v -> {
+          if (check.isChecked()) imports.add(f);
+          else imports.remove(f);
+          updateImportCount();
+        });
+        m.touch(row, 0, 18, () -> {
+          if (dir) navigateTo(f, 1, true);
+          else check.performClick();
+        });
+        return row;
+      }
+    });
+    listStage.addView(list, new FrameLayout.LayoutParams(MATCH, MATCH));
+    Motion.enter(list, direction * m.dp(22), 0);
   }
 
   private void swapModalFolderList(

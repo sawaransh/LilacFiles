@@ -756,8 +756,8 @@ final class Preferences {
               });
           m.hint(
               box,
-              "Secure stores separate copies in app-private storage and locks when you leave."
-                  + " Originals remain where they are.");
+              "Secure moves items out of shared storage and locks when you leave."
+                  + " Copy them out before uninstalling Lilac.");
           break;
         case 4:
           group("Theme");

@@ -18,7 +18,7 @@ final class SongEditor {
   final Song track;
   Dialog owner;
   LinearLayout box, save;
-  EditText title, artist, album, lyrics;
+  EditText title, artist, album, albumArtist, genre, lyrics;
   Bitmap selected;
   ImageView cover;
   boolean imageChanged, loading;
@@ -112,6 +112,8 @@ final class SongEditor {
     title = field("Title", track.title, false);
     artist = field("Artist", track.artist, false);
     album = field("Album", track.album, false);
+    albumArtist = field("Album Artist", track.albumArtist, false);
+    genre = field("Genre", track.genre, false);
     lyrics =
         field(
             "Embedded lyrics", track.source.equals("LRCLIB") ? track.lyrics.raw : track.raw, true);
@@ -182,6 +184,8 @@ final class SongEditor {
     String t = title.getText().toString().trim(),
         a = artist.getText().toString().trim(),
         record = album.getText().toString().trim(),
+        credit = albumArtist.getText().toString().trim(),
+        category = genre.getText().toString().trim(),
         words = lyrics.getText().toString();
     if (t.isEmpty()) {
       title.setError("Enter a title");
@@ -206,6 +210,8 @@ final class SongEditor {
                     t.equals(track.title) ? null : t,
                     a.equals(track.artist) ? null : a,
                     record.equals(track.album) ? null : record,
+                    credit.equals(track.albumArtist) ? null : credit,
+                    category.equals(track.genre) ? null : category,
                     words.equals(track.raw) ? null : words,
                     replace ? bytes.toByteArray() : null)
                 .save(track);

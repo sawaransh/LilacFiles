@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.0.4](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.4) · 2026-12-30
+
+### Private Secure Folder moves & viewer, SDR video transforms, audio tags, and player & gallery polish
+
+- **True private Secure Folder (`Secure`, `SecurePreview`, `Folders`):** Moving files or whole folders to **Secure** now moves originals out of shared storage into app-private storage without publishing private paths to MediaStore. Added a **Browse files** multi-select importer inside unlocked Secure, nested folder navigation, a **Move to Secure** shortcut in the folder picker and drag bar, and an isolated `FLAG_SECURE` private photo/video viewer that locks immediately when Lilac pauses.
+- **Photo & Video Editor upgrades (`PhotoEditor`, `VideoEditor`, `EditorPreview`, `VideoTransform`, `MediaEditors`):** Added **Hue** color-shift adjustment, moved **Flip H**, **Flip V**, and **Reset all** into the **Crop** strip, added installed external editor launchers under **More**, switched video preview to `TextureView` (`EditorPreview`) so live mirror, adjustment, and filter transforms render directly on video frames, and added a zero-dependency `MediaCodec` SDR H.264 video transform pipeline for exporting mirrored and hue-shifted clips alongside lossless remuxing.
+- **Music player, lyrics & audio tags (`MusicPlayer`, `LyricList`, `SongEditor`, `TagWriter`):** Added a smooth morphing minimize animation from the full-screen player into the floating mini-player capsule, pixel-accurate tapped-lyric scrolling with press feedback, and **Album Artist** + **Genre** tag editing across MP3 (ID3v2), FLAC, OGG, and Opus.
+- **Gallery & text editor polish (`GridMotion`, `DocumentActivity`, `AlbumRows`, `FileCell`, `DeleteBanner`):** Remember pinch-to-resize column counts independently for album cards vs. inside-album photo grids, insert literal tabs (`\t`) on `KEYCODE_TAB` in the text editor, keep inner album thumbnails sharp edge-to-edge with hardware outer-corner clipping and inset rounded selection cards, fold WhatsApp/Android clutter folders inline inside the scrollable albums view, and display file-action progress with a rightmost circular filling percentage ring on a full-stadium capsule.
+
 ## [3.0.0](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.0) · 2026-12-30
 
 ### Gallery-style albums, category folder view, and built-in Photo & Video editors

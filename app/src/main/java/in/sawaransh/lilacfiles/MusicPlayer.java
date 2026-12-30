@@ -210,12 +210,19 @@ final class MusicPlayer {
     Bitmap lastArt;
     int accent;
     android.animation.ValueAnimator fade;
+    android.animation.ValueAnimator collapse;
     boolean dragging;
     float startX, startY;
 
     Player(MusicService service) {
       s = service;
-      owner = m.dialog = new Dialog(m, android.R.style.Theme_Material_Light_NoActionBar);
+      owner = m.dialog = new Dialog(m, android.R.style.Theme_Material_Light_NoActionBar) {
+        @Override public void onBackPressed() { minimize(); }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent event) {
+          return collapse != null || super.dispatchTouchEvent(event);
+        }
+      };
       page = m.col();
       gradient =
           new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {m.raised, m.bg});
@@ -229,7 +236,7 @@ final class MusicPlayer {
           });
       header = m.add(page, m.row());
       m.pad(header, 14, 7);
-      m.tonalButton(header, ic_keyboard_arrow_down, "Minimize", m::close, false);
+      m.tonalButton(header, ic_keyboard_arrow_down, "Minimize", this::minimize, false);
       caption = m.put(header, m.one("Now playing", 15, m.fg, true), 0, WRAP, 1);
       caption.setGravity(Gravity.CENTER);
       m.tonalButton(header, ic_more_horiz, "Player options", this::options, false);
@@ -290,7 +297,7 @@ final class MusicPlayer {
               }
               if (v == cover && Math.abs(dy) > m.dp(72) && Math.abs(dy) > Math.abs(dx)) {
                 cancelTouch(v, e);
-                if (dy > 0) m.close();
+                if (dy > 0) minimize();
                 else toggleLyrics();
                 return true;
               }
@@ -378,11 +385,18 @@ final class MusicPlayer {
       m.put(bottom, new Space(m), 0, 1, 1);
       cloud = m.button(bottom, ic_cloud, "Online matching", this::online);
       Window w = owner.getWindow();
+      w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+      w.setWindowAnimations(0);
       w.setDecorFitsSystemWindows(false);
       owner.setContentView(page);
       w.setLayout(MATCH, MATCH);
       owner.setOnDismissListener(
           d -> {
+            if (collapse != null) {
+              collapse.removeAllListeners();
+              collapse.cancel();
+            }
             m.ui.removeCallbacks(this);
             if (player == this) {
               player = null;
@@ -396,7 +410,53 @@ final class MusicPlayer {
       m.systemBars(w);
       Motion.enter(page, 0, m.dp(20));
       if (Build.VERSION.SDK_INT >= 34)
-        Motion.predictive(owner.getOnBackInvokedDispatcher(), () -> page, m::close);
+        Motion.predictive(owner.getOnBackInvokedDispatcher(), () -> page, this::minimize);
+      else if (Build.VERSION.SDK_INT >= 33)
+        owner.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::minimize);
+    }
+
+    void minimize() {
+      if (collapse != null || m.dialog != owner) return;
+      if (!Motion.enabled() || m instanceof AttachmentPlayer || mini == null
+          || !mini.isShown() || mini.getHeight() == 0 || page.getHeight() == 0) {
+        m.close();
+        return;
+      }
+      // The dialog and footer have separate windows. Match their screen coordinates.
+      page.animate().cancel();
+      int[] from = new int[2], to = new int[2];
+      page.getLocationOnScreen(from);
+      mini.getLocationOnScreen(to);
+      int width = page.getWidth(), height = page.getHeight();
+      int dx = (width - mini.getWidth()) / 2, dy = (height - mini.getHeight()) / 2;
+      float startX = page.getTranslationX(), startY = page.getTranslationY();
+      collapse = android.animation.ValueAnimator.ofFloat(0, 1);
+      Rect bounds = new Rect(0, 0, width, height);
+      page.setOutlineProvider(new ViewOutlineProvider() {
+        @Override public void getOutline(View v, Outline outline) {
+          outline.setRoundRect(bounds, m.dp(31) * collapse.getAnimatedFraction());
+        }
+      });
+      page.setClipToOutline(true);
+      collapse.setDuration(310);
+      collapse.setInterpolator(new android.view.animation.PathInterpolator(.32f, 0, .18f, 1));
+      collapse.addUpdateListener(a -> {
+        float t = a.getAnimatedFraction();
+        int x = Math.round(dx * t), y = Math.round(dy * t);
+        bounds.set(x, y, width - x, height - y);
+        page.invalidateOutline();
+        page.setTranslationX(startX + (to[0] - from[0] - dx) * t);
+        page.setTranslationY(startY + (to[1] - from[1] - dy) * t);
+        float content = Math.max(0f, 1 - t * 1.45f);
+        for (int i = 0; i < page.getChildCount(); i++) page.getChildAt(i).setAlpha(content);
+        page.setAlpha(Math.min(1f, (1 - t) * 3f));
+      });
+      collapse.addListener(new android.animation.AnimatorListenerAdapter() {
+        @Override public void onAnimationEnd(android.animation.Animator animation) {
+          if (m.dialog == owner) m.close();
+        }
+      });
+      collapse.start();
     }
 
     void cancelTouch(View v, MotionEvent e) {

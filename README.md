@@ -74,7 +74,7 @@ Open two folders side by side, drag files between them and undo a move. You can 
 
 - **Home → Storage** lists [mounted SD cards and USB drives](docs/guide.md#sd-cards-and-usb-drives). Check used and total space, or star a drive to keep its shortcut when disconnected. You can also [pin a folder](docs/guide.md#connected-folders) from Termux or a cloud provider. Available actions depend on the provider.
 - **Bin** automatically removes items after 30 days by default. Change this in **Settings → Memory & Storage**. [How Bin cleanup works →](docs/guide.md#selection-and-gestures)
-- **Secure** keeps a separate copy behind your device credential. The original stays in place. Secure locks when the app pauses.
+- **Secure** moves files and folders into app-private storage. Unlock to view photos and videos privately or copy items back out. Secure locks when the app pauses.
 - **Backups** use Android’s file picker. Choose Google Drive or another destination in **Settings → Data & Backup**. Backups are unencrypted and exclude Secure and the Bin. [Backup and restore guide →](docs/guide.md#google-drive-backup-and-import)
 
 > [!IMPORTANT]

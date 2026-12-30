@@ -6,7 +6,11 @@ Home opens by default. **Internal storage** shows used, free and total space. Ta
 
 With **All files access**, windows at least 600 dp wide show a Home panel beside your files. Tap the panel’s top arrow to switch between labels and icons. Lilac saves your choice. On short landscape screens, open **More → Manage tabs** to switch folder tabs. In landscape windows at least 840 dp wide, Browse can open two folders side by side automatically. Use the split icon to switch back to one folder.
 
-Secure stores separate app-private copies. Your original stays where it was. Unlock with your device credential to copy files to a shared folder or remove them. Secure locks on pause. Clearing data or uninstalling Lilac removes these copies.
+**Secure** moves items out of shared storage. Select files or folders and drag them onto **Secure**, or tap **Move** and use the lock beside **New folder**. Confirm once for the selection. To start inside Secure, unlock it and tap **Browse files**. Tap a folder to open it or tick its checkbox to include the whole folder.
+
+Choose **View privately** on a photo or video to view it inside Secure. Unlocking does not publish it to the gallery. **Copy to folder…** creates a shared copy. Copies made by older versions, cloud backups and other duplicates may still exist outside Secure.
+
+Secure locks when Lilac pauses. It uses Android app-private storage and your device lock. **Copy out anything you need before uninstalling or clearing app data.**
 
 In **Settings → Privacy & Security → Secure Folder**, turn on biometric unlock and confirm your current screen lock. If prompted to enroll a biometric, return here after enrollment and enable the option. Your device PIN, pattern or password remains available as a fallback. **Set or change screen lock** changes the lock for the whole phone.
 
@@ -127,7 +131,7 @@ Tap a local APK to open Android’s installation prompt. Android may ask whether
 
 Images and Videos open newest first by modification time. Use the folder button to browse the corresponding folders. Tap a media tile to open it or hold to select. In the viewer, tap to hide controls, use the info button for dimensions and file details, or open the overflow menu for file operations.
 
-Tap the brush (**Edit a copy**) to choose an installed editor that supports the photo or video type. Lilac supplies read access to the file. Save a copy in the editor to keep your changes. If your editor only imports media through sharing, try **Share to another app**.
+Tap the brush to open Lilac’s editor. **Crop** includes Flip H, Flip V and Reset all. **Adjust → Hue** shifts colours. **Save Copy** leaves the original intact. For video, Hue and Flip require a compatible SDR decoder and H.264 encoder. **More** opens the original in a compatible installed editor. Save a copy first if you want to edit your changes in another app.
 
 Swipe between photos, double-tap or pinch to zoom, swipe up at normal zoom for details and down to return. Large images are sampled to fit a bounded memory budget. Animated formats show a still preview.
 
@@ -153,7 +157,7 @@ Tap the cloud in the player and choose **Enable automatic matching**. When lyric
 
 ### Edit a track
 
-Open **Player options → Edit track** for an MP3 with standard ID3v2.3 or v2.4 tags, an untagged MP3 or a FLAC file. Edit the title, artist, album, embedded lyrics or cover. Online matches appear in the editor for review. **Save** writes the displayed metadata into the file. Replacing artwork or embedded lyrics replaces all tags of that kind. A separate LRC file stays unchanged and still takes priority. New covers are stored as JPEG. Saving requires space for a temporary copy alongside the original. Unsupported tags or a changed file can prevent saving.
+Open **Player options → Edit track** for an MP3 with standard ID3v2.3 or v2.4 tags, an untagged MP3, FLAC, OGG or Opus file. Edit the title, artist, album, album artist, genre, embedded lyrics or cover. Online matches appear in the editor for review. **Save** writes the displayed metadata into the file. Replacing artwork or embedded lyrics replaces all tags of that kind. A separate LRC file stays unchanged and still takes priority. New covers are stored as JPEG. Saving requires space for a temporary copy alongside the original. Unsupported tags or a changed file can prevent saving.
 
 ## Selection and gestures
 

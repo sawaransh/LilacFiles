@@ -104,9 +104,9 @@ final class Deletion implements Runnable {
             Disk.safe(bin);
             if (privateCopy) {
               Disk.check(
-                  bin.equals(file.getParentFile()) && file.isFile(), "Private copy unavailable");
+                  !bin.equals(file) && Disk.inside(bin, file), "Private copy unavailable");
               Disk.safe(file);
-              Disk.check(file.delete(), "Cannot delete private copy");
+              Disk.erase(file);
               removed.add(file);
             } else if (permanent) {
               if (Disk.inside(bin, file)) {

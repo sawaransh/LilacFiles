@@ -26,8 +26,7 @@ import java.util.*;
 /**
  * Zero-dependency Video Editor styled dynamically with the user's active Lilac Files theme
  * (`m.bg`, `m.panel`, `m.raised`, `m.accent`, `m.onAccent`, `m.fg`, `m.sub`).
- * Uses fixed-height control tiers, a smooth sliding tab pill indicator, custom themed save
- * popover, in-place tool updates, and lossless MediaExtractor + MediaMuxer export.
+ * Remux unchanged frames and transcode only when a pixel transform is requested.
  */
 final class VideoEditor {
   private static final String[] MODE_TABS = {
@@ -69,7 +68,8 @@ final class VideoEditor {
     "White Point",
     "Warmth",
     "Color Tint",
-    "Highlights"
+    "Highlights",
+    "Hue"
   };
   private static final int[] ADJUST_ICONS = {
     ic_contrast,
@@ -79,7 +79,8 @@ final class VideoEditor {
     ic_visibility,
     ic_tune,
     ic_brush,
-    ic_image_fill
+    ic_image_fill,
+    ic_sync
   };
 
   private static final String[] FILTER_NAMES = {
@@ -90,8 +91,7 @@ final class VideoEditor {
   final File file;
   Dialog owner;
   FrameLayout overlayRoot;
-  View activePopover;
-  VideoView video;
+  EditorPreview video;
   MediaPlayer activePlayer;
   OverlayCanvas overlayView;
   LinearLayout tray;
@@ -121,6 +121,7 @@ final class VideoEditor {
   int drawColor = DRAW_COLORS[0];
   float drawStroke = 14f;
   final List<Stroke> strokes = new ArrayList<>();
+  boolean flipX, flipY;
   int adjustIndex = 0;
   final float[] adjustValues = new float[ADJUST_NAMES.length];
   int filterIndex = 0;
@@ -185,29 +186,16 @@ final class VideoEditor {
     saveCopy.setGravity(Gravity.CENTER);
     m.pad(saveCopy, 20, 0);
     saveCopy.setBackground(ripple(m.accent, 22));
-    saveCopy.setOnClickListener(v -> save(false));
+    saveCopy.setOnClickListener(v -> saveCopy());
     Motion.press(saveCopy, .96f);
     m.put(top, saveCopy, WRAP, 44, 0);
 
-    m.gap(top, 6);
-    ImageView moreSave =
-        circleButton(
-            top,
-            ic_arrow_drop_down,
-            "Save options",
-            m.accent,
-            m.onAccent,
-            44,
-            () -> {});
-    moreSave.setOnClickListener(v -> showSavePopover(moreSave));
-
     // Center video stage + crop/draw overlay
     FrameLayout stage = m.put(root, new FrameLayout(m), MATCH, 0, 1);
-    video = new VideoView(m);
-    stage.addView(video, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
+
     overlayView = new OverlayCanvas(m);
     stage.addView(overlayView, new FrameLayout.LayoutParams(MATCH, MATCH));
-    video.setVideoPath(file.getPath());
+
 
     // Bottom tray in active user theme
     tray = m.add(root, m.col());
@@ -280,6 +268,7 @@ final class VideoEditor {
       TextView tv = m.put(tabRow, m.one(MODE_TABS[i], 14, m.sub, true), WRAP, 38, 0);
       tv.setGravity(Gravity.CENTER);
       m.pad(tv, 16, 0);
+      tv.setContentDescription(MODE_TABS[i]);
       tv.setOnClickListener(v -> switchTab(idx));
       tabViews[i] = tv;
       if (i < MODE_TABS.length - 1) m.gap(tabRow, 4);
@@ -316,20 +305,23 @@ final class VideoEditor {
           }
         };
 
-    video.setOnPreparedListener(
+    video = new EditorPreview(m, file.getPath(),
         mp -> {
+          boolean firstLoad = activePlayer == null;
           activePlayer = mp;
           videoW = Math.max(1, mp.getVideoWidth());
           videoH = Math.max(1, mp.getVideoHeight());
           durationMs = Math.max(1000, mp.getDuration());
-          startMs = 0;
-          endMs = durationMs;
+          if (firstLoad) endMs = durationMs;
+          playBtn.setImageResource(ic_play_arrow);
           applyPlayerSettings();
           updateTrimRangeText();
           if (trimView != null) trimView.invalidate();
+          ui.removeCallbacks(tick);
           ui.post(tick);
         });
 
+    stage.addView(video, 0, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
     loadMetadataAndThumbs();
 
     Window w = owner.getWindow();
@@ -467,6 +459,7 @@ final class VideoEditor {
   }
 
   private void togglePlay() {
+    if (!video.ready()) return;
     if (video.isPlaying()) {
       video.pause();
       playBtn.setImageResource(ic_play_arrow);
@@ -525,129 +518,8 @@ final class VideoEditor {
     return m.put(parent, iv, sizeDp, sizeDp, 0);
   }
 
-  private void dismissPopover() {
-    if (activePopover == null) return;
-    final View v = activePopover;
-    activePopover = null;
-    v.animate()
-        .alpha(0f)
-        .setDuration(Motion.enabled() ? 130 : 0)
-        .withEndAction(() -> overlayRoot.removeView(v))
-        .start();
-  }
-
-  /** Custom Material 3 themed dropdown menu anchored beneath the Save Copy button. */
-  private void showSavePopover(View anchor) {
-    dismissPopover();
-    FrameLayout scrim = new FrameLayout(m);
-    scrim.setBackgroundColor(m.dark ? 0x38000000 : 0x1e000000);
-    scrim.setOnClickListener(v -> dismissPopover());
-
-    LinearLayout card = m.col();
-    GradientDrawable bg = m.shape(m.panel, 22);
-    bg.setStroke(Math.max(1, m.dp(1)), m.line);
-    card.setBackground(bg);
-    card.setElevation(m.dp(10));
-    card.setClipToOutline(true);
-    m.pad(card, 6, 6);
-
-    addPopoverOption(
-        card, ic_content_copy, "Save as copy", "Export trimmed clip", m.fg, () -> save(false));
-    addPopoverOption(
-        card,
-        ic_file_save,
-        "Overwrite original",
-        "Replace " + file.getName(),
-        m.fg,
-        this::confirmOverwrite);
-    View div = new View(m);
-    div.setBackgroundColor(m.line);
-    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(MATCH, 1);
-    dlp.setMargins(m.dp(12), m.dp(4), m.dp(12), m.dp(4));
-    card.addView(div, dlp);
-    addPopoverOption(
-        card, ic_reset_settings, "Reset all edits", "Revert every adjustment", m.fg, this::resetAll);
-
-    int[] loc = new int[2];
-    int[] rootLoc = new int[2];
-    anchor.getLocationInWindow(loc);
-    overlayRoot.getLocationInWindow(rootLoc);
-
-    FrameLayout.LayoutParams lp =
-        new FrameLayout.LayoutParams(m.dp(236), WRAP, Gravity.TOP | Gravity.END);
-    lp.topMargin = Math.max(m.dp(56), loc[1] - rootLoc[1] + anchor.getHeight() + m.dp(8));
-    lp.rightMargin = m.dp(14);
-    scrim.addView(card, lp);
-
-    overlayRoot.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
-    activePopover = scrim;
-
-    if (Motion.enabled()) {
-      scrim.setAlpha(0f);
-      scrim.animate().alpha(1f).setDuration(150).setInterpolator(Motion.EASE).start();
-      card.setPivotX(m.dp(220));
-      card.setPivotY(0f);
-      card.setScaleX(.88f);
-      card.setScaleY(.88f);
-      card.setTranslationY(-m.dp(6));
-      card.animate()
-          .scaleX(1f)
-          .scaleY(1f)
-          .translationY(0f)
-          .setDuration(180)
-          .setInterpolator(Motion.EASE)
-          .start();
-    }
-  }
-
-  private void addPopoverOption(
-      LinearLayout card,
-      int iconRes,
-      String title,
-      String subtitle,
-      int tint,
-      Runnable action) {
-    LinearLayout row = m.row();
-    row.setGravity(Gravity.CENTER_VERTICAL);
-    m.pad(row, 12, 10);
-    row.setBackground(ripple(Color.TRANSPARENT, 16));
-
-    FrameLayout badge = m.put(row, new FrameLayout(m), 34, 34, 0);
-    badge.setBackground(m.shape(m.raised, 12));
-    ImageView iv = m.icon(iconRes, m.accent);
-    badge.addView(iv, new FrameLayout.LayoutParams(m.dp(18), m.dp(18), Gravity.CENTER));
-
-    m.gap(row, 12);
-    LinearLayout col = m.put(row, m.col(), 0, WRAP, 1);
-    m.add(col, m.one(title, 14, tint, true));
-    if (subtitle != null) {
-      TextView sub = m.add(col, m.one(subtitle, 11, m.sub, false));
-      sub.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-    }
-
-    row.setOnClickListener(
-        v -> {
-          dismissPopover();
-          action.run();
-        });
-    card.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
-  }
-
-  private void confirmOverwrite() {
-    LinearLayout body = m.col();
-    m.add(body, m.one("Overwrite original?", 18, m.fg, true));
-    m.gap(body, 8);
-    m.add(
-        body,
-        m.label(
-            "This replaces " + file.getName() + " directly with the exported video.",
-            14,
-            m.sub,
-            false));
-    showM3Dialog(body, true, "Overwrite", () -> save(true));
-  }
-
   private void resetAll() {
+    flipX = flipY = false;
     rotateDeg = 0;
     video.setRotation(0);
     startMs = 0;
@@ -661,6 +533,7 @@ final class VideoEditor {
     strokes.clear();
     Arrays.fill(adjustValues, 0f);
     filterIndex = 0;
+    applyTransform();
     syncMuteButton();
     applyPlayerSettings();
     renderControls(0);
@@ -702,10 +575,8 @@ final class VideoEditor {
   }
 
   private void rebuildCropSubRow() {
-    subToolHost.removeAllViews();
     setSliderHint("Rotate: " + rotateDeg + "° · " + RATIO_LABELS[ratioIndex]);
-    LinearLayout row = m.add(subToolHost, m.row());
-    row.setGravity(Gravity.CENTER);
+    LinearLayout row = MediaEditors.strip(m, subToolHost);
     subAction(
         row,
         ic_rotate_right,
@@ -718,19 +589,17 @@ final class VideoEditor {
           overlayView.invalidate();
         });
     subAction(row, ic_crop_free, "Ratio", ratioIndex != 0, this::showRatioSheet);
-    subAction(
-        row,
-        ic_reset_settings,
-        "Reset",
-        false,
-        () -> {
-          rotateDeg = 0;
-          video.setRotation(0);
-          ratioIndex = 0;
-          cropNorm.set(0f, 0f, 1f, 1f);
-          rebuildCropSubRow();
-          overlayView.invalidate();
-        });
+    subAction(row, ic_swap_horiz, "Flip H", flipX, () -> {
+      flipX = !flipX;
+      applyTransform();
+      rebuildCropSubRow();
+    });
+    subAction(row, ic_swap_vert, "Flip V", flipY, () -> {
+      flipY = !flipY;
+      applyTransform();
+      rebuildCropSubRow();
+    });
+    subAction(row, ic_reset_settings, "Reset all", false, this::resetAll);
   }
 
   private void showRatioSheet() {
@@ -1114,6 +983,7 @@ final class VideoEditor {
             norm,
             v -> {
               adjustValues[adjustIndex] = (v - 0.5f) * 2f;
+              applyTransform();
               overlayView.invalidate();
             },
             null);
@@ -1209,6 +1079,7 @@ final class VideoEditor {
           v -> {
             filterIndex = idx;
             syncChips.run();
+            applyTransform();
             overlayView.invalidate();
           });
       Motion.press(chip, .95f);
@@ -1229,6 +1100,7 @@ final class VideoEditor {
         () -> {
           filterIndex = 0;
           syncChips.run();
+          applyTransform();
           overlayView.invalidate();
         });
     m.gap(bar, 10);
@@ -1245,12 +1117,112 @@ final class VideoEditor {
     m.put(bar, selected, WRAP, 44, 0);
   }
 
+  private boolean hasColorChanges() {
+    if (filterIndex != 0) return true;
+    for (float v : adjustValues) {
+      if (Math.abs(v) > 0.001f) return true;
+    }
+    return false;
+  }
+
+  private ColorMatrix buildColorMatrix() {
+    float contrast = 1f + adjustValues[0] * 0.7f;
+    float brightness = adjustValues[1] * 110f;
+    float saturation = Math.max(0f, 1f + adjustValues[2]);
+    float blackPoint = adjustValues[3] * 45f;
+    float whitePoint = 1f + adjustValues[4] * 0.45f;
+    float warmth = adjustValues[5] * 28f;
+    float tint = adjustValues[6] * 24f;
+    float highlights = adjustValues[7] * 0.3f;
+
+    ColorMatrix cm = new ColorMatrix();
+    cm.setSaturation(saturation);
+    if (adjustValues[8] != 0) cm.postConcat(MediaEditors.hue(adjustValues[8]));
+
+    float c = Math.max(0.15f, contrast * whitePoint + highlights);
+    float t = (-0.5f * c + 0.5f) * 255f + brightness - blackPoint;
+    cm.postConcat(
+        new ColorMatrix(
+            new float[] {
+              c, 0, 0, 0, t + warmth + tint * 0.4f,
+              0, c, 0, 0, t - tint * 0.5f,
+              0, 0, c, 0, t - warmth + tint * 0.4f,
+              0, 0, 0, 1, 0
+            }));
+
+    if (filterIndex == 1) {
+      ColorMatrix v = new ColorMatrix();
+      v.setSaturation(1.38f);
+      cm.postConcat(v);
+    } else if (filterIndex == 2) {
+      cm.postConcat(
+          new ColorMatrix(
+              new float[] {
+                1.08f, 0, 0, 0, 14,
+                0, 1.02f, 0, 0, 4,
+                0, 0, 0.90f, 0, -10,
+                0, 0, 0, 1, 0
+              }));
+    } else if (filterIndex == 3) {
+      cm.postConcat(
+          new ColorMatrix(
+              new float[] {
+                0.92f, 0, 0, 0, -8,
+                0, 1.01f, 0, 0, 2,
+                0, 0, 1.12f, 0, 14,
+                0, 0, 0, 1, 0
+              }));
+    } else if (filterIndex == 4) {
+      ColorMatrix bw = new ColorMatrix();
+      bw.setSaturation(0f);
+      cm.postConcat(bw);
+    } else if (filterIndex == 5) {
+      ColorMatrix bw = new ColorMatrix();
+      bw.setSaturation(0f);
+      cm.postConcat(bw);
+      cm.postConcat(
+          new ColorMatrix(
+              new float[] {
+                1.35f, 0, 0, 0, -40,
+                0, 1.35f, 0, 0, -40,
+                0, 0, 1.35f, 0, -40,
+                0, 0, 0, 1, 0
+              }));
+    } else if (filterIndex == 6) {
+      cm.postConcat(
+          new ColorMatrix(
+              new float[] {
+                0.88f, 0, 0, 0, 22,
+                0, 0.88f, 0, 0, 22,
+                0, 0, 0.92f, 0, 26,
+                0, 0, 0, 1, 0
+              }));
+    } else if (filterIndex == 7) {
+      cm.postConcat(
+          new ColorMatrix(
+              new float[] {
+                0.393f, 0.769f, 0.189f, 0, 0,
+                0.349f, 0.686f, 0.168f, 0, 0,
+                0.272f, 0.534f, 0.131f, 0, 0,
+                0, 0, 0, 1, 0
+              }));
+    }
+    return cm;
+  }
+
+  private void applyTransform() {
+    video.setScaleX(flipX ? -1f : 1f);
+    video.setScaleY(flipY ? -1f : 1f);
+    Paint paint = new Paint();
+    if (hasColorChanges()) {
+      paint.setColorFilter(new ColorMatrixColorFilter(buildColorMatrix()));
+    }
+    video.setLayerPaint(paint);
+  }
+
   private void renderMoreTools() {
-    setSliderHint("Export & reset options");
-    LinearLayout row = m.add(subToolHost, m.row());
-    row.setGravity(Gravity.CENTER);
-    subAction(row, ic_reset_settings, "Reset All", false, this::resetAll);
-    subAction(row, ic_file_save, "Overwrite", false, this::confirmOverwrite);
+    setSliderHint("Open original with");
+    MediaEditors.editors(m, file, subToolHost, () -> { if (video.isPlaying()) togglePlay(); });
   }
 
   private void subAction(
@@ -1269,103 +1241,44 @@ final class VideoEditor {
     lbl.setGravity(Gravity.CENTER);
     lbl.setEllipsize(TextUtils.TruncateAt.END);
     m.add(item, lbl);
+    item.setContentDescription(label);
+    item.setSelected(active);
     item.setOnClickListener(v -> click.run());
     Motion.press(item, .94f);
-    m.put(parent, item, 0, WRAP, 1);
+    if (tab == 0) m.put(parent, item, 74, WRAP, 0);
+    else m.put(parent, item, 0, WRAP, 1);
   }
 
-  private void save(boolean overwrite) {
+  private void saveCopy() {
+    if (!video.ready()) {
+      m.toast("Wait for a playable video before saving");
+      return;
+    }
     if (owner != null) owner.dismiss();
     final long startUs = startMs * 1000L;
     final long endUs = endMs * 1000L;
     final boolean dropAudio = muteAudio;
     final int rot = rotateDeg;
+    final boolean mirrorX = flipX, mirrorY = flipY;
+    final float hue = adjustValues[8];
     final File folder = file.getParentFile();
 
     m.transfer(
-        overwrite ? "Saving video" : "Exporting video",
+        "Exporting video",
         () -> {
           String baseName = file.getName();
           int dot = baseName.lastIndexOf('.');
           if (dot > 0) baseName = baseName.substring(0, dot);
           File tempDest = Disk.unique(folder, baseName + " edited.mp4");
+          Disk.check(tempDest.createNewFile(), "Choose another output name");
 
-          MediaExtractor extractor = new MediaExtractor();
-          MediaMuxer muxer = null;
-          boolean ok = false;
-          try {
-            extractor.setDataSource(file.getPath());
-            muxer = new MediaMuxer(tempDest.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            int trackCount = extractor.getTrackCount();
-            Map<Integer, Integer> indexMap = new HashMap<>();
-            int maxBuf = 1024 * 1024;
-            int sourceRotation = 0;
-
-            for (int i = 0; i < trackCount; i++) {
-              MediaFormat format = extractor.getTrackFormat(i);
-              String mime = format.getString(MediaFormat.KEY_MIME);
-              if (mime == null) continue;
-              boolean isVideo = mime.startsWith("video/");
-              boolean isAudio = mime.startsWith("audio/");
-              if (!isVideo && (!isAudio || dropAudio)) continue;
-              if (isVideo && format.containsKey(MediaFormat.KEY_ROTATION)) {
-                sourceRotation = format.getInteger(MediaFormat.KEY_ROTATION);
-              }
-              if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
-                maxBuf = Math.max(maxBuf, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
-              }
-              extractor.selectTrack(i);
-              indexMap.put(i, muxer.addTrack(format));
-            }
-            Disk.check(!indexMap.isEmpty(), "No supported video/audio tracks found");
-            muxer.setOrientationHint((sourceRotation + rot) % 360);
-            muxer.start();
-
-            ByteBuffer buffer = ByteBuffer.allocate(maxBuf);
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-
-            while (true) {
-              Disk.checkpoint(0);
-              info.offset = 0;
-              info.size = extractor.readSampleData(buffer, 0);
-              if (info.size < 0) break;
-              long sampleTimeUs = extractor.getSampleTime();
-              if (endUs > 0 && sampleTimeUs > endUs) break;
-              if (sampleTimeUs >= startUs) {
-                info.presentationTimeUs = sampleTimeUs - startUs;
-                info.flags = extractor.getSampleFlags();
-                int trackIdx = extractor.getSampleTrackIndex();
-                Integer dstTrack = indexMap.get(trackIdx);
-                if (dstTrack != null) muxer.writeSampleData(dstTrack, buffer, info);
-              }
-              extractor.advance();
-            }
-            ok = true;
-          } finally {
-            try {
-              extractor.release();
-            } catch (Exception ignored) {
-            }
-            if (muxer != null) {
-              try {
-                muxer.stop();
-              } catch (Exception ignored) {
-              }
-              try {
-                muxer.release();
-              } catch (Exception ignored) {
-              }
-            }
-            if (!ok && tempDest.exists()) tempDest.delete();
+          if (mirrorX || mirrorY || hue != 0) {
+            VideoTransform.export(file, tempDest, startUs, endUs, dropAudio, rot, mirrorX, mirrorY,
+                hue, targetFps, targetBitrate);
+          } else {
+            remux(tempDest, startUs, endUs, dropAudio, rot);
           }
-
           File dest = tempDest;
-          if (overwrite) {
-            Disk.check(tempDest.renameTo(file), "Could not overwrite original video");
-            dest = file;
-          }
-
           try {
             MediaScannerConnection.scanFile(
                 m.getApplicationContext(), new String[] {dest.getPath()}, null, null);
@@ -1374,6 +1287,79 @@ final class VideoEditor {
           return "Saved " + dest.getName();
         },
         () -> m.reveal(folder));
+  }
+
+  private void remux(File tempDest, long startUs, long endUs, boolean dropAudio, int rot)
+      throws IOException {
+    MediaExtractor extractor = new MediaExtractor();
+    MediaMuxer muxer = null;
+    boolean ok = false;
+    try {
+      extractor.setDataSource(file.getPath());
+      muxer = new MediaMuxer(tempDest.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+      int trackCount = extractor.getTrackCount();
+      Map<Integer, Integer> indexMap = new HashMap<>();
+      int maxBuf = 1024 * 1024;
+      int sourceRotation = 0;
+
+      for (int i = 0; i < trackCount; i++) {
+        MediaFormat format = extractor.getTrackFormat(i);
+        String mime = format.getString(MediaFormat.KEY_MIME);
+        if (mime == null) continue;
+        boolean isVideo = mime.startsWith("video/");
+        boolean isAudio = mime.startsWith("audio/");
+        if (!isVideo && (!isAudio || dropAudio)) continue;
+        if (isVideo && format.containsKey(MediaFormat.KEY_ROTATION)) {
+          sourceRotation = format.getInteger(MediaFormat.KEY_ROTATION);
+        }
+        if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+          maxBuf = Math.max(maxBuf, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
+        }
+        extractor.selectTrack(i);
+        indexMap.put(i, muxer.addTrack(format));
+      }
+      Disk.check(!indexMap.isEmpty(), "No supported video/audio tracks found");
+      muxer.setOrientationHint((sourceRotation + rot) % 360);
+      muxer.start();
+
+      ByteBuffer buffer = ByteBuffer.allocate(maxBuf);
+      MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+      extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+
+      while (true) {
+        Disk.checkpoint(0);
+        info.offset = 0;
+        info.size = extractor.readSampleData(buffer, 0);
+        if (info.size < 0) break;
+        long sampleTimeUs = extractor.getSampleTime();
+        if (endUs > 0 && sampleTimeUs > endUs) break;
+        if (sampleTimeUs >= startUs) {
+          info.presentationTimeUs = sampleTimeUs - startUs;
+          info.flags = extractor.getSampleFlags();
+          int trackIdx = extractor.getSampleTrackIndex();
+          Integer dstTrack = indexMap.get(trackIdx);
+          if (dstTrack != null) muxer.writeSampleData(dstTrack, buffer, info);
+        }
+        extractor.advance();
+      }
+      ok = true;
+    } finally {
+      try {
+        extractor.release();
+      } catch (Exception ignored) {
+      }
+      if (muxer != null) {
+        try {
+          muxer.stop();
+        } catch (Exception ignored) {
+        }
+        try {
+          muxer.release();
+        } catch (Exception ignored) {
+        }
+      }
+      if (!ok && tempDest.exists()) tempDest.delete();
+    }
   }
 
   /** Horizontal tab row that smoothly glides the active `m.accent` pill indicator between tabs. */

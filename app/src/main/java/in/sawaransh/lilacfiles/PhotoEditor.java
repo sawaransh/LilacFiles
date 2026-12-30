@@ -22,7 +22,7 @@ import java.util.*;
  * Offline, zero-dependency Photo Editor styled dynamically with the user's active Lilac Files
  * theme (`m.bg`, `m.panel`, `m.raised`, `m.accent`, `m.onAccent`, `m.fg`, `m.sub`).
  * Uses fixed-height control tiers, a sliding tab pill indicator, in-place sub-tool updates,
- * smooth slider interpolation, and a custom themed save popover for zero-jitter transitions.
+ * smooth slider interpolation, and non-destructive exports.
  */
 final class PhotoEditor {
   private static final int[] DRAW_COLORS = {
@@ -50,7 +50,8 @@ final class PhotoEditor {
     "White Point",
     "Warmth",
     "Color Tint",
-    "Highlights"
+    "Highlights",
+    "Hue"
   };
   private static final int[] ADJUST_ICONS = {
     ic_contrast,
@@ -60,7 +61,8 @@ final class PhotoEditor {
     ic_visibility,
     ic_tune,
     ic_brush,
-    ic_image_fill
+    ic_image_fill,
+    ic_sync
   };
 
   private static final String[] FILTER_NAMES = {
@@ -72,7 +74,6 @@ final class PhotoEditor {
   Dialog owner;
   Bitmap source;
   FrameLayout overlayRoot;
-  View activePopover;
   EditorCanvas canvasView;
   LinearLayout tray;
   FrameLayout sliderHost;
@@ -192,21 +193,9 @@ final class PhotoEditor {
     saveCopy.setGravity(Gravity.CENTER);
     m.pad(saveCopy, 20, 0);
     saveCopy.setBackground(ripple(m.accent, 22));
-    saveCopy.setOnClickListener(v -> save(false));
+    saveCopy.setOnClickListener(v -> saveCopy());
     Motion.press(saveCopy, .96f);
     m.put(top, saveCopy, WRAP, 44, 0);
-
-    m.gap(top, 6);
-    ImageView moreSave =
-        circleButton(
-            top,
-            ic_arrow_drop_down,
-            "Save options",
-            m.accent,
-            m.onAccent,
-            44,
-            () -> {});
-    moreSave.setOnClickListener(v -> showSavePopover(moreSave));
 
     // Interactive preview canvas
     canvasView = new EditorCanvas(m);
@@ -239,6 +228,7 @@ final class PhotoEditor {
       TextView tv = m.put(tabRow, m.one(MODE_TABS[i], 14, m.sub, true), WRAP, 38, 0);
       tv.setGravity(Gravity.CENTER);
       m.pad(tv, 16, 0);
+      tv.setContentDescription(MODE_TABS[i]);
       tv.setOnClickListener(v -> switchTab(idx));
       tabViews[i] = tv;
       if (i < MODE_TABS.length - 1) m.gap(tabRow, 4);
@@ -343,175 +333,13 @@ final class PhotoEditor {
     return m.put(parent, iv, sizeDp, sizeDp, 0);
   }
 
-  private void dismissPopover() {
-    if (activePopover == null) return;
-    final View v = activePopover;
-    activePopover = null;
-    v.animate()
-        .alpha(0f)
-        .setDuration(Motion.enabled() ? 130 : 0)
-        .withEndAction(() -> overlayRoot.removeView(v))
-        .start();
-  }
-
-  /** Custom Material 3 themed dropdown menu anchored beneath the Save Copy button. */
-  private void showSavePopover(View anchor) {
-    dismissPopover();
-    FrameLayout scrim = new FrameLayout(m);
-    scrim.setBackgroundColor(m.dark ? 0x38000000 : 0x1e000000);
-    scrim.setOnClickListener(v -> dismissPopover());
-
-    LinearLayout card = m.col();
-    GradientDrawable bg = m.shape(m.panel, 22);
-    bg.setStroke(Math.max(1, m.dp(1)), m.line);
-    card.setBackground(bg);
-    card.setElevation(m.dp(10));
-    card.setClipToOutline(true);
-    m.pad(card, 6, 6);
-
-    addPopoverOption(
-        card,
-        ic_content_copy,
-        "Save as copy",
-        "Keep original untouched",
-        m.fg,
-        () -> save(false));
-    addPopoverOption(
-        card,
-        ic_file_save,
-        "Overwrite original",
-        "Replace " + file.getName(),
-        m.fg,
-        this::confirmOverwrite);
-    View div = new View(m);
-    div.setBackgroundColor(m.line);
-    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(MATCH, 1);
-    dlp.setMargins(m.dp(12), m.dp(4), m.dp(12), m.dp(4));
-    card.addView(div, dlp);
-    addPopoverOption(
-        card,
-        ic_reset_settings,
-        "Reset all edits",
-        "Revert every adjustment",
-        m.fg,
-        this::resetAll);
-
-    int[] loc = new int[2];
-    int[] rootLoc = new int[2];
-    anchor.getLocationInWindow(loc);
-    overlayRoot.getLocationInWindow(rootLoc);
-
-    FrameLayout.LayoutParams lp =
-        new FrameLayout.LayoutParams(m.dp(236), WRAP, Gravity.TOP | Gravity.END);
-    lp.topMargin = Math.max(m.dp(56), loc[1] - rootLoc[1] + anchor.getHeight() + m.dp(8));
-    lp.rightMargin = m.dp(14);
-    scrim.addView(card, lp);
-
-    overlayRoot.addView(scrim, new FrameLayout.LayoutParams(MATCH, MATCH));
-    activePopover = scrim;
-
-    if (Motion.enabled()) {
-      scrim.setAlpha(0f);
-      scrim.animate().alpha(1f).setDuration(150).setInterpolator(Motion.EASE).start();
-      card.setPivotX(m.dp(220));
-      card.setPivotY(0f);
-      card.setScaleX(.88f);
-      card.setScaleY(.88f);
-      card.setTranslationY(-m.dp(6));
-      card.animate()
-          .scaleX(1f)
-          .scaleY(1f)
-          .translationY(0f)
-          .setDuration(180)
-          .setInterpolator(Motion.EASE)
-          .start();
-    }
-  }
-
-  private void addPopoverOption(
-      LinearLayout card,
-      int iconRes,
-      String title,
-      String subtitle,
-      int tint,
-      Runnable action) {
-    LinearLayout row = m.row();
-    row.setGravity(Gravity.CENTER_VERTICAL);
-    m.pad(row, 12, 10);
-    row.setBackground(ripple(Color.TRANSPARENT, 16));
-
-    FrameLayout badge = m.put(row, new FrameLayout(m), 34, 34, 0);
-    badge.setBackground(m.shape(m.raised, 12));
-    ImageView iv = m.icon(iconRes, m.accent);
-    badge.addView(iv, new FrameLayout.LayoutParams(m.dp(18), m.dp(18), Gravity.CENTER));
-
-    m.gap(row, 12);
-    LinearLayout col = m.put(row, m.col(), 0, WRAP, 1);
-    m.add(col, m.one(title, 14, tint, true));
-    if (subtitle != null) {
-      TextView sub = m.add(col, m.one(subtitle, 11, m.sub, false));
-      sub.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-    }
-
-    row.setOnClickListener(
-        v -> {
-          dismissPopover();
-          action.run();
-        });
-    card.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
-  }
-
-  private void confirmOverwrite() {
-    Dialog d = new Dialog(m);
-    LinearLayout card = m.col();
-    GradientDrawable bg = m.shape(m.panel, 24);
-    bg.setStroke(Math.max(1, m.dp(1)), m.line);
-    card.setBackground(bg);
-    m.pad(card, 22, 20);
-    m.add(card, m.one("Overwrite original?", 18, m.fg, true));
-    m.gap(card, 8);
-    m.add(
-        card,
-        m.label(
-            "This replaces " + file.getName() + " directly with your edited photo.",
-            14,
-            m.sub,
-            false));
-    m.gap(card, 18);
-    LinearLayout actions = m.add(card, m.row());
-    actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-    TextView cancel = m.one("Cancel", 14, m.fg, true);
-    cancel.setGravity(Gravity.CENTER);
-    m.pad(cancel, 18, 0);
-    cancel.setBackground(ripple(m.raised, 20));
-    cancel.setOnClickListener(v -> d.dismiss());
-    m.put(actions, cancel, WRAP, 40, 0);
-    m.gap(actions, 8);
-    TextView confirm = m.one("Overwrite", 14, m.onAccent, true);
-    confirm.setGravity(Gravity.CENTER);
-    m.pad(confirm, 20, 0);
-    confirm.setBackground(ripple(m.accent, 20));
-    confirm.setOnClickListener(
-        v -> {
-          d.dismiss();
-          save(true);
-        });
-    m.put(actions, confirm, WRAP, 40, 0);
-    d.setContentView(card);
-    if (d.getWindow() != null) {
-      d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-      d.getWindow().setLayout(m.dp(324), WRAP);
-    }
-    d.show();
-    Motion.enter(card, 0, m.dp(10));
-  }
-
   private void resetAll() {
     rotation = 0;
     flipX = flipY = false;
     cropScale = 1f;
     cropNorm.set(0f, 0f, 1f, 1f);
     cropAspect = 0f;
+    showCropRatioBar = showCropScaleSlider = false;
     strokes.clear();
     Arrays.fill(adjustValues, 0f);
     filterIndex = 0;
@@ -545,65 +373,11 @@ final class PhotoEditor {
 
   private void renderCropTools() {
     renderCropTopSlot();
-    LinearLayout row = m.add(subToolHost, m.row());
-    row.setGravity(Gravity.CENTER);
-    subAction(
-        row,
-        ic_rotate_right,
-        "Rotate",
-        rotation != 0,
-        () -> {
-          rotation = (rotation + 90) % 360;
-          renderCropToolsSubOnly();
-          canvasView.invalidate();
-        });
-    subAction(
-        row,
-        ic_crop_free,
-        "Ratio",
-        showCropRatioBar || cropAspect > 0f,
-        () -> {
-          showCropRatioBar = !showCropRatioBar;
-          showCropScaleSlider = false;
-          renderCropTopSlot();
-          animateSectionSwap(sliderHost, 1);
-          renderCropToolsSubOnly();
-        });
-    subAction(
-        row,
-        ic_zoom_in,
-        "Scale",
-        showCropScaleSlider || cropScale > 1.01f,
-        () -> {
-          showCropScaleSlider = !showCropScaleSlider;
-          showCropRatioBar = false;
-          renderCropTopSlot();
-          animateSectionSwap(sliderHost, 1);
-          renderCropToolsSubOnly();
-        });
-    subAction(
-        row,
-        ic_reset_settings,
-        "Reset",
-        false,
-        () -> {
-          rotation = 0;
-          flipX = flipY = false;
-          cropScale = 1f;
-          cropNorm.set(0f, 0f, 1f, 1f);
-          cropAspect = 0f;
-          showCropScaleSlider = false;
-          showCropRatioBar = false;
-          renderCropTopSlot();
-          renderCropToolsSubOnly();
-          canvasView.invalidate();
-        });
+    renderCropToolsSubOnly();
   }
 
   private void renderCropToolsSubOnly() {
-    subToolHost.removeAllViews();
-    LinearLayout row = m.add(subToolHost, m.row());
-    row.setGravity(Gravity.CENTER);
+    LinearLayout row = MediaEditors.strip(m, subToolHost);
     subAction(
         row,
         ic_rotate_right,
@@ -638,23 +412,17 @@ final class PhotoEditor {
           animateSectionSwap(sliderHost, 1);
           renderCropToolsSubOnly();
         });
-    subAction(
-        row,
-        ic_reset_settings,
-        "Reset",
-        false,
-        () -> {
-          rotation = 0;
-          flipX = flipY = false;
-          cropScale = 1f;
-          cropNorm.set(0f, 0f, 1f, 1f);
-          cropAspect = 0f;
-          showCropScaleSlider = false;
-          showCropRatioBar = false;
-          renderCropTopSlot();
-          renderCropToolsSubOnly();
-          canvasView.invalidate();
-        });
+    subAction(row, ic_swap_horiz, "Flip H", flipX, () -> {
+      flipX = !flipX;
+      canvasView.invalidate();
+      renderCropToolsSubOnly();
+    });
+    subAction(row, ic_swap_vert, "Flip V", flipY, () -> {
+      flipY = !flipY;
+      canvasView.invalidate();
+      renderCropToolsSubOnly();
+    });
+    subAction(row, ic_reset_settings, "Reset all", false, this::resetAll);
   }
 
   private void renderCropTopSlot() {
@@ -952,36 +720,8 @@ final class PhotoEditor {
   }
 
   private void renderMoreTools() {
-    setSliderHint("Transform & file options");
-    rebuildMoreSubRow();
-  }
-
-  private void rebuildMoreSubRow() {
-    subToolHost.removeAllViews();
-    LinearLayout row = m.add(subToolHost, m.row());
-    row.setGravity(Gravity.CENTER);
-    subAction(
-        row,
-        ic_swap_horiz,
-        "Flip H",
-        flipX,
-        () -> {
-          flipX = !flipX;
-          rebuildMoreSubRow();
-          canvasView.invalidate();
-        });
-    subAction(
-        row,
-        ic_swap_vert,
-        "Flip V",
-        flipY,
-        () -> {
-          flipY = !flipY;
-          rebuildMoreSubRow();
-          canvasView.invalidate();
-        });
-    subAction(row, ic_reset_settings, "Reset All", false, this::resetAll);
-    subAction(row, ic_file_save, "Overwrite", false, this::confirmOverwrite);
+    setSliderHint("Open original with");
+    MediaEditors.editors(m, file, subToolHost, () -> {});
   }
 
   private void subAction(
@@ -1000,9 +740,11 @@ final class PhotoEditor {
     lbl.setGravity(Gravity.CENTER);
     lbl.setEllipsize(TextUtils.TruncateAt.END);
     m.add(item, lbl);
+    item.setContentDescription(label);
+    item.setSelected(active);
     item.setOnClickListener(v -> click.run());
     Motion.press(item, .94f);
-    m.put(parent, item, 0, WRAP, 1);
+    m.put(parent, item, 74, WRAP, 0);
   }
 
   private void applyAspectPreset(float aspect) {
@@ -1037,6 +779,7 @@ final class PhotoEditor {
 
     ColorMatrix cm = new ColorMatrix();
     cm.setSaturation(saturation);
+    if (adjustValues[8] != 0) cm.postConcat(MediaEditors.hue(adjustValues[8]));
 
     float c = Math.max(0.15f, contrast * whitePoint + highlights);
     float t = (-0.5f * c + 0.5f) * 255f + brightness - blackPoint;
@@ -1109,7 +852,7 @@ final class PhotoEditor {
     return cm;
   }
 
-  private void save(boolean overwrite) {
+  private void saveCopy() {
     if (owner != null) owner.dismiss();
     final int rot = rotation;
     final boolean fx = flipX, fy = flipY;
@@ -1121,7 +864,7 @@ final class PhotoEditor {
     final File folder = file.getParentFile();
 
     m.transfer(
-        overwrite ? "Saving photo" : "Saving copy",
+        "Saving copy",
         () -> {
           Bitmap full = decodeEditable(file, 4096);
           Disk.check(full != null, "Unable to decode original image");
@@ -1196,17 +939,16 @@ final class PhotoEditor {
                         ? Bitmap.CompressFormat.WEBP_LOSSY
                         : Bitmap.CompressFormat.JPEG;
             String outExt = ext.equals("png") ? "png" : ext.equals("webp") ? "webp" : "jpg";
-            File dest;
-            if (overwrite) {
-              dest = file;
-            } else {
-              String baseName = file.getName();
-              int dot = baseName.lastIndexOf('.');
-              if (dot > 0) baseName = baseName.substring(0, dot);
-              dest = Disk.unique(folder, baseName + " edited." + outExt);
-            }
+            String baseName = file.getName();
+            int dot = baseName.lastIndexOf('.');
+            if (dot > 0) baseName = baseName.substring(0, dot);
+            File dest = Disk.unique(folder, baseName + " edited." + outExt);
+            Disk.check(dest.createNewFile(), "Choose another output name");
             try (OutputStream out = new FileOutputStream(dest)) {
               Disk.check(output.compress(fmt, 92, out), "Failed to save edited photo");
+            } catch (IOException | RuntimeException error) {
+              dest.delete();
+              throw error;
             } finally {
               output.recycle();
             }

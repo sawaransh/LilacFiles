@@ -54,6 +54,7 @@ final class DragMenu {
     LinearLayout bar = m.add(panel, m.row());
     target(bar, "Locations", () -> null, () -> show(0), null);
     target(bar, "Up", this::parent, null, null);
+    target(bar, "Secure", () -> null, null, () -> m.secure.move(batch.files));
     target(bar, "Drop here", () -> m.page == 1 ? m.dir : null, null, null);
 
     FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
@@ -148,24 +149,12 @@ final class DragMenu {
       File f = entries.get(i);
       target(row, folders.get(f), () -> f, null, null);
     }
-    // Special non-moving drop destinations: Starred & Secure folder
+    // Keep Secure visible on the main drag bar while browsing locations.
     LinearLayout special = m.add(places, m.row());
     target(special, "Starred", () -> null, null, () -> m.star(batch.files));
-    target(special, "Secure", () -> null, null, this::copyToSecure);
     row = m.add(places, m.row());
     if (entries.size() > count) target(row, "More", () -> null, () -> show(page + 1), null);
     target(row, "Hide locations", () -> null, () -> places.setVisibility(View.GONE), null);
-  }
-
-  private void copyToSecure() {
-    int copied = 0;
-    for (File f : batch.files) {
-      if (f != null && f.isFile() && m.valid(f)) {
-        m.secure.copy(f);
-        copied++;
-      }
-    }
-    if (copied == 0) m.toast("Select files to copy to Secure");
   }
 
   void target(

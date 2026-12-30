@@ -19,9 +19,14 @@ final class MediaUpdates {
   }
 
   void publish(Context context) {
+    publish(context, true);
+  }
+
+  // Moves into private storage must only notify Android about the former public paths.
+  void publish(Context context, boolean includeDestination) {
     if (changes.isEmpty()) return;
     Context app = context.getApplicationContext();
-    worker.execute(() -> batches(paths -> {
+    worker.execute(() -> batches(includeDestination, paths -> {
       try {
         MediaScannerConnection.scanFile(app, paths, null, null);
       } catch (RuntimeException unavailable) {
@@ -32,6 +37,10 @@ final class MediaUpdates {
   }
 
   void batches(Consumer<String[]> scan) {
+    batches(true, scan);
+  }
+
+  void batches(boolean includeDestination, Consumer<String[]> scan) {
     List<String> paths = new ArrayList<>(128);
     for (Map.Entry<File, File> change : changes.entrySet()) {
       File old = change.getValue();
@@ -42,7 +51,7 @@ final class MediaUpdates {
             if (attrs.isRegularFile()) {
               // The old filename matters too, especially across volumes and after undo.
               if (old != null) paths.add(old.toPath().resolve(target.relativize(file)).toString());
-              paths.add(file.toString());
+              if (includeDestination) paths.add(file.toString());
               if (paths.size() >= 128) flush(paths, scan);
             }
             return FileVisitResult.CONTINUE;

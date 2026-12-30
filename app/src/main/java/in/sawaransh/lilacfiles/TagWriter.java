@@ -8,16 +8,34 @@ import java.util.*;
 
 /** Stream audio unchanged into a sibling file. Only replace after a complete write. */
 final class TagWriter {
-  final String title, artist, album, lyrics;
+  final String title, artist, album, albumArtist, genre, lyrics;
   final byte[] picture; // null keeps existing art, empty clears it
   static final int MAX = 16 * 1024 * 1024;
 
   TagWriter(String title, String artist, String album, String lyrics, byte[] picture) {
+    this(title, artist, album, null, null, lyrics, picture);
+  }
+
+  TagWriter(String title, String artist, String album, String albumArtist, String genre,
+      String lyrics, byte[] picture) {
+    this.albumArtist = albumArtist;
+    this.genre = genre;
     this.title = title;
     this.artist = artist;
     this.album = album;
     this.lyrics = lyrics;
     this.picture = picture;
+  }
+
+  private boolean replaceCategory(String key) {
+    return (albumArtist != null && (key.equals("ALBUMARTIST") || key.equals("ALBUM ARTIST")
+        || key.equals("ALBUM_ARTIST"))) || (genre != null && key.equals("GENRE"));
+  }
+
+  private void addCategories(List<byte[]> comments) {
+    if (albumArtist != null && !albumArtist.isEmpty())
+      comments.add(("ALBUMARTIST=" + albumArtist).getBytes(UTF_8));
+    if (genre != null && !genre.isEmpty()) comments.add(("GENRE=" + genre).getBytes(UTF_8));
   }
 
   void save(Song song) throws IOException {
@@ -122,6 +140,8 @@ final class TagWriter {
         if ((title != null && id.equals("TIT2"))
             || (artist != null && id.equals("TPE1"))
             || (album != null && id.equals("TALB"))
+            || (albumArtist != null && id.equals("TPE2"))
+            || (genre != null && id.equals("TCON"))
             || (id.equals("USLT") && lyrics != null)
             || (id.equals("APIC") && picture != null)) continue;
         tags.write(name);
@@ -136,6 +156,8 @@ final class TagWriter {
     if (title != null) text(tags, "TIT2", title, v);
     if (artist != null) text(tags, "TPE1", artist, v);
     if (album != null) text(tags, "TALB", album, v);
+    if (albumArtist != null) text(tags, "TPE2", albumArtist, v);
+    if (genre != null) text(tags, "TCON", genre, v);
     if (lyrics != null) text(tags, "USLT", lyrics, v);
     if (picture != null && picture.length > 0) {
       ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -194,6 +216,7 @@ final class TagWriter {
           if ((title != null && key.equals("TITLE"))
               || (artist != null && key.equals("ARTIST"))
               || (album != null && key.equals("ALBUM"))
+              || replaceCategory(key)
               || lyrics != null && (key.equals("LYRICS") || key.equals("UNSYNCEDLYRICS"))) continue;
           comments.add(value);
         }
@@ -220,6 +243,7 @@ final class TagWriter {
     if (title != null) comments.add(("TITLE=" + title).getBytes(UTF_8));
     if (artist != null && !artist.isEmpty()) comments.add(("ARTIST=" + artist).getBytes(UTF_8));
     if (album != null && !album.isEmpty()) comments.add(("ALBUM=" + album).getBytes(UTF_8));
+    addCategories(comments);
     if (lyrics != null && !lyrics.isEmpty()) comments.add(("LYRICS=" + lyrics).getBytes(UTF_8));
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     DataOutputStream tags = new DataOutputStream(bytes);
@@ -328,12 +352,14 @@ final class TagWriter {
       if ((title != null && key.equals("TITLE"))
           || (artist != null && key.equals("ARTIST"))
           || (album != null && key.equals("ALBUM"))
+          || replaceCategory(key)
           || (lyrics != null && (key.equals("LYRICS") || key.equals("UNSYNCEDLYRICS")))) continue;
       comments.add(value);
     }
     if (title != null) comments.add(("TITLE=" + title).getBytes(UTF_8));
     if (artist != null && !artist.isEmpty()) comments.add(("ARTIST=" + artist).getBytes(UTF_8));
     if (album != null && !album.isEmpty()) comments.add(("ALBUM=" + album).getBytes(UTF_8));
+    addCategories(comments);
     if (lyrics != null && !lyrics.isEmpty()) comments.add(("LYRICS=" + lyrics).getBytes(UTF_8));
 
     ByteArrayOutputStream raw = new ByteArrayOutputStream();

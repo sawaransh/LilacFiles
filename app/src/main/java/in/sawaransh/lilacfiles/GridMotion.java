@@ -32,7 +32,12 @@ final class GridMotion {
     return connected == null && m.gallery();
   }
 
+  boolean albumGrid() {
+    return gallery() && m.categoryFolders() && m.albumDir == null;
+  }
+
   String key() {
+    if (albumGrid()) return "albumColumns";
     return gallery() ? "photoColumns" : "fileColumns";
   }
 
@@ -44,6 +49,7 @@ final class GridMotion {
   int columns(int width) {
     int normal = Math.max(2, width / 126);
     if (connected == null && m.navx.dual()) return normal;
+    if (albumGrid()) normal = Math.max(2, Math.min(4, width / 160));
     return Math.max(2, Math.min(maximum(), m.prefs.getInt(key(), normal)));
   }
 
