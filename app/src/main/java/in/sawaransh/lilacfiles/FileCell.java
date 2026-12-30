@@ -6,6 +6,7 @@ import static in.sawaransh.lilacfiles.R.drawable.*;
 import android.animation.ValueAnimator;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.drawable.*;
 import android.text.TextUtils;
 import android.text.format.DateUtils;
@@ -15,20 +16,30 @@ import java.io.File;
 
 /**
  * A recyclable file row or tile. Selection never replaces the thumbnail or changes row geometry.
+ * Inside an album (`galleryGrid`), inner thumbnail tiles stay razor-sharp edge-to-edge while only
+ * the album grid's outer corners are clipped; selecting an item smoothly insets and rounds the
+ * photo inside an accent-tinted frame with a high-contrast badge.
  */
 final class FileCell extends LinearLayout {
   final Main m;
   final boolean tile, secondary, selectable;
   final ImageView image, mark;
   final TextView name, detail;
+  private final int baseRadiusDp;
   private final GradientDrawable surface;
+  private final GradientDrawable rippleMask;
+  private final LinearLayout desc;
   private final View iconGap;
   private ValueAnimator highlight;
+  private ValueAnimator radiusAnim;
   private java.util.concurrent.Future<?> thumbnail;
   private int fill;
   private int previewKind = -1;
   private long previewModified, previewLength;
   private boolean picking, checked, folder;
+  private boolean galleryGrid;
+  private boolean cornerTL, cornerTR, cornerBR, cornerBL;
+  private float imageRadiusPx;
   File file;
   String details;
   int metadataRevision, listRevision;
@@ -42,14 +53,13 @@ final class FileCell extends LinearLayout {
     setOrientation(tile ? VERTICAL : HORIZONTAL);
     setGravity(tile ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
     m.pad(this, tile ? 6 : 12, tile ? 10 : 8);
-    int radius = m.page == 0 ? 24 : tile ? 22 : 16;
-    surface = m.shape(m.panel, radius);
+    baseRadiusDp = m.page == 0 ? 24 : tile ? 22 : 16;
+    surface = m.shape(m.panel, baseRadiusDp);
+    rippleMask = m.shape(Color.WHITE, baseRadiusDp);
     setBackground(surface);
     setForeground(
         new RippleDrawable(
-            ColorStateList.valueOf(m.dark ? 0x26ffffff : 0x18000000),
-            null,
-            m.shape(Color.WHITE, radius)));
+            ColorStateList.valueOf(m.dark ? 0x26ffffff : 0x18000000), null, rippleMask));
 
     image = new ImageView(m);
     mark = new ImageView(m);
@@ -58,26 +68,63 @@ final class FileCell extends LinearLayout {
         (v, l, t, r, b, ol, ot, or, ob) -> {
           if (previewKind >= 0 && (r - l != or - ol || b - t != ob - ot)) requestPreview();
         });
+    image.setOutlineProvider(
+        new ViewOutlineProvider() {
+          @Override
+          public void getOutline(View view, Outline outline) {
+            int w = view.getWidth(), h = view.getHeight();
+            if (w <= 0 || h <= 0) return;
+            if (galleryGrid) {
+              if (imageRadiusPx <= 0.5f) outline.setRect(0, 0, w, h);
+              else outline.setRoundRect(0, 0, w, h, imageRadiusPx);
+              return;
+            }
+            Drawable bg = view.getBackground();
+            if (bg != null) bg.getOutline(outline);
+            else outline.setRect(0, 0, w, h);
+          }
+        });
+
     if (tile) {
+      setOutlineProvider(
+          new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+              int w = view.getWidth(), h = view.getHeight();
+              if (w <= 0 || h <= 0) return;
+              if (!galleryGrid) {
+                outline.setRoundRect(0, 0, w, h, m.dp(baseRadiusDp));
+                return;
+              }
+              if (!cornerTL && !cornerTR && !cornerBR && !cornerBL) {
+                outline.setRect(0, 0, w, h);
+                return;
+              }
+              int ir = m.dp(20);
+              int l = (cornerTL || cornerBL) ? 0 : -ir;
+              int t = (cornerTL || cornerTR) ? 0 : -ir;
+              int r = (cornerTR || cornerBR) ? w : w + ir;
+              int b = (cornerBL || cornerBR) ? h : h + ir;
+              outline.setRoundRect(l, t, r, b, ir);
+            }
+          });
       setClipToOutline(true);
       m.pad(this, 0, 0);
-      PreviewFrame top = m.add(this, new PreviewFrame(m, gallery && m.category == 1));
+      // Match video tile aspect ratio identically with photos.
+      PreviewFrame top = m.add(this, new PreviewFrame(m, false));
       top.addView(image, new FrameLayout.LayoutParams(m.dp(70), m.dp(70), Gravity.CENTER));
       FrameLayout.LayoutParams badge =
           new FrameLayout.LayoutParams(m.dp(26), m.dp(26), Gravity.TOP | Gravity.END);
-      badge.topMargin = m.dp(6);
-      badge.setMarginEnd(m.dp(6));
+      badge.topMargin = m.dp(7);
+      badge.setMarginEnd(m.dp(7));
       top.addView(mark, badge);
       mark.setBackground(m.shape(m.panel, 13));
-    } else m.put(this, image, 44, 44, 0);
-    iconGap =
-        m.put(
-            this,
-            new View(m),
-            tile ? 0 : 11,
-            tile ? (gallery ? 4 : 4) : 0,
-            0);
-    LinearLayout desc = tile ? m.add(this, m.col()) : m.put(this, m.col(), 0, WRAP, 1);
+    } else {
+      m.put(this, image, 44, 44, 0);
+    }
+
+    iconGap = m.put(this, new View(m), tile ? 0 : 11, tile ? 4 : 0, 0);
+    desc = tile ? m.add(this, m.col()) : m.put(this, m.col(), 0, WRAP, 1);
     name = m.add(desc, m.one("", tile ? 13 : 16, m.fg, true));
     name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
     if (tile) name.setAutoSizeTextTypeUniformWithConfiguration(11, 13, 1, 2);
@@ -157,7 +204,8 @@ final class FileCell extends LinearLayout {
       if (bound == null) return true;
       try {
         java.nio.file.attribute.BasicFileAttributes attrs =
-            java.nio.file.Files.readAttributes(bound.toPath(), java.nio.file.attribute.BasicFileAttributes.class);
+            java.nio.file.Files.readAttributes(
+                bound.toPath(), java.nio.file.attribute.BasicFileAttributes.class);
         return attrs.lastModifiedTime().toMillis() != modified
             || attrs.isDirectory() != directory
             || (!directory && attrs.size() != length);
@@ -199,7 +247,6 @@ final class FileCell extends LinearLayout {
           DateUtils.formatDateTime(
               m, modified, DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
       if (m.page == 5 && f.getParentFile() != null) {
-        // Distinguish same-named hits without adding another line to each result.
         if (SearchControls.sortMode(m) % 4 == 1) details = date;
         details += "  ·  " + m.volumes.relative(f.getParentFile());
         detail.setEllipsize(TextUtils.TruncateAt.MIDDLE);
@@ -209,7 +256,7 @@ final class FileCell extends LinearLayout {
     image.animate().cancel();
     image.setAlpha(1f);
     image.setTag(null);
-    image.setClipToOutline(false);
+    image.setClipToOutline(galleryGrid);
     image.setScaleType(ImageView.ScaleType.FIT_CENTER);
     image.setImageResource(folder ? ic_folder_fill : FileIcons.symbol(f, m.symbols[k]));
     image.setColorFilter(folder ? m.accent : m.tints[k]);
@@ -237,19 +284,18 @@ final class FileCell extends LinearLayout {
     }
     image.setBackground(
         tile && previewKind >= 0
-            ? m.shape(m.pastels[k], 18)
+            ? m.shape(m.pastels[k], galleryGrid ? 0 : 18)
             : folder
                 ? null
-                : m.shape(m.pastels[k], tile ? 22 : 14));
+                : m.shape(m.pastels[k], tile ? (galleryGrid ? 0 : 22) : 14));
     if (tile && previewKind >= 0) {
-      image.setClipToOutline(!(m.page == 4 && m.albumDir != null));
+      image.setClipToOutline(true);
     }
     int inset = folder ? 2 : tile ? 15 : 10;
     m.pad(image, inset, inset);
     updateMetadata();
     if (previewKind >= 0 && (!tile || image.getWidth() > 0 || k == 2)) requestPreview();
-    if (k == 5 && m.page != 3)
-      thumbnail = FileIcons.apk(m, image, f, modified, length);
+    if (k == 5 && m.page != 3) thumbnail = FileIcons.apk(m, image, f, modified, length);
     setTag(R.id.drag_destination, null);
     if (selectable && m.page != 3 && folder) m.navx.drop(this, f);
     picking = !m.selecting; // Force a complete reset when a recycled view changes files.
@@ -282,6 +328,33 @@ final class FileCell extends LinearLayout {
     detail.setTextColor(tags.isEmpty() ? m.sub : m.accent);
   }
 
+  private void styleTileMark(boolean activePicking, boolean activePicked) {
+    if (!tile) return;
+    if (!activePicking) return;
+    if (galleryGrid) {
+      if (activePicked) {
+        GradientDrawable badgeBg = m.shape(m.accent, 13);
+        badgeBg.setStroke(Math.max(1, m.dp(1.5f)), m.panel);
+        mark.setBackground(badgeBg);
+        int p = m.dp(5);
+        mark.setPadding(p, p, p, p);
+        mark.setImageResource(ic_check);
+        mark.setColorFilter(m.onAccent);
+      } else {
+        GradientDrawable ringBg = m.shape(0x4a000000, 13);
+        ringBg.setStroke(Math.max(1, m.dp(1.6f)), 0xddffffff);
+        mark.setBackground(ringBg);
+        mark.setPadding(0, 0, 0, 0);
+        mark.setImageDrawable(null);
+      }
+    } else {
+      mark.setBackground(m.shape(m.panel, 13));
+      mark.setPadding(0, 0, 0, 0);
+      mark.setImageResource(activePicked ? ic_check_circle_fill : ic_radio_button_unchecked);
+      mark.setColorFilter(activePicked ? m.accent : m.sub);
+    }
+  }
+
   void updateSelection(boolean animate) {
     boolean picked = m.selected.contains(file);
     if (picking == m.selecting && checked == picked) return;
@@ -309,10 +382,14 @@ final class FileCell extends LinearLayout {
     } else {
       mark.setAlpha(1f);
       mark.setVisibility(tile && !picking ? INVISIBLE : VISIBLE);
-      mark.setImageResource(
-          !picking ? ic_more_vert : picked ? ic_check_circle_fill : ic_radio_button_unchecked);
-      mark.setColorFilter(picked ? m.accent : m.sub);
-      if (!tile) mark.setContentDescription(picking ? action : "Options for " + file.getName());
+      if (tile) {
+        styleTileMark(picking, picked);
+      } else {
+        mark.setImageResource(
+            !picking ? ic_more_vert : picked ? ic_check_circle_fill : ic_radio_button_unchecked);
+        mark.setColorFilter(picked ? m.accent : m.sub);
+        mark.setContentDescription(picking ? action : "Options for " + file.getName());
+      }
       if (moving) {
         mark.setScaleX(picked ? .58f : .82f);
         mark.setScaleY(mark.getScaleX());
@@ -327,41 +404,81 @@ final class FileCell extends LinearLayout {
         mark.setScaleY(1);
       }
     }
+
     image.animate().cancel();
-    float factor = picked ? (tile ? .81f : .9f) : 1f;
+    float factor = picked ? (tile ? (galleryGrid ? .85f : .81f) : .9f) : 1f;
     if (moving) {
       image
           .animate()
           .scaleX(factor)
           .scaleY(factor)
-          .setDuration(picked ? 150 : 185)
+          .setDuration(picked ? 155 : 185)
           .setInterpolator(Motion.EASE)
           .start();
     } else {
       image.setScaleX(factor);
       image.setScaleY(factor);
     }
-    if (highlight != null) highlight.cancel();
-    int target = picked ? (tile ? m.blend(m.panel, m.accent, .42f) : m.chip) : m.panel;
-    if (moving && fill != target) {
 
+    if (galleryGrid) {
+      if (radiusAnim != null) radiusAnim.cancel();
+      float targetR = picked ? m.dp(14) : 0f;
+      if (moving && Math.abs(imageRadiusPx - targetR) > 0.5f) {
+        radiusAnim = ValueAnimator.ofFloat(imageRadiusPx, targetR);
+        radiusAnim.setDuration(picked ? 155 : 185);
+        radiusAnim.setInterpolator(Motion.EASE);
+        radiusAnim.addUpdateListener(
+            a -> {
+              imageRadiusPx = (float) a.getAnimatedValue();
+              image.invalidateOutline();
+            });
+        radiusAnim.start();
+      } else {
+        imageRadiusPx = targetR;
+        image.invalidateOutline();
+      }
+    }
+
+    if (highlight != null) highlight.cancel();
+    int target = picked ? (tile ? m.blend(m.panel, m.accent, .38f) : m.chip) : m.panel;
+    if (moving && fill != target) {
       highlight = ValueAnimator.ofArgb(fill, target);
       highlight.setInterpolator(Motion.EASE);
       highlight.setDuration(145);
       highlight.addUpdateListener(a -> surface.setColor(fill = (int) a.getAnimatedValue()));
       highlight.start();
-    } else surface.setColor(fill = target);
+    } else {
+      surface.setColor(fill = target);
+    }
   }
 
-  void setGalleryCorners(boolean tl, boolean tr, boolean br, boolean bl) {
-    float r = m.dp(20);
-    surface.setCornerRadii(
-        new float[] {
-          tl ? r : 0, tl ? r : 0,
-          tr ? r : 0, tr ? r : 0,
-          br ? r : 0, br ? r : 0,
-          bl ? r : 0, bl ? r : 0
-        });
-    invalidateOutline();
+  void setGalleryCorners(boolean insideAlbum, boolean tl, boolean tr, boolean br, boolean bl) {
+    boolean changed =
+        galleryGrid != insideAlbum
+            || cornerTL != tl
+            || cornerTR != tr
+            || cornerBR != br
+            || cornerBL != bl;
+    galleryGrid = insideAlbum;
+    cornerTL = tl;
+    cornerTR = tr;
+    cornerBR = br;
+    cornerBL = bl;
+    if (insideAlbum) {
+      desc.setVisibility(GONE);
+      iconGap.setVisibility(GONE);
+      surface.setCornerRadius(0);
+      rippleMask.setCornerRadius(0);
+      if (!checked) imageRadiusPx = 0f;
+    } else if (tile) {
+      desc.setVisibility(VISIBLE);
+      iconGap.setVisibility(VISIBLE);
+      surface.setCornerRadius(m.dp(baseRadiusDp));
+      rippleMask.setCornerRadius(m.dp(baseRadiusDp));
+    }
+    if (changed) {
+      invalidateOutline();
+      image.invalidateOutline();
+    }
   }
 }

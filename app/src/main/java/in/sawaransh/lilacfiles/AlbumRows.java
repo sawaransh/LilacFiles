@@ -528,7 +528,7 @@ final class AlbumRows extends BaseAdapter {
               ColorStateList.valueOf(m.dark ? 0x26ffffff : 0x18000000),
               null,
               m.shape(Color.WHITE, 22)));
-      FrameLayout frame = m.add(card, new PreviewFrame(m, category == 1));
+      FrameLayout frame = m.add(card, new PreviewFrame(m, false));
       preview = new ImageView(m);
       preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
       frame.addView(preview, new FrameLayout.LayoutParams(MATCH, MATCH));

@@ -5879,6 +5879,37 @@ public class RunTest {
     Assert.assertEquals(2, m.listView.getCount());
     FileCell galleryItem = (FileCell) m.listView.getAdapter().getView(0, null, m.listView);
     Assert.assertEquals(View.GONE, galleryItem.name.getParent() instanceof View ? ((View) galleryItem.name.getParent()).getVisibility() : View.VISIBLE);
+    galleryItem.measure(
+        View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+    galleryItem.layout(0, 0, galleryItem.getMeasuredWidth(), galleryItem.getMeasuredHeight());
+    int photoItemHeight = galleryItem.getMeasuredHeight();
+
+    // Unselected thumbnail inside album has 0dp inner outline while outer corner has 20dp outline
+    android.graphics.Outline imgOut = new android.graphics.Outline();
+    galleryItem.image.getOutlineProvider().getOutline(galleryItem.image, imgOut);
+    Assert.assertEquals(0f, imgOut.getRadius(), 0.01f);
+    android.graphics.Outline cellOut = new android.graphics.Outline();
+    galleryItem.getOutlineProvider().getOutline(galleryItem, cellOut);
+    Assert.assertEquals((float) m.dp(20), cellOut.getRadius(), 0.5f);
+
+    // Selecting rounds the inner thumbnail preview cleanly
+    m.toggle(galleryItem.file);
+    galleryItem.updateSelection(false);
+    android.graphics.Outline selOut = new android.graphics.Outline();
+    galleryItem.image.getOutlineProvider().getOutline(galleryItem.image, selOut);
+    Assert.assertEquals((float) m.dp(14), selOut.getRadius(), 0.5f);
+    m.clearSelection();
+
+    // Videos section matches Photos aspect ratio
+    m.category = 1;
+    FileCell videoTile = new FileCell(m, true, false);
+    videoTile.setGalleryCorners(true, false, false, false, false);
+    videoTile.measure(
+        View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+    Assert.assertEquals(photoItemHeight, videoTile.getMeasuredHeight());
+    m.category = 0;
 
     // Back returns to Albums grid instead of jumping out
     m.back();
@@ -5916,6 +5947,75 @@ public class RunTest {
     idle();
     Assert.assertTrue(m.showClutterAlbums);
     Assert.assertEquals(4, m.listView.getCount()); // 2 main + 1 toggle + 1 expanded clutter album (.Statuses)
+  }
+
+  @Test
+  public void photoAndVideoEditorsOpenAndSwitchTabsWithoutCrashing() throws Exception {
+    Main m = start();
+    File img = new File(m.root, "sample.png");
+    Bitmap bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+    bmp.eraseColor(Color.MAGENTA);
+    try (FileOutputStream out = new FileOutputStream(img)) {
+      bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+    bmp.recycle();
+
+    // Open image in MediaStage and tap the paint brush ("Edit") button
+    m.open(img, null);
+    idle();
+    Assert.assertTrue(m.dialog instanceof MediaStage);
+    MediaStage stage = (MediaStage) m.dialog;
+    View brushBtn = action(stage.root, "Edit");
+    Assert.assertNotNull(brushBtn);
+    brushBtn.performClick();
+    for (int i = 0; i < 40 && org.robolectric.shadows.ShadowDialog.getLatestDialog() == stage; i++) {
+      Thread.sleep(25);
+      idle();
+    }
+    android.app.Dialog photoDialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    Assert.assertNotNull(photoDialog);
+    Assert.assertNotSame(stage, photoDialog);
+    Assert.assertTrue(photoDialog.isShowing());
+    View decor = photoDialog.getWindow().getDecorView();
+    decor.measure(
+        View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(2260, View.MeasureSpec.EXACTLY));
+    decor.layout(0, 0, 1080, 2260);
+    Bitmap canvasBmp = Bitmap.createBitmap(1080, 2260, Bitmap.Config.ARGB_8888);
+    decor.draw(new Canvas(canvasBmp));
+    for (String tabName : new String[] {"Draw", "Adjust", "Filters", "More", "Crop"}) {
+      View t = action(decor, tabName);
+      if (t != null) t.performClick();
+      idle();
+      decor.measure(
+          View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+          View.MeasureSpec.makeMeasureSpec(2260, View.MeasureSpec.EXACTLY));
+      decor.layout(0, 0, 1080, 2260);
+      decor.draw(new Canvas(canvasBmp));
+    }
+    View saveOpts = action(decor, "Save options");
+    Assert.assertNotNull(saveOpts);
+    saveOpts.performClick();
+    idle();
+    photoDialog.dismiss();
+    stage.dismiss();
+
+    File vid = new File(m.root, "sample.mp4");
+    java.nio.file.Files.writeString(vid.toPath(), "fake-mp4");
+    VideoEditor.open(m, vid);
+    m.images.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    android.app.Dialog videoDialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    Assert.assertNotNull(videoDialog);
+    Assert.assertTrue(videoDialog.isShowing());
+    View vDecor = videoDialog.getWindow().getDecorView();
+    vDecor.measure(
+        View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(2260, View.MeasureSpec.EXACTLY));
+    vDecor.layout(0, 0, 1080, 2260);
+    vDecor.draw(new Canvas(canvasBmp));
+    videoDialog.dismiss();
+    canvasBmp.recycle();
   }
 
   @Test

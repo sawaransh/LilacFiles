@@ -333,15 +333,10 @@ final class VideoEditor {
     loadMetadataAndThumbs();
 
     Window w = owner.getWindow();
-    w.setDecorFitsSystemWindows(false);
-    w.setBackgroundDrawable(new ColorDrawable(m.bg));
-    w.setLayout(MATCH, MATCH);
-    WindowInsetsController ic = w.getInsetsController();
-    if (ic != null) {
-      int lightBars =
-          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-      ic.setSystemBarsAppearance(m.dark ? 0 : lightBars, lightBars);
+    if (w != null) {
+      w.setDecorFitsSystemWindows(false);
+      w.setBackgroundDrawable(new ColorDrawable(m.bg));
+      w.setLayout(MATCH, MATCH);
     }
     owner.setContentView(overlayRoot);
     owner.setOnDismissListener(
@@ -359,6 +354,17 @@ final class VideoEditor {
           }
         });
     owner.show();
+    if (w != null) {
+      w.setLayout(MATCH, MATCH);
+      WindowInsetsController ic = w.getInsetsController();
+      if (ic != null) {
+        int lightBars =
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        ic.setSystemBarsAppearance(m.dark ? 0 : lightBars, lightBars);
+      }
+      w.setNavigationBarContrastEnforced(false);
+    }
     Motion.enter(root, 0, m.dp(18));
   }
 
