@@ -53,8 +53,8 @@ final class SongEditor {
       m.toast("Track details are still loading");
       return;
     }
-    if (!Disk.ext(track.file).matches("mp3|flac")) {
-      m.toast("Editing is available for MP3 and FLAC");
+    if (!Disk.ext(track.file).matches("mp3|flac|ogg|opus")) {
+      m.toast("Editing is available for MP3, FLAC, OGG, and OPUS");
       return;
     }
     owner = new Dialog(m, android.R.style.Theme_Material_Light_NoActionBar);

@@ -1060,6 +1060,17 @@ final class Preferences {
 
   void recolor() {
     int[] old = palette(), past = m.pastels, tints = m.tints;
+    int oldBg = m.bg;
+    boolean animate = Motion.enabled() && m.frame != null && m.frame.isLaidOut();
+    if (animate) {
+      android.transition.Fade fade = new android.transition.Fade();
+      fade.setDuration(240);
+      fade.setInterpolator(Motion.EASE);
+      android.transition.TransitionManager.beginDelayedTransition(m.frame, fade);
+      if (sc != null && sc.getParent() instanceof ViewGroup) {
+        android.transition.TransitionManager.beginDelayedTransition((ViewGroup) sc.getParent(), fade);
+      }
+    }
     m.colors();
     m.side.bind();
     if (panel != null) panel.bind();
@@ -1080,7 +1091,22 @@ final class Preferences {
       m.homeTheme = m.homePalette();
       if (m.storageCard != null) m.styleStorage();
     }
-    m.frame.setBackgroundColor(m.bg);
+    if (animate && oldBg != m.bg) {
+      android.animation.ValueAnimator bgAnim = android.animation.ValueAnimator.ofArgb(oldBg, m.bg);
+      bgAnim.setDuration(240);
+      bgAnim.setInterpolator(Motion.EASE);
+      bgAnim.addUpdateListener(
+          a -> {
+            int c = (int) a.getAnimatedValue();
+            m.frame.setBackgroundColor(c);
+            if (m.frame.getParent() instanceof View) ((View) m.frame.getParent()).setBackgroundColor(c);
+            if (sc != null && sc.getParent() instanceof View)
+              ((View) sc.getParent()).setBackgroundColor(c);
+          });
+      bgAnim.start();
+    } else {
+      m.frame.setBackgroundColor(m.bg);
+    }
     m.updateFooter(false);
     show(4);
   }

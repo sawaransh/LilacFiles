@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.7.3](https://github.com/sawaransh/LilacFiles/releases/tag/v2.7.3) · 2026-12-30
+
+### Clean native progress banner, drag bar positioning, Starred/Secure drops, lyrics & theme polish
+
+- **Clean native progress banner:** Rebuilt the delete and transfer banner to match Lilac's minimal Material 3 capsule style (`chip` surface, uniform `24dp` rounding, clean typography, and rounded `6dp` progress bar—no nested badge boxes or harsh outlines).
+- **Drag bar & drop outline fixes:** Positioned the drag bar cleanly above the bottom navigation dock with matching pill rounding, inset drop target outlines inside row bounds so left/right borders never clip, enabled dropping into empty space inside a folder, and added **Starred** (star without moving) and **Secure** (copy to Secure without deleting originals) drop destinations.
+- **Music player & metadata (#64):** Added smooth crossfade/scale/slide animations when expanding and minimizing lyrics, added **OGG & OPUS** tag/lyrics reading and writing alongside MP3 and FLAC, and polished background media notification controls for lock screen and compact media surfaces.
+- **Smooth UI transitions (#66):** Added animated background color and fade transitions when switching themes, and smooth `ChangeBounds` + `Fade` transitions when entering or exiting dual-pane mode.
+
 ## [2.7.2](https://github.com/sawaransh/LilacFiles/releases/tag/v2.7.2) · 2026-12-30
 
 ### Drag-and-drop move fix, redesigned progress banner and folder picker stability

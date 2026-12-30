@@ -413,19 +413,26 @@ public class MusicService extends Service {
     session.setMetadata(
         new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, song.title)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, song.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, song.subtitle())
             .putString(MediaMetadata.METADATA_KEY_ALBUM, song.album)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION, song.album)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, duration)
             .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, image)
             .build());
     state(position());
-    Notification notification =
+    Notification.Builder builder =
         new Notification.Builder(this, "music")
             .setSmallIcon(ic_music_note_fill)
             .setContentTitle(song.title)
             .setContentText(song.subtitle())
             .setLargeIcon(image)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setColorized(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
             .setContentIntent(openIntent())
             .setDeleteIntent(action("stop"))
             .setOngoing(playing)
@@ -437,8 +444,9 @@ public class MusicService extends Service {
             .setStyle(
                 new Notification.MediaStyle()
                     .setMediaSession(session.getSessionToken())
-                    .setShowActionsInCompactView(0, 1, 2))
-            .build();
+                    .setShowActionsInCompactView(0, 1, 2));
+    if (song.album != null && !song.album.isEmpty()) builder.setSubText(song.album);
+    Notification notification = builder.build();
     startForeground(NOTICE, notification);
     notifyViews();
   }

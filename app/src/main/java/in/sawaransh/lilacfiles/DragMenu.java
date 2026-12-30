@@ -1,11 +1,10 @@
 package in.sawaransh.lilacfiles;
 
 import static in.sawaransh.lilacfiles.Main.*;
-import static in.sawaransh.lilacfiles.R.drawable.*;
 
-import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.view.*;
 import android.widget.*;
 import java.io.File;
@@ -24,12 +23,19 @@ final class DragMenu {
   static final class Target {
     final Supplier<File> destination;
     final Runnable navigate;
+    final Runnable onDrop;
 
     Target(Supplier<File> destination, Runnable navigate) {
+      this(destination, navigate, null);
+    }
+
+    Target(Supplier<File> destination, Runnable navigate, Runnable onDrop) {
       this.destination = destination;
       this.navigate = navigate;
+      this.onDrop = onDrop;
     }
   }
+
   View hovered;
   Drawable hoveredForeground;
   Runnable pending;
@@ -40,19 +46,22 @@ final class DragMenu {
     this.batch = batch;
     host = m.findViewById(android.R.id.content);
     panel = m.col();
-    panel.setBackground(m.shape(m.raised, 24));
-    panel.setElevation(m.dp(10));
-    m.pad(panel, 8, 6);
+    panel.setBackground(m.shape(m.dockMotion.surface(), 28));
+    panel.setElevation(m.dp(6));
+    m.pad(panel, 6, 6);
     places = m.add(panel, m.col());
     places.setVisibility(View.GONE);
     LinearLayout bar = m.add(panel, m.row());
-    target(bar, "Locations", () -> null, () -> show(0));
-    target(bar, "Up", this::parent, null);
-    target(bar, "Drop here", () -> m.page == 1 ? m.dir : null, null);
+    target(bar, "Locations", () -> null, () -> show(0), null);
+    target(bar, "Up", this::parent, null, null);
+    target(bar, "Drop here", () -> m.page == 1 ? m.dir : null, null, null);
+
     FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
-    lp.setMargins(m.dp(8), 0, m.dp(8), m.frame.getPaddingBottom() + m.dp(6));
-    // Android may skip DRAG_STARTED on rows inflated after navigation. Hit-test
-    // the current page from one listener that stays attached for the entire drag.
+    int navHeight =
+        m.footer != null && m.footer.getHeight() > 0 ? m.footer.getHeight() : m.dp(68);
+    int bottomGap = m.frame.getPaddingBottom() + navHeight + m.dp(10);
+    lp.setMargins(m.dp(14), 0, m.dp(14), bottomGap);
+
     overlay = new FrameLayout(m);
     overlay.addView(panel, lp);
     host.addView(overlay, new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -79,12 +88,25 @@ final class DragMenu {
       case DragEvent.ACTION_DROP:
         layer.getLocationInWindow(offset);
         int x = offset[0] + (int) event.getX(), y = offset[1] + (int) event.getY();
-        View view = hit(panel.getGlobalVisibleRect(bounds) && bounds.contains(x, y) ? panel : m.frame, x, y);
+        View view =
+            hit(panel.getGlobalVisibleRect(bounds) && bounds.contains(x, y) ? panel : m.frame, x, y);
         Target target = view == null ? null : (Target) view.getTag(R.id.drag_destination);
         if (event.getAction() == DragEvent.ACTION_DROP) {
           clear();
+          if (target != null && target.onDrop != null) {
+            target.onDrop.run();
+            return true;
+          }
           File dest = target == null ? null : target.destination.get();
-          if (dest == null) return false;
+          if (dest == null) {
+            // Fallback: dropping anywhere in empty space inside the current Browse folder moves here.
+            if (m.page == 1 && m.body != null && m.body.getGlobalVisibleRect(bounds)
+                && bounds.contains(x, y)) {
+              dest = m.dir;
+            } else {
+              return false;
+            }
+          }
           m.navx.dropTransfer(batch.files, dest);
         } else if (hovered != view) {
           clear();
@@ -116,7 +138,7 @@ final class DragMenu {
       if (m.valid(f) && f.isDirectory()) folders.putIfAbsent(f, "★ " + m.title(f));
     }
     List<File> entries = new ArrayList<>(folders.keySet());
-    int count = m.side.shortWindow() ? 4 : 8;
+    int count = m.side.shortWindow() ? 4 : 6;
     page = index * count >= entries.size() ? 0 : index;
     places.removeAllViews();
     places.setVisibility(View.VISIBLE);
@@ -124,19 +146,35 @@ final class DragMenu {
     for (int i = page * count; i < Math.min(entries.size(), (page + 1) * count); i++) {
       if (i % 2 == 0) row = m.add(places, m.row());
       File f = entries.get(i);
-      target(row, folders.get(f), () -> f, null);
+      target(row, folders.get(f), () -> f, null, null);
     }
+    // Special non-moving drop destinations: Starred & Secure folder
+    LinearLayout special = m.add(places, m.row());
+    target(special, "Starred", () -> null, null, () -> m.star(batch.files));
+    target(special, "Secure", () -> null, null, this::copyToSecure);
     row = m.add(places, m.row());
-    if (entries.size() > count) target(row, "More", () -> null, () -> show(page + 1));
-    target(row, "Hide locations", () -> null, () -> places.setVisibility(View.GONE));
+    if (entries.size() > count) target(row, "More", () -> null, () -> show(page + 1), null);
+    target(row, "Hide locations", () -> null, () -> places.setVisibility(View.GONE), null);
   }
 
-  void target(LinearLayout row, String title, Supplier<File> dest, Runnable navigate) {
-    TextView label = m.put(row, m.one(title, 13, m.fg, true), 0, 46, 1);
+  private void copyToSecure() {
+    int copied = 0;
+    for (File f : batch.files) {
+      if (f != null && f.isFile() && m.valid(f)) {
+        m.secure.copy(f);
+        copied++;
+      }
+    }
+    if (copied == 0) m.toast("Select files to copy to Secure");
+  }
+
+  void target(
+      LinearLayout row, String title, Supplier<File> dest, Runnable navigate, Runnable onDrop) {
+    TextView label = m.put(row, m.one(title, 13, m.onChip, true), 0, 44, 1);
     label.setGravity(Gravity.CENTER);
-    label.setBackground(m.shape(m.chip, 16));
-    ((LinearLayout.LayoutParams) label.getLayoutParams()).setMargins(4, 3, 4, 3);
-    label.setTag(R.id.drag_destination, new Target(dest, navigate));
+    label.setBackground(m.shape(m.chip, 22));
+    ((LinearLayout.LayoutParams) label.getLayoutParams()).setMargins(m.dp(3), m.dp(3), m.dp(3), m.dp(3));
+    label.setTag(R.id.drag_destination, new Target(dest, navigate, onDrop));
   }
 
   void open(File folder) {
@@ -151,16 +189,17 @@ final class DragMenu {
 
   void hover(View view, Target target) {
     hovered = view;
-    File dest = target.destination != null ? target.destination.get() : null;
-    if (dest != null) {
+    boolean validDrop =
+        (target.onDrop != null)
+            || (target.destination != null && target.destination.get() != null);
+    if (validDrop) {
       hoveredForeground = view.getForeground();
-      GradientDrawable ring = m.shape((m.accent & 0x00ffffff) | 0x26000000, 18);
+      int radius = view instanceof FileCell ? (((FileCell) view).tile ? 22 : 16) : 22;
+      GradientDrawable ring = m.shape((m.accent & 0x00ffffff) | 0x22000000, radius);
       ring.setStroke(m.dp(2), m.accent);
-      view.setForeground(ring);
+      // Inset inside view bounds so the border never clips against the screen/list edges.
+      view.setForeground(new InsetDrawable(ring, m.dp(1), m.dp(1), m.dp(1), m.dp(1)));
       view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-      if (Motion.enabled()) {
-        view.animate().scaleX(1.015f).scaleY(1.015f).setDuration(120).setInterpolator(Motion.EASE).start();
-      }
     } else {
       view.setAlpha(.62f);
     }
@@ -177,14 +216,12 @@ final class DragMenu {
     if (pending != null) m.ui.removeCallbacks(pending);
     pending = null;
     if (hovered != null) {
-      hovered.animate().cancel();
-      hovered.setScaleX(1f);
-      hovered.setScaleY(1f);
       hovered.setAlpha(1f);
       if (hoveredForeground != null) {
         hovered.setForeground(hoveredForeground);
         hoveredForeground = null;
-      } else if (hovered.getForeground() instanceof GradientDrawable) {
+      } else if (hovered.getForeground() instanceof InsetDrawable
+          || hovered.getForeground() instanceof GradientDrawable) {
         hovered.setForeground(null);
       }
     }

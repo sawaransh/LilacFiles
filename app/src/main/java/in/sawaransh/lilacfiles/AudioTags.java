@@ -57,6 +57,7 @@ final class AudioTags {
     DataInputStream in = new DataInputStream(stream);
     int magic = in.readInt();
     if (magic == 0x664c6143) return flac(in, channel);
+    if (magic == 0x4f676753) return oggLyrics(channel);
     int version = magic & 255;
     if (magic >>> 8 != 0x494433 || (version != 3 && version != 4)) return null;
     in.readByte();
@@ -127,6 +128,59 @@ final class AudioTags {
       }
       if (header < 0) break;
       channel.position(next);
+    }
+    return null;
+  }
+
+  private static String oggLyrics(FileChannel channel) throws IOException {
+    channel.position(0);
+    // Read up to first 64 KB to inspect the Vorbis/Opus comment header packet.
+    int max = (int) Math.min(channel.size(), 65536L);
+    byte[] buf = new byte[max];
+    ByteBuffer bb = ByteBuffer.wrap(buf);
+    while (bb.hasRemaining() && channel.read(bb) > 0) {}
+    int len = bb.position();
+    // Skip page 0 (BOS header) and read page 1 (comment header).
+    int pos = 0;
+    for (int page = 0; page < 2 && pos + 27 <= len; page++) {
+      if (buf[pos] != 'O' || buf[pos + 1] != 'g' || buf[pos + 2] != 'g' || buf[pos + 3] != 'S')
+        return null;
+      int segs = buf[pos + 26] & 255;
+      if (pos + 27 + segs > len) return null;
+      int bodySize = 0;
+      for (int i = 0; i < segs; i++) bodySize += buf[pos + 27 + i] & 255;
+      int bodyStart = pos + 27 + segs;
+      if (page == 1 && bodyStart + bodySize <= len) {
+        int headerOff = -1;
+        if (bodySize >= 8 && new String(buf, bodyStart, 8, StandardCharsets.ISO_8859_1).equals("OpusTags")) {
+          headerOff = bodyStart + 8;
+        } else if (bodySize >= 7 && buf[bodyStart] == 3
+            && new String(buf, bodyStart + 1, 6, StandardCharsets.ISO_8859_1).equals("vorbis")) {
+          headerOff = bodyStart + 7;
+        }
+        if (headerOff < 0) return null;
+        ByteBuffer cb =
+            ByteBuffer.wrap(buf, headerOff, bodyStart + bodySize - headerOff)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        if (cb.remaining() < 4) return null;
+        int vendorLen = cb.getInt();
+        if (vendorLen < 0 || vendorLen > cb.remaining()) return null;
+        cb.position(cb.position() + vendorLen);
+        if (cb.remaining() < 4) return null;
+        int count = cb.getInt();
+        for (int j = 0; j < count && cb.remaining() >= 4; j++) {
+          int n = cb.getInt();
+          if (n < 0 || n > cb.remaining()) return null;
+          String entry = new String(buf, cb.position(), n, StandardCharsets.UTF_8);
+          if (entry.regionMatches(true, 0, "LYRICS=", 0, 7)
+              || entry.regionMatches(true, 0, "UNSYNCEDLYRICS=", 0, 15)) {
+            String text = entry.substring(entry.indexOf('=') + 1).trim();
+            if (!text.isEmpty()) return text;
+          }
+          cb.position(cb.position() + n);
+        }
+      }
+      pos = bodyStart + bodySize;
     }
     return null;
   }

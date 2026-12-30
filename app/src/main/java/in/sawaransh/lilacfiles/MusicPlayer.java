@@ -500,28 +500,71 @@ final class MusicPlayer {
     }
 
     void toggleLyrics() {
-      showLyrics = !showLyrics;
-      update();
-      // A second ViewPropertyAnimator would cancel the fade halfway through.
-      stage.animate().cancel();
+      boolean expanding = !showLyrics;
+      showLyrics = expanding;
       cover.animate().cancel();
-      cover.setAlpha(1f);
-      cover.setTranslationX(0);
-      cover.setTranslationY(0);
-      cover.setRotation(0);
-      stage.setAlpha(1f);
-      stage.setTranslationY(0);
-      if (Motion.enabled()) {
-        stage.setAlpha(.65f);
-        stage.setTranslationY(m.dp(8));
-        stage
-            .animate()
-            .alpha(1f)
-            .translationY(0)
-            .setDuration(190)
-            .setInterpolator(Motion.EASE)
-            .start();
+      lines.animate().cancel();
+      empty.animate().cancel();
+      stage.animate().cancel();
+
+      if (!Motion.enabled()) {
+        cover.setAlpha(1f);
+        cover.setScaleX(s.playing ? 1f : .94f);
+        cover.setScaleY(s.playing ? 1f : .94f);
+        cover.setTranslationX(0f);
+        cover.setTranslationY(0f);
+        cover.setRotation(0f);
+        lines.setAlpha(1f);
+        lines.setTranslationY(0f);
+        empty.setAlpha(1f);
+        empty.setTranslationY(0f);
+        update();
+        return;
       }
+
+      boolean has = s.song != null && !s.song.lyrics.lines.isEmpty();
+      View outgoing = expanding ? cover : (has ? lines : empty);
+      View incoming = expanding ? (has ? lines : empty) : cover;
+      float shift = m.dp(expanding ? 20 : -20);
+
+      // Keep metadata/caption/tab updated immediately while cross-animating the stage views.
+      update();
+      outgoing.setVisibility(View.VISIBLE);
+      incoming.setVisibility(View.VISIBLE);
+
+      outgoing
+          .animate()
+          .alpha(0f)
+          .translationY(-shift * .55f)
+          .scaleX(expanding ? .88f : .96f)
+          .scaleY(expanding ? .88f : .96f)
+          .setDuration(190)
+          .setInterpolator(Motion.EASE)
+          .withEndAction(
+              () -> {
+                if (showLyrics == expanding) outgoing.setVisibility(View.GONE);
+                outgoing.setAlpha(1f);
+                outgoing.setTranslationY(0f);
+                outgoing.setTranslationX(0f);
+                outgoing.setRotation(0f);
+                outgoing.setScaleX(1f);
+                outgoing.setScaleY(1f);
+              })
+          .start();
+
+      incoming.setAlpha(0f);
+      incoming.setTranslationY(shift);
+      incoming.setScaleX(expanding ? .96f : .90f);
+      incoming.setScaleY(expanding ? .96f : .90f);
+      incoming
+          .animate()
+          .alpha(1f)
+          .translationY(0f)
+          .scaleX(expanding ? 1f : (s.playing ? 1f : .94f))
+          .scaleY(expanding ? 1f : (s.playing ? 1f : .94f))
+          .setDuration(260)
+          .setInterpolator(Motion.EASE)
+          .start();
     }
 
     void update() {

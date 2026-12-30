@@ -424,6 +424,15 @@ final class Navigator {
     split = !dual();
     denyAuto = !split;
     m.prefs.edit().putBoolean("split", split).apply();
+    if (Motion.enabled() && m.frame != null && m.frame.isLaidOut()) {
+      android.transition.TransitionSet set = new android.transition.TransitionSet();
+      set.setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER);
+      set.addTransition(new android.transition.ChangeBounds());
+      set.addTransition(new android.transition.Fade());
+      set.setDuration(220);
+      set.setInterpolator(Motion.EASE);
+      android.transition.TransitionManager.beginDelayedTransition(m.frame, set);
+    }
     m.go(1);
   }
 
@@ -561,6 +570,7 @@ final class Navigator {
     if (!dual()) {
       m.body = m.put(m.frame, m.col(), MATCH, 0, 1);
       m.pad(m.body, 12, 3);
+      drop(m.body, m.dir, null);
       m.load();
       return;
     }
