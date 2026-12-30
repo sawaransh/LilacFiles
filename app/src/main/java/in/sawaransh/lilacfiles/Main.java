@@ -453,6 +453,7 @@ public class Main extends Activity {
               });
     }
     if (startTree != null) providers.browse(startTree);
+    if (state != null) providers.restorePickerState(state);
     if (state != null && state.containsKey("settingsPage")) {
       settings();
       settingsUi.viewerType = state.getInt("viewerType");
@@ -541,6 +542,7 @@ public class Main extends Activity {
   @Override
   protected void onSaveInstanceState(Bundle b) {
     super.onSaveInstanceState(b);
+    providers.savePicker(b);
     b.putBoolean("musicOpen", music.player != null && music.player.owner.isShowing());
     b.putBoolean("musicLyrics", music.showLyrics);
     b.putBundle("feedback", new Bundle(settingsUi.feedback.drafts));
@@ -966,6 +968,7 @@ public class Main extends Activity {
   }
 
   void back() {
+    if (providers.awaitingFolder()) return;
     if (browseFab.isOpen()) {
       browseFab.close(true);
     } else if (selecting) {
@@ -1069,8 +1072,9 @@ public class Main extends Activity {
     } else browseExtras.removeAllViews();
     LinearLayout extras = page == 1 ? browseExtras : footer;
     Background.Task transfer = Background.transfer();
-    if (busy && transfer != null && transfer.owner == this) transfer.controls(this, extras);
-    if (busy && deletion == null) {
+    if (busy && transfer != null && transfer.owner == this) {
+      banner.transferProgress(transfer, transfer.title.startsWith("Moving"));
+    } else if (busy && deletion == null) {
       ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
       bar.setIndeterminate(true);
       put(extras, bar, MATCH, 6, 0);
@@ -3732,6 +3736,10 @@ public class Main extends Activity {
     Background.Task t = new Background.Task(this, title, false);
     busy = true;
     dockMotion.show();
+    ui.removeCallbacks(hideStatus);
+    hideStatus.run();
+    positionFeedback();
+    banner.transferProgress(t, title.startsWith("Moving"));
     if (selecting) clearSelection();
     else updateFooter(false);
     writes.submit(
@@ -3755,22 +3763,36 @@ public class Main extends Activity {
                 t.finish(error == null);
                 if (target == null || target.isDestroyed()) return;
                 target.busy = false;
+                boolean move = title.startsWith("Moving");
                 target.homeIndex.invalidate();
                 target.cache.evictAll();
                 if (error == null && target == this && !paused && dialog == null && success != null)
                   success.run();
                 else target.refresh();
                 if (error != null) {
-                  if (t.cancelled) target.toast("Cancelled · Completed items kept");
-                  else if (!target.paused)
-                    target.hint(
-                        target.sheet("Operation stopped"),
-                        target.error(error) + "\nCompleted items were kept.");
+                  if (t.cancelled) {
+                    target.banner.completeTransfer(
+                        "Cancelled", "Completed items kept", move, true, null);
+                  } else {
+                    target.banner.running = false;
+                    target.banner.collapse();
+                    if (!target.paused)
+                      target.hint(
+                          target.sheet("Operation stopped"),
+                          target.error(error) + "\nCompleted items were kept.");
+                  }
                 } else if (receipt != null && receipt.first != null) {
+                  target.banner.running = false;
+                  target.banner.collapse();
                   if (target.paused) target.pendingReceipt = receipt;
                   else if (target.dialog == null) target.showReceipt(receipt);
                   else target.toast(receipt.message());
-                } else if (msg != null && !target.paused) target.toast(msg);
+                } else if (msg != null && !target.paused) {
+                  target.banner.completeTransfer(msg, null, move, false, null);
+                } else {
+                  target.banner.running = false;
+                  target.banner.collapse();
+                }
               });
         });
   }

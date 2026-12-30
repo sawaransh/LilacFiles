@@ -1,0 +1,1 @@
+Drag-and-drop now moves files directly into a folder on release without auto-entering folders on hover. Redesigned floating progress banner for deletes, moves, and copies. Keeps Storage open when cancelling the Android folder picker.

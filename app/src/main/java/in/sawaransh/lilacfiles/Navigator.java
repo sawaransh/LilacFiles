@@ -723,13 +723,25 @@ final class Navigator {
   }
 
   void drop(View v, File dest) {
-    drop(v, dest, () -> {
-      if (menu != null && (!(v instanceof FileCell) || dest.equals(((FileCell) v).file))) menu.open(dest);
-    });
+    drop(v, dest, null);
   }
 
   void drop(View v, File dest, Runnable navigate) {
     v.setTag(R.id.drag_destination, new DragMenu.Target(() -> dest, navigate));
+  }
+
+  void dropTransfer(List<File> files, File dest) {
+    if (!m.valid(dest) || !dest.isDirectory()) {
+      m.toast("Destination is unavailable");
+      return;
+    }
+    for (File source : files) {
+      if (dest.toPath().startsWith(source.toPath())) {
+        m.toast("Choose a folder outside the selection");
+        return;
+      }
+    }
+    m.transferTo(files, true, dest);
   }
 
   void chooseTransfer(List<File> files, File dest) {

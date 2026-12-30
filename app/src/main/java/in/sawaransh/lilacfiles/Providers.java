@@ -32,7 +32,7 @@ final class Providers {
     }
   }
 
-  Dialog locationsDialog;
+  Dialog locationsDialog, termuxDialog;
   CloudFolder current;
   int revision;
   Uri pendingUpload;
@@ -158,6 +158,7 @@ final class Providers {
 
   void termux() {
     LinearLayout b = m.sheet("Connect Termux");
+    termuxDialog = m.dialog;
     m.hint(
         b,
         "In the Android folder picker, open the side menu, choose Termux, then select a folder and"
@@ -177,9 +178,29 @@ final class Providers {
   private static final java.util.concurrent.ExecutorService picker =
       java.util.concurrent.Executors.newSingleThreadExecutor();
   private boolean connecting;
+  private boolean pickerOpen;
+
+  void savePicker(android.os.Bundle state) {
+    if (!pickerOpen) return;
+    state.putBoolean("folderPickerOpen", true);
+    if (m.dialog == null) return;
+    if (m.dialog == locationsDialog) state.putBoolean("pickerLocations", true);
+    if (m.dialog == termuxDialog) state.putBoolean("pickerTermux", true);
+  }
+
+  void restorePickerState(android.os.Bundle state) {
+    if (!state.getBoolean("folderPickerOpen")) return;
+    connecting = pickerOpen = true;
+    if (state.getBoolean("pickerLocations")) locations();
+    else if (state.getBoolean("pickerTermux")) termux();
+  }
+
+  boolean awaitingFolder() {
+    return pickerOpen;
+  }
 
   private void restorePicker() {
-    connecting = false;
+    connecting = pickerOpen = false;
     picker.execute(() -> {
       String pkg = m.prefs.getString(RESTORE, null);
       if (pkg == null) return;
@@ -199,6 +220,7 @@ final class Providers {
         restorePicker();
         return;
       }
+      pickerOpen = true;
       m.startActivityForResult(intent.setPackage(pkg), 71);
     } catch (Exception e) {
       restorePicker();
@@ -237,7 +259,7 @@ final class Providers {
 
   void connect(File initialDir) {
     if (connecting) return;
-    m.close();
+    // Keep the calling sheet on the back stack. browse() closes it on success.
     try {
       Intent intent =
           new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)

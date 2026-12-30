@@ -3,6 +3,9 @@ package in.sawaransh.lilacfiles;
 import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
+import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.view.*;
 import android.widget.*;
 import java.io.File;
@@ -28,6 +31,7 @@ final class DragMenu {
     }
   }
   View hovered;
+  Drawable hoveredForeground;
   Runnable pending;
   int page;
 
@@ -43,7 +47,7 @@ final class DragMenu {
     places.setVisibility(View.GONE);
     LinearLayout bar = m.add(panel, m.row());
     target(bar, "Locations", () -> null, () -> show(0));
-    target(bar, "Up", this::parent, () -> open(parent()));
+    target(bar, "Up", this::parent, null);
     target(bar, "Drop here", () -> m.page == 1 ? m.dir : null, null);
     FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
     lp.setMargins(m.dp(8), 0, m.dp(8), m.frame.getPaddingBottom() + m.dp(6));
@@ -81,7 +85,7 @@ final class DragMenu {
           clear();
           File dest = target == null ? null : target.destination.get();
           if (dest == null) return false;
-          m.navx.chooseTransfer(batch.files, dest);
+          m.navx.dropTransfer(batch.files, dest);
         } else if (hovered != view) {
           clear();
           if (view != null) hover(view, target);
@@ -120,7 +124,7 @@ final class DragMenu {
     for (int i = page * count; i < Math.min(entries.size(), (page + 1) * count); i++) {
       if (i % 2 == 0) row = m.add(places, m.row());
       File f = entries.get(i);
-      target(row, folders.get(f), () -> f, () -> open(f));
+      target(row, folders.get(f), () -> f, null);
     }
     row = m.add(places, m.row());
     if (entries.size() > count) target(row, "More", () -> null, () -> show(page + 1));
@@ -147,7 +151,19 @@ final class DragMenu {
 
   void hover(View view, Target target) {
     hovered = view;
-    view.setAlpha(.58f);
+    File dest = target.destination != null ? target.destination.get() : null;
+    if (dest != null) {
+      hoveredForeground = view.getForeground();
+      GradientDrawable ring = m.shape((m.accent & 0x00ffffff) | 0x26000000, 18);
+      ring.setStroke(m.dp(2), m.accent);
+      view.setForeground(ring);
+      view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+      if (Motion.enabled()) {
+        view.animate().scaleX(1.015f).scaleY(1.015f).setDuration(120).setInterpolator(Motion.EASE).start();
+      }
+    } else {
+      view.setAlpha(.62f);
+    }
     if (target.navigate == null) return;
     pending = () -> {
       if (hovered == view && view.isShown() && view.getTag(R.id.drag_destination) == target
@@ -160,7 +176,18 @@ final class DragMenu {
   void clear() {
     if (pending != null) m.ui.removeCallbacks(pending);
     pending = null;
-    if (hovered != null) hovered.setAlpha(1);
+    if (hovered != null) {
+      hovered.animate().cancel();
+      hovered.setScaleX(1f);
+      hovered.setScaleY(1f);
+      hovered.setAlpha(1f);
+      if (hoveredForeground != null) {
+        hovered.setForeground(hoveredForeground);
+        hoveredForeground = null;
+      } else if (hovered.getForeground() instanceof GradientDrawable) {
+        hovered.setForeground(null);
+      }
+    }
     hovered = null;
   }
 

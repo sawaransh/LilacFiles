@@ -135,7 +135,14 @@ public final class Background extends Service {
     public void progress(int count, int max) {
       total = max;
       completed = count;
-      update(count + " / " + max + " items");
+      detail = count + " / " + max + " items";
+      long now = SystemClock.elapsedRealtime();
+      if (count != 1 && count != max && now - last < 80) return;
+      last = now;
+      ui.post(
+          () -> {
+            if (!done) render();
+          });
     }
 
     void update(String text) {
@@ -154,6 +161,9 @@ public final class Background extends Service {
         label.setText(paused ? "Paused" : detail);
         toggle.setImageResource(paused ? ic_play_arrow : ic_pause);
         toggle.setContentDescription(paused ? "Resume transfer" : "Pause transfer");
+      }
+      if (!photo && owner != null && !done && owner.banner != null && owner.deletion == null) {
+        owner.banner.transferProgress(this, title.startsWith("Moving"));
       }
       if (background && service != null) service.refresh();
     }

@@ -5713,6 +5713,104 @@ public class RunTest {
   }
 
   @Test
+  public void filePickerBackKeepsStorageOpenAndAllowsRetry() throws Exception {
+    Main m = start();
+    m.providers.locations();
+    var sheet = m.dialog;
+    stockRequest(m, () -> { click(m, "Connect folder"); return null; });
+    m.back();
+    Assert.assertFalse(m.isFinishing());
+    m.onActivityResult(71, android.app.Activity.RESULT_CANCELED, null);
+    idle();
+    Assert.assertSame(sheet, m.dialog);
+    Assert.assertTrue(sheet.isShowing());
+    Assert.assertFalse(m.providers.awaitingFolder());
+    stockRequest(m, () -> { click(m, "Connect folder"); return null; });
+    var saved = new android.os.Bundle();
+    m.onSaveInstanceState(saved);
+    m.close();
+    m.providers.restorePickerState(saved);
+    m.onActivityResult(71, android.app.Activity.RESULT_CANCELED, null);
+    Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Connect folder"));
+    Assert.assertFalse(m.isFinishing());
+  }
+
+  @Test
+  public void dragHoverDoesNotEnterFolderAndDropMovesFilesDirectly() throws Exception {
+    Main m = start();
+    File targetDir = new File(m.root, "Target");
+    Assert.assertTrue(targetDir.mkdirs());
+    File doc = new File(m.root, "report.txt");
+    java.nio.file.Files.writeString(doc.toPath(), "hello");
+
+    m.openDir(m.root);
+    idle();
+    m.listView.measure(
+        View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY));
+    m.listView.layout(0, 0, 1080, 1600);
+
+    View targetCell = null;
+    for (int i = 0; i < m.listView.getChildCount(); i++) {
+      View c = m.listView.getChildAt(i);
+      if (c instanceof FileCell && targetDir.equals(((FileCell) c).file)) {
+        targetCell = c;
+        break;
+      }
+    }
+    Assert.assertNotNull(targetCell);
+
+    Navigator.Drag batch = new Navigator.Drag(java.util.List.of(doc));
+    DragMenu menu = new DragMenu(m, batch);
+    m.navx.menu = menu;
+
+    DragMenu.Target target = (DragMenu.Target) targetCell.getTag(R.id.drag_destination);
+    Assert.assertNotNull(target);
+    Assert.assertNull(target.navigate); // No auto-enter on hover!
+
+    menu.hover(targetCell, target);
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(1000, TimeUnit.MILLISECONDS);
+    // Still inside m.root after hovering > 650ms
+    Assert.assertEquals(m.root, m.dir);
+
+    menu.clear();
+    m.navx.dropTransfer(batch.files, targetDir);
+    // Progress banner is displayed immediately during move
+    Assert.assertTrue(m.banner.running);
+    Assert.assertTrue(m.banner.transferMode);
+    Assert.assertEquals(View.VISIBLE, m.banner.bar.getVisibility());
+    waitJob(m);
+    Assert.assertFalse(doc.exists());
+    Assert.assertTrue(new File(targetDir, "report.txt").isFile());
+    menu.finish();
+  }
+
+  @Test
+  public void deleteBannerDisplaysBeautifiedProgressForDeleteAndTransfer() throws Exception {
+    Main m = start();
+    File a = new File(m.root, "one.txt");
+    File b = new File(m.root, "two.txt");
+    java.nio.file.Files.writeString(a.toPath(), "1");
+    java.nio.file.Files.writeString(b.toPath(), "2");
+
+    Deletion del = new Deletion(m, java.util.List.of(a, b), false, false);
+    m.deletion = del;
+    m.banner.progress(del, 1);
+    Assert.assertTrue(m.banner.running);
+    Assert.assertFalse(m.banner.transferMode);
+    Assert.assertEquals(View.VISIBLE, m.banner.iconBadge.getVisibility());
+    Assert.assertEquals(View.VISIBLE, m.banner.bar.getVisibility());
+    Assert.assertEquals("1 / 2", m.banner.count.getText().toString());
+    Assert.assertEquals("50% complete", m.banner.detail.getText().toString());
+
+    del.failures = 0;
+    m.banner.complete(del, 2);
+    Assert.assertFalse(m.banner.running);
+    Assert.assertEquals("Moved to bin", m.banner.message.getText().toString());
+    Assert.assertEquals(View.VISIBLE, m.banner.end.getVisibility());
+  }
+
+  @Test
   public void filePickerRestoresOverrideAfterCancellation() throws Exception {
     Main m = start();
     RootAccess.Runner original = RootAccess.runner;

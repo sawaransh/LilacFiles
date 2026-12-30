@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.7.2](https://github.com/sawaransh/LilacFiles/releases/tag/v2.7.2) · 2026-12-30
+
+### Drag-and-drop move fix, redesigned progress banner and folder picker stability
+
+- **Drag-and-drop moves directly on release:** Hovering dragged files over a folder no longer auto-enters it—instead, the target folder highlights with an accent outline and haptic tick, and releasing moves the dragged items directly into that folder.
+- **Redesigned floating progress banner (delete & transfer):** Upgraded the top progress indicator into a rounded capsule card with a tinted icon badge, live status & percentage/count pill, custom rounded progress track, and inline pause/cancel controls for moves and copies.
+- **Folder picker stability:** Pressing Back or cancelling Android's folder picker now keeps the **Storage & connected folders** sheet open and allows retrying cleanly, including across process/state restoration.
+
 ## [2.7.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.7.1) · 2026-12-30
 
 - Hold a selected file to drag the whole selection. Hover over folders, tabs, Up or Locations to navigate, then drop to copy or move.
