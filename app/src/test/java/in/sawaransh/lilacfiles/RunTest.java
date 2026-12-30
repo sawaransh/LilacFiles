@@ -5834,14 +5834,16 @@ public class RunTest {
     Assert.assertTrue(m.listView.getAdapter() instanceof AlbumRows);
     Assert.assertEquals(2, m.listView.getCount());
     View firstGridItem = m.listView.getAdapter().getView(0, null, m.listView);
-    Assert.assertEquals("albumCard", firstGridItem.getTag());
+    Assert.assertEquals(AlbumRows.ID_ALBUM_CARD, firstGridItem.getId());
+    Assert.assertTrue(firstGridItem.getTag() instanceof File);
 
     // 2. Switching to List view shows normal folder rows
     m.changeLayout();
     idle();
     Assert.assertFalse(m.grid);
     View firstListItem = m.listView.getAdapter().getView(0, null, m.listView);
-    Assert.assertEquals("folderRow", firstListItem.getTag());
+    Assert.assertEquals(AlbumRows.ID_FOLDER_ROW, firstListItem.getId());
+    Assert.assertTrue(firstListItem.getTag() instanceof File);
 
     // 3. Tapping the top-right folder toggle turns Folders OFF -> flat FileRows
     View folderToggle = action(m.frame, "Show all files");
@@ -5861,6 +5863,41 @@ public class RunTest {
     Assert.assertTrue(m.categoryFolders());
     Assert.assertTrue(m.listView.getAdapter() instanceof AlbumRows);
     Assert.assertEquals(1, m.listView.getCount());
+
+    // 5. Opening an album stays inside Gallery mode with borderless unlabelled thumbnails
+    m.category = 0;
+    m.prefs.edit().putBoolean("catFolders:0", true).putBoolean("mediaGrid", true).apply();
+    m.go(4);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    m.openAlbum(cam);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(4, m.page);
+    Assert.assertEquals(cam, m.albumDir);
+    Assert.assertTrue(m.listView.getAdapter() instanceof FileRows);
+    Assert.assertEquals(2, m.listView.getCount());
+    FileCell galleryItem = (FileCell) m.listView.getAdapter().getView(0, null, m.listView);
+    Assert.assertEquals(View.GONE, galleryItem.name.getParent() instanceof View ? ((View) galleryItem.name.getParent()).getVisibility() : View.VISIBLE);
+
+    // Back returns to Albums grid instead of jumping out
+    m.back();
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(4, m.page);
+    Assert.assertNull(m.albumDir);
+    Assert.assertTrue(m.listView.getAdapter() instanceof AlbumRows);
+
+    // 6. WhatsApp clutter classification keeps main WhatsApp Images, collapses Sent/Private/.statuses/Stickers/.thumbnails
+    Assert.assertFalse(AlbumRows.isClutter(new File(m.root, "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images"), m.root));
+    Assert.assertFalse(AlbumRows.isClutter(new File(m.root, "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Video"), m.root));
+    Assert.assertTrue(AlbumRows.isClutter(new File(m.root, "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/Sent"), m.root));
+    Assert.assertTrue(AlbumRows.isClutter(new File(m.root, "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/Private"), m.root));
+    Assert.assertTrue(AlbumRows.isClutter(new File(m.root, "Android/media/com.whatsapp/WhatsApp/Media/.Statuses"), m.root));
+    Assert.assertTrue(AlbumRows.isClutter(new File(m.root, "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Stickers"), m.root));
+    Assert.assertTrue(AlbumRows.isClutter(new File(m.root, "DCIM/.thumbnails"), m.root));
+    Assert.assertTrue(AlbumRows.isClutter(new File(m.root, "Pictures/.motodragimage"), m.root));
+    Assert.assertTrue(AlbumRows.isClutter(new File(m.root, "Android/data/com.example/files"), m.root));
   }
 
   @Test

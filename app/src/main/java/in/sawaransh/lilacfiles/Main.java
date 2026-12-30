@@ -77,7 +77,8 @@ public class Main extends Activity {
   final ArrayList<File> tabs = new ArrayList<>();
   final LinkedHashSet<File> selected = new LinkedHashSet<>();
   SharedPreferences prefs;
-  File root, dir, importDir;
+  File root, dir, importDir, albumDir;
+  boolean showClutterAlbums;
   int page = 0, tab = 0, category, sort, epoch, prev, scrollAt, scrollY;
   boolean grid, hidden, dark, all, busy, first = true;
   private boolean launchingHome;
@@ -941,6 +942,10 @@ public class Main extends Activity {
     }
     hideKeyboard();
     selected.clear();
+    if (n != 4) {
+      albumDir = null;
+      showClutterAlbums = false;
+    }
     page = n;
     scrollAt = 0;
     scrollY = 0;
@@ -974,7 +979,11 @@ public class Main extends Activity {
     } else if (selecting) {
       clearSelection();
     } else if (page == 0 && previewHome) finishPreview(true);
-    else if (page == 5) go(prev);
+    else if (page == 4 && albumDir != null) {
+      albumDir = null;
+      slideDirection = -1;
+      render();
+    } else if (page == 5) go(prev);
     else if (page == 1 && navx.pref("lastFolder", false) && !navx.past.isEmpty())
       navx.history(true);
     else if (page == 1 && !volumes.atRoot(dir)) openDir(dir.getParentFile());
@@ -1715,7 +1724,9 @@ public class Main extends Activity {
                   ? getString(R.string.starred)
                   : page == 3
                       ? getString(R.string.bin)
-                      : category < 0 ? getString(R.string.recent_files) : kinds[category];
+                      : albumDir != null
+                          ? title(albumDir)
+                          : category < 0 ? getString(R.string.recent_files) : kinds[category];
       TextView head = put(h, one(name, 21, fg, true), 0, WRAP, 1);
       if (page == 1) {
         touch(head, 0, 12, navx::path);
@@ -2368,9 +2379,23 @@ public class Main extends Activity {
                         .thenComparing(File::getPath));
                 List<File> folders = needTree ? new ArrayList<>(dirs) : null;
                 if (needTree) folders.sort(name);
-                boolean groupAsFolders = p == 4 && categoryFolders();
-                List<AlbumRows.Album> albums =
-                    groupAsFolders ? AlbumRows.group(data, meta, k, mode) : null;
+                boolean groupAsFolders = p == 4 && categoryFolders() && albumDir == null;
+                boolean insideAlbum = p == 4 && albumDir != null;
+                File targetAlbum = albumDir;
+                if (insideAlbum) {
+                  data.removeIf(f -> !targetAlbum.equals(f.getParentFile()));
+                }
+                AlbumRows.Grouped grouped =
+                    groupAsFolders ? AlbumRows.groupSplit(data, meta, k, mode, root) : null;
+                boolean showClutter = showClutterAlbums;
+                List<AlbumRows.Album> displayedAlbums = null;
+                if (groupAsFolders) {
+                  displayedAlbums = new ArrayList<>(grouped.main);
+                  if (showClutter || grouped.main.isEmpty()) displayedAlbums.addAll(grouped.clutter);
+                }
+                final List<AlbumRows.Album> finalAlbums = displayedAlbums;
+                final int clutterCount = groupAsFolders ? grouped.clutter.size() : 0;
+                final boolean hasMainAlbums = groupAsFolders && !grouped.main.isEmpty();
                 boolean truncated = limited;
                 ui.post(
                     () -> {
@@ -2387,7 +2412,7 @@ public class Main extends Activity {
                       }
                       body.removeAllViews();
                       listView = null;
-                      if (data.isEmpty() || (groupAsFolders && albums.isEmpty())) {
+                      if (data.isEmpty() || (groupAsFolders && finalAlbums.isEmpty())) {
                         emptyList(p, truncated);
                         return;
                       }
@@ -2405,7 +2430,53 @@ public class Main extends Activity {
                       dockMotion.watch(g);
                       g.setSelector(new ColorDrawable(0));
                       if (groupAsFolders) {
-                        g.setAdapter(new AlbumRows(this, albums, k));
+                        g.setAdapter(new AlbumRows(this, finalAlbums, k));
+                        if (clutterCount > 0 && hasMainAlbums) {
+                          LinearLayout footerRow = add(body, row());
+                          footerRow.setGravity(Gravity.CENTER_VERTICAL);
+                          pad(footerRow, 14, 10);
+                          footerRow.setBackground(shape(raised, 18));
+                          ((LinearLayout.LayoutParams) footerRow.getLayoutParams()).topMargin = dp(6);
+                          put(
+                              footerRow,
+                              icon(showClutter ? ic_visibility_off : ic_folder_open, sub),
+                              20,
+                              20,
+                              0);
+                          gap(footerRow, 10);
+                          put(
+                              footerRow,
+                              one(
+                                  (showClutter ? "Hide" : "Show")
+                                      + " other & app folders · "
+                                      + clutterCount,
+                                  13,
+                                  sub,
+                                  true),
+                              0,
+                              WRAP,
+                              1);
+                          put(
+                              footerRow,
+                              icon(
+                                  showClutter ? ic_keyboard_arrow_down : ic_chevron_right,
+                                  sub),
+                              18,
+                              18,
+                              0);
+                          footerRow.setOnClickListener(
+                              v -> {
+                                showClutterAlbums = !showClutterAlbums;
+                                if (Motion.enabled() && body != null) {
+                                  android.transition.Fade fade = new android.transition.Fade();
+                                  fade.setDuration(190);
+                                  fade.setInterpolator(Motion.EASE);
+                                  android.transition.TransitionManager.beginDelayedTransition(
+                                      body, fade);
+                                }
+                                load();
+                              });
+                        }
                       } else {
                         g.setAdapter(new FileRows(this, data, false, folderStamp));
                         if (reveal != null) {
@@ -2459,17 +2530,31 @@ public class Main extends Activity {
     return mediaCategory() && prefs.getBoolean("catFolders:" + category, true);
   }
 
+  void openAlbum(File folder) {
+    if (folder == null || !valid(folder) || !folder.isDirectory()) return;
+    albumDir = folder;
+    slideDirection = 1;
+    scrollAt = 0;
+    scrollY = 0;
+    selected.clear();
+    render();
+  }
+
   void toggleCategoryFolders() {
     boolean next = !categoryFolders();
+    albumDir = null;
     prefs.edit().putBoolean("catFolders:" + category, next).apply();
     if (Motion.enabled() && body != null) {
-      body.setAlpha(0.55f);
-      body.animate().alpha(1f).setDuration(180).setInterpolator(Motion.EASE).start();
+      android.transition.Fade fade = new android.transition.Fade();
+      fade.setDuration(190);
+      fade.setInterpolator(Motion.EASE);
+      android.transition.TransitionManager.beginDelayedTransition(body, fade);
     }
     render();
   }
 
   private void addCategoryFolderToggle(LinearLayout host) {
+    if (albumDir != null) return;
     boolean on = categoryFolders();
     ImageView btn =
         button(
@@ -2478,12 +2563,8 @@ public class Main extends Activity {
             on ? "Show all files" : "Group by folder",
             this::toggleCategoryFolders);
     btn.setSelected(on);
-    if (on) {
-      btn.setColorFilter(onChip);
-      btn.setBackground(new InsetDrawable(shape(chip, 20), dp(4)));
-    } else {
-      btn.setColorFilter(fg);
-    }
+    // Clean highlighted color indicator inside actionGroup (no nested box/pill).
+    btn.setColorFilter(on ? accent : fg);
   }
 
   void albums() {
@@ -2506,13 +2587,17 @@ public class Main extends Activity {
 
   void configureGrid(GridView g) {
     int width = tree.fileWidth();
-    boolean albumMode = gallery() && categoryFolders();
+    boolean albumMode = gallery() && categoryFolders() && albumDir == null;
+    boolean insideGalleryAlbum = gallery() && albumDir != null;
     g.setNumColumns(
         grid
-            ? (albumMode ? Math.max(2, Math.min(4, width / 160)) : gridMotion.columns(width))
+            ? (albumMode
+                ? Math.max(2, Math.min(4, width / 160))
+                : gridMotion.columns(width))
             : 1);
-    g.setHorizontalSpacing(dp(albumMode ? 9 : gallery() ? 4 : 7));
-    g.setVerticalSpacing(dp(grid ? (albumMode ? 9 : gallery() ? 4 : 7) : 4));
+    g.setHorizontalSpacing(dp(insideGalleryAlbum ? 3 : albumMode ? 9 : gallery() ? 4 : 7));
+    g.setVerticalSpacing(
+        dp(grid ? (insideGalleryAlbum ? 3 : albumMode ? 9 : gallery() ? 4 : 7) : 4));
   }
 
   void changeLayout() {
@@ -2525,15 +2610,20 @@ public class Main extends Activity {
     dockMotion.show();
     int first = listView.getFirstVisiblePosition();
     Map<Object, RectF> before = GridMotion.capture(listView);
+    if (Motion.enabled()) {
+      android.transition.Fade fade = new android.transition.Fade();
+      fade.setDuration(180);
+      fade.setInterpolator(Motion.EASE);
+      android.transition.TransitionManager.beginDelayedTransition(body, fade);
+    }
     configureGrid(listView);
     if (listView.getAdapter() instanceof AlbumRows) {
       listView.setAdapter(listView.getAdapter());
-      Motion.fade(listView);
     } else {
       ((BaseAdapter) listView.getAdapter()).notifyDataSetChanged();
-      GridMotion.reflow(listView, before);
     }
     listView.setSelection(first);
+    GridMotion.reflow(listView, before);
   }
 
   private static void displayThumbnail(ImageView view, Bitmap bitmap) {

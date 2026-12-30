@@ -90,6 +90,10 @@ final class FileCell extends LinearLayout {
     detail = m.add(desc, m.one("", 12, m.sub, false));
     if (gallery) {
       detail.setVisibility(GONE);
+      if (m.page == 4 && m.albumDir != null) {
+        desc.setVisibility(GONE);
+        iconGap.setVisibility(GONE);
+      }
     }
     if (tile) {
       desc.setPadding(m.dp(6), 0, m.dp(6), m.dp(8));

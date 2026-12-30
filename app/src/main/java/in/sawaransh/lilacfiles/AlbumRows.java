@@ -15,8 +15,10 @@ import java.util.*;
 
 /**
  * Renders category media (Images, Videos, Audio) grouped by parent folder.
- * - List view: normal folder rows matching Lilac's file browser style.
- * - Grid view (Images/Videos): gallery-style album cards with a live preview cover + count.
+ * - List view: standard folder rows.
+ * - Grid view (Images/Videos): gallery-style album cards with live cover previews.
+ * Separates WhatsApp clutter, .thumbnails, .statuses, Sent/Private, and Android/data folders
+ * so they can be shown inside a collapsible section at the bottom.
  */
 final class AlbumRows extends BaseAdapter {
   static final class Album {
@@ -25,14 +27,77 @@ final class AlbumRows extends BaseAdapter {
     final int count;
     final long latest;
     final int kind;
+    final boolean clutter;
 
-    Album(File folder, File cover, int count, long latest, int kind) {
+    Album(File folder, File cover, int count, long latest, int kind, boolean clutter) {
       this.folder = folder;
       this.cover = cover;
       this.count = count;
       this.latest = latest;
       this.kind = kind;
+      this.clutter = clutter;
     }
+  }
+
+  static final class Grouped {
+    final List<Album> main;
+    final List<Album> clutter;
+
+    Grouped(List<Album> main, List<Album> clutter) {
+      this.main = main;
+      this.clutter = clutter;
+    }
+  }
+
+  private static final Set<String> CLUTTER_NAMES =
+      new HashSet<>(
+          Arrays.asList(
+              ".thumbnails",
+              ".motodragimage",
+              "stickers",
+              "whatsapp stickers",
+              ".statuses",
+              "statuses",
+              ".sticker thumbs",
+              "sticker thumbs",
+              ".shared",
+              "whatsapp backup",
+              "databases",
+              "backups",
+              "cache",
+              ".cache"));
+
+  /**
+   * Returns true for hidden/dot folders, Android/data|obb subtrees, and WhatsApp clutter
+   * (.statuses, Sent, Private, Stickers, .shared, .sticker thumbs, etc.).
+   * Main WhatsApp Images / WhatsApp Video / WhatsApp Audio folders return false.
+   */
+  static boolean isClutter(File folder) {
+    return isClutter(folder, null);
+  }
+
+  static boolean isClutter(File folder, File root) {
+    if (folder == null) return false;
+    String name = folder.getName().toLowerCase(Locale.ROOT);
+    String path = folder.getPath().toLowerCase(Locale.ROOT);
+    if (root != null) {
+      String rp = root.getPath().toLowerCase(Locale.ROOT);
+      if (path.startsWith(rp)) path = path.substring(rp.length());
+    }
+    if (name.startsWith(".") || CLUTTER_NAMES.contains(name)) return true;
+    if (path.contains("/android/data") || path.contains("/android/obb")) return true;
+    boolean inWhatsApp = path.contains("whatsapp");
+    if (inWhatsApp && (name.equals("sent") || name.equals("private"))) return true;
+    for (File cur = folder.getParentFile();
+        cur != null && (root == null || !cur.equals(root));
+        cur = cur.getParentFile()) {
+      String pn = cur.getName().toLowerCase(Locale.ROOT);
+      if (pn.startsWith(".") || CLUTTER_NAMES.contains(pn)) return true;
+      if (pn.equals("android") && (path.contains("/android/data") || path.contains("/android/obb")))
+        return true;
+      if (inWhatsApp && (pn.equals("sent") || pn.equals("private"))) return true;
+    }
+    return false;
   }
 
   final Main m;
@@ -45,8 +110,30 @@ final class AlbumRows extends BaseAdapter {
     this.category = category;
   }
 
+  static Grouped groupSplit(
+      List<File> files, Map<File, Long> meta, int category, int mode) {
+    return groupSplit(files, meta, category, mode, null);
+  }
+
+  static Grouped groupSplit(
+      List<File> files, Map<File, Long> meta, int category, int mode, File root) {
+    List<Album> all = group(files, meta, category, mode, root);
+    List<Album> main = new ArrayList<>();
+    List<Album> clutter = new ArrayList<>();
+    for (Album a : all) {
+      if (a.clutter) clutter.add(a);
+      else main.add(a);
+    }
+    return new Grouped(main, clutter);
+  }
+
   static List<Album> group(
       List<File> files, Map<File, Long> meta, int category, int mode) {
+    return group(files, meta, category, mode, null);
+  }
+
+  static List<Album> group(
+      List<File> files, Map<File, Long> meta, int category, int mode, File root) {
     Map<File, List<File>> byFolder = new LinkedHashMap<>();
     for (File f : files) {
       File parent = f.getParentFile();
@@ -78,7 +165,7 @@ final class AlbumRows extends BaseAdapter {
           newest = f;
         }
       }
-      result.add(new Album(folder, newest, items.size(), maxTime, category));
+      result.add(new Album(folder, newest, items.size(), maxTime, category, isClutter(folder, root)));
     }
     int sortField = mode % 4;
     boolean reversed = mode >= 4;
@@ -121,11 +208,15 @@ final class AlbumRows extends BaseAdapter {
     return folderRow(album, convertView);
   }
 
+  static final int ID_ALBUM_CARD = 0x71000001;
+  static final int ID_FOLDER_TILE = 0x71000002;
+  static final int ID_FOLDER_ROW = 0x71000003;
+
   private View albumCard(Album album, View old) {
     LinearLayout card;
     ImageView preview;
     TextView name, count;
-    if (old instanceof LinearLayout && "albumCard".equals(old.getTag())) {
+    if (old instanceof LinearLayout && old.getId() == ID_ALBUM_CARD) {
       card = (LinearLayout) old;
       preview = (ImageView) ((FrameLayout) card.getChildAt(0)).getChildAt(0);
       LinearLayout meta = (LinearLayout) card.getChildAt(1);
@@ -133,7 +224,7 @@ final class AlbumRows extends BaseAdapter {
       count = (TextView) meta.getChildAt(1);
     } else {
       card = m.col();
-      card.setTag("albumCard");
+      card.setId(ID_ALBUM_CARD);
       card.setBackground(m.shape(m.panel, 22));
       card.setClipToOutline(true);
       card.setForeground(
@@ -146,14 +237,12 @@ final class AlbumRows extends BaseAdapter {
       preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
       frame.addView(preview, new FrameLayout.LayoutParams(MATCH, MATCH));
 
-      // Subtle bottom gradient scrim so album thumbnails blend cleanly into the label area.
       View scrim = new View(m);
       scrim.setBackground(
           new GradientDrawable(
               GradientDrawable.Orientation.TOP_BOTTOM,
               new int[] {Color.TRANSPARENT, m.dark ? 0x55000000 : 0x28000000}));
-      FrameLayout.LayoutParams scrimLp = new FrameLayout.LayoutParams(MATCH, m.dp(28), Gravity.BOTTOM);
-      frame.addView(scrim, scrimLp);
+      frame.addView(scrim, new FrameLayout.LayoutParams(MATCH, m.dp(28), Gravity.BOTTOM));
 
       LinearLayout meta = m.add(card, m.col());
       meta.setPadding(m.dp(12), m.dp(9), m.dp(12), m.dp(10));
@@ -162,10 +251,11 @@ final class AlbumRows extends BaseAdapter {
       count = m.add(meta, m.one("", 12, m.sub, false));
     }
 
+    card.setTag(album.folder); // Key used by GridMotion.capture/reflow
     name.setText(m.title(album.folder));
     count.setText(countLabel(album.count));
     card.setContentDescription(m.title(album.folder) + ", " + countLabel(album.count));
-    card.setOnClickListener(v -> m.openDir(album.folder));
+    card.setOnClickListener(v -> m.openAlbum(album.folder));
     Motion.press(card, .97f);
 
     preview.animate().cancel();
@@ -201,14 +291,14 @@ final class AlbumRows extends BaseAdapter {
     LinearLayout card;
     ImageView icon;
     TextView name, count;
-    if (old instanceof LinearLayout && "folderTile".equals(old.getTag())) {
+    if (old instanceof LinearLayout && old.getId() == ID_FOLDER_TILE) {
       card = (LinearLayout) old;
       icon = (ImageView) card.getChildAt(0);
       name = (TextView) card.getChildAt(1);
       count = (TextView) card.getChildAt(3);
     } else {
       card = m.col();
-      card.setTag("folderTile");
+      card.setId(ID_FOLDER_TILE);
       card.setGravity(Gravity.CENTER);
       m.pad(card, 10, 14);
       card.setBackground(m.shape(m.panel, 22));
@@ -225,12 +315,13 @@ final class AlbumRows extends BaseAdapter {
       count = m.add(card, m.one("", 12, m.sub, false));
       count.setGravity(Gravity.CENTER);
     }
+    card.setTag(album.folder);
     int style = m.prefs.getInt("style:" + album.folder, 0);
     m.organize.styleImage(icon, style, true);
     name.setText(m.title(album.folder));
     count.setText(countLabel(album.count));
     card.setContentDescription(m.title(album.folder) + ", " + countLabel(album.count));
-    card.setOnClickListener(v -> m.openDir(album.folder));
+    card.setOnClickListener(v -> m.openAlbum(album.folder));
     Motion.press(card, .97f);
     return card;
   }
@@ -239,7 +330,7 @@ final class AlbumRows extends BaseAdapter {
     LinearLayout row;
     ImageView icon;
     TextView name, detail;
-    if (old instanceof LinearLayout && "folderRow".equals(old.getTag())) {
+    if (old instanceof LinearLayout && old.getId() == ID_FOLDER_ROW) {
       row = (LinearLayout) old;
       icon = (ImageView) row.getChildAt(0);
       LinearLayout desc = (LinearLayout) row.getChildAt(2);
@@ -247,7 +338,7 @@ final class AlbumRows extends BaseAdapter {
       detail = (TextView) desc.getChildAt(2);
     } else {
       row = m.row();
-      row.setTag("folderRow");
+      row.setId(ID_FOLDER_ROW);
       m.pad(row, 12, 8);
       row.setBackground(m.shape(m.panel, 16));
       row.setForeground(
@@ -264,12 +355,13 @@ final class AlbumRows extends BaseAdapter {
       detail = m.add(desc, m.one("", 12, m.sub, false));
       m.put(row, m.icon(ic_chevron_right, m.sub), 20, 20, 0);
     }
+    row.setTag(album.folder);
     int style = m.prefs.getInt("style:" + album.folder, 0);
     m.organize.styleImage(icon, style, false);
     name.setText(m.title(album.folder));
     detail.setText(countLabel(album.count));
     row.setContentDescription(m.title(album.folder) + ", " + countLabel(album.count));
-    row.setOnClickListener(v -> m.openDir(album.folder));
+    row.setOnClickListener(v -> m.openAlbum(album.folder));
     return row;
   }
 }

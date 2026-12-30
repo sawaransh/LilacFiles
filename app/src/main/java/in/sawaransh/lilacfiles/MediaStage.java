@@ -62,15 +62,7 @@ final class MediaStage extends Dialog {
     m.touch(title, tone(0xee1e2026, 0xf51b1b1b), 22, this::information);
     m.gap(top, 8);
     int kind = Disk.fileKind(f);
-    if (kind == 0) {
-      topButton(ic_edit, "Edit photo", () -> PhotoEditor.open(m, file));
-      m.gap(top, 5);
-    } else if (kind == 1) {
-      topButton(ic_edit, "Edit video", () -> {
-        if (movie != null) movie.video.pause();
-        VideoEditor.open(m, file);
-      });
-      m.gap(top, 5);
+    if (kind == 1) {
       topButton(ic_settings, "Video settings", () -> VideoSettings.show(this));
       m.gap(top, 5);
     }
@@ -197,7 +189,22 @@ final class MediaStage extends Dialog {
     updateHeart();
     icon(bar, ic_delete, "Move to bin", this::confirmDelete);
     m.gap(base, 9);
-    ImageView edit = icon(base, ic_brush, "Edit a copy", () -> MediaEditors.show(this));
+    ImageView edit =
+        icon(
+            base,
+            ic_brush,
+            "Edit",
+            () -> {
+              int k = Disk.fileKind(file);
+              if (k == 0) {
+                PhotoEditor.open(m, file);
+              } else if (k == 1) {
+                if (movie != null) movie.video.pause();
+                VideoEditor.open(m, file);
+              } else {
+                MediaEditors.show(this);
+              }
+            });
     edit.setBackground(m.shape(tone(0xff533e5b, 0xff383838), 19));
     edit.setColorFilter(tone(0xffffdafa, 0xffeeeeee));
     edit.getLayoutParams().height = m.dp(54);

@@ -141,11 +141,15 @@ final class GridMotion {
     if (!Motion.enabled()) return positions;
     for (int i = 0; i < grid.getChildCount(); i++) {
       View v = grid.getChildAt(i);
-      if (v instanceof FileCell || v.getTag() instanceof CloudFolder.Doc) {
+      Object key =
+          v instanceof FileCell
+              ? ((FileCell) v).file
+              : (v.getTag() instanceof CloudFolder.Doc || v.getTag() instanceof java.io.File)
+                  ? v.getTag()
+                  : null;
+      if (key != null) {
         float w = v.getWidth(), h = v.getHeight();
-        positions.put(
-            v instanceof FileCell ? ((FileCell) v).file : v.getTag(),
-            new RectF(v.getX(), v.getY(), v.getX() + w, v.getY() + h));
+        positions.put(key, new RectF(v.getX(), v.getY(), v.getX() + w, v.getY() + h));
       }
     }
     return positions;
@@ -160,13 +164,20 @@ final class GridMotion {
                 grid.getViewTreeObserver().removeOnPreDrawListener(this);
                 for (int i = 0; i < grid.getChildCount(); i++) {
                   View v = grid.getChildAt(i);
-                  RectF old = before.get(v instanceof FileCell ? ((FileCell) v).file : v.getTag());
+                  Object key =
+                      v instanceof FileCell
+                          ? ((FileCell) v).file
+                          : (v.getTag() instanceof CloudFolder.Doc
+                                  || v.getTag() instanceof java.io.File)
+                              ? v.getTag()
+                              : null;
+                  RectF old = key == null ? null : before.get(key);
                   v.animate().cancel();
-                  float dx = 0, dy = 0, scale = .94f;
+                  float dx = 0, dy = 0, scale = .88f;
                   if (old != null) {
                     dx = old.centerX() - v.getLeft() - v.getWidth() * .5f;
                     dy = old.centerY() - v.getTop() - v.getHeight() * .5f;
-                    scale = Math.min(1.1f, Math.max(.9f, old.width() / Math.max(1, v.getWidth())));
+                    scale = Math.min(1.35f, Math.max(.72f, old.width() / Math.max(1, v.getWidth())));
                   }
                   v.setTranslationX(dx);
                   v.setTranslationY(dy);
@@ -179,7 +190,7 @@ final class GridMotion {
                       .scaleX(1)
                       .scaleY(1)
                       .alpha(1)
-                      .setDuration(245)
+                      .setDuration(240)
                       .setInterpolator(Motion.EASE)
                       .start();
                 }
