@@ -356,16 +356,27 @@ final class RootAccess {
     return runner.exec(sb.toString()).ok();
   }
 
+  static boolean togglePicker(Context c, String pkg, boolean enable) throws IOException {
+    for (String stock : DOCUMENTS_UI_PACKAGES) {
+      if (stock.equals(pkg) && ensureAny(c))
+        return runner.exec("pm " + (enable ? "enable" : "disable-user") + " --user 0 " + stock).ok();
+    }
+    return false;
+  }
+
   static boolean isDocumentsUiDisabled(Context c) {
+    boolean installed = false;
     try {
       for (String pkg : DOCUMENTS_UI_PACKAGES) {
         try {
-          android.content.pm.ApplicationInfo ai = c.getPackageManager().getApplicationInfo(pkg, 0);
+          android.content.pm.ApplicationInfo ai = c.getPackageManager().getApplicationInfo(
+              pkg, android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS);
+          installed = true;
           if (ai.enabled) return false;
         } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
         }
       }
-      return true;
+      return installed;
     } catch (Exception e) {
       return false;
     }

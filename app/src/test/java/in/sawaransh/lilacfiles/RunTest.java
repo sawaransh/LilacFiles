@@ -1853,7 +1853,122 @@ public class RunTest {
     Assert.assertThrows(IOException.class, guard::verify);
   }
 
+  private View pickerLabel(View v, String label) {
+    if (v instanceof android.widget.TextView && label.contentEquals(((android.widget.TextView) v).getText())) return v;
+    if (v instanceof ViewGroup) {
+      ViewGroup group = (ViewGroup) v;
+      for (int i = 0; i < group.getChildCount(); i++) {
+        View child = pickerLabel(group.getChildAt(i), label);
+        if (child != null) return child;
+      }
+    }
+    return null;
+  }
+
+  private void awaitRows(android.widget.ListView list, int count) throws Exception {
+    for (int n = 0; n < 100 && list.getCount() != count; n++) {
+      Thread.sleep(10);
+      idle();
+    }
+    Assert.assertEquals(count, list.getCount());
+  }
+
+  @Test
+  public void filePickerConnectedSelectionAndRevocation() throws Exception {
+    Main m = start();
+    Robolectric.setupContentProvider(TestCloud.class, "test.picker");
+    var tree = android.provider.DocumentsContract.buildTreeDocumentUri("test.picker", "root");
+    var resolver = m.getContentResolver();
+    resolver.takePersistableUriPermission(tree, 1);
+    m.prefs.edit().putString("shortcutName:tree:" + tree, "Trip files").commit();
+    var intent = new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT)
+        .setType("*/*").putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
+    var ctrl = Robolectric.buildActivity(FilePickerActivity.class, intent).setup();
+    var activity = ctrl.get();
+    View decor = activity.getWindow().getDecorView();
+    pickerLabel(decor, "Trip files").performClick();
+    var list = findListView(decor);
+    awaitRows(list, 2);
+    list.performItemClick(null, 1, 1);
+    list.performItemClick(null, 0, 0);
+    awaitRows(list, 1);
+    list.performItemClick(null, 0, 0);
+    activity.onBackPressed();
+    awaitRows(list, 2);
+    action(decor, "Done (2)").performClick();
+    var result = Shadows.shadowOf(activity).getResultIntent();
+    Assert.assertEquals(2, result.getClipData().getItemCount());
+    var uri = result.getData();
+    Assert.assertEquals("in.sawaransh.lilacfiles.read", uri.getAuthority());
+    Assert.assertEquals("application/pdf", resolver.getType(uri));
+    Assert.assertEquals("text/plain", resolver.getType(result.getClipData().getItemAt(1).getUri()));
+    try (var c = resolver.query(uri, null, null, null, null)) {
+      Assert.assertTrue(c.moveToNext());
+      Assert.assertEquals("Itinerary.pdf", c.getString(0));
+      Assert.assertEquals(12300, c.getLong(1));
+    }
+    try (var fd = resolver.openFileDescriptor(uri, "r")) {
+      Assert.assertNotNull(fd);
+    }
+    Assert.assertThrows(java.io.FileNotFoundException.class, () -> resolver.openFileDescriptor(uri, "rw"));
+    var doc = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, "root");
+    var share = ConnectedTree.share(m, doc, false);
+    var id = android.provider.DocumentsContract.getTreeDocumentId(share);
+    var linked = new ConnectedTree(m);
+    try (var rows = linked.query(id, new android.database.MatrixCursor(CloudFolder.COLUMNS), true)) {
+      Assert.assertTrue(rows.moveToFirst());
+      Assert.assertTrue(linked.contains(id, rows.getString(0)));
+      Assert.assertFalse(linked.contains(id, "primary:Download"));
+    }
+    resolver.releasePersistableUriPermission(tree, 1);
+    Assert.assertNull(resolver.getType(uri));
+    Assert.assertThrows(java.io.FileNotFoundException.class, () -> linked.open(id, "r", null));
+    ctrl.pause().stop().destroy();
+  }
+
+  @Test
+  public void filePickerConnectedCreate() throws Exception {
+    Main m = start();
+    Robolectric.setupContentProvider(TestCloud.class, "test.create");
+    var tree = android.provider.DocumentsContract.buildTreeDocumentUri("test.create", "root");
+    m.getContentResolver().takePersistableUriPermission(tree, 3);
+    m.prefs.edit().putString("tree:" + tree, "Writable").commit();
+    var intent = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+        .setType("text/plain").putExtra(android.content.Intent.EXTRA_TITLE, "note.txt");
+    var ctrl = Robolectric.buildActivity(FilePickerActivity.class, intent).setup();
+    var activity = ctrl.get();
+    View decor = activity.getWindow().getDecorView();
+    pickerLabel(decor, "Writable").performClick();
+    awaitRows(findListView(decor), 2);
+    action(decor, "Save").performClick();
+    for (int i = 0; i < 100 && !activity.isFinishing(); i++) {
+      Thread.sleep(10);
+      idle();
+    }
+    var result = Shadows.shadowOf(activity).getResultIntent();
+    Assert.assertNotNull(result);
+    Assert.assertEquals(3, result.getFlags() & 3);
+    try (var fd = m.getContentResolver().openFileDescriptor(result.getData(), "rw")) {
+      Assert.assertNotNull(fd);
+    }
+    ctrl.pause().stop().destroy();
+  }
+
   public static final class TestCloud extends android.content.ContentProvider {
+    public android.os.ParcelFileDescriptor openFile(android.net.Uri uri, String mode)
+        throws java.io.FileNotFoundException {
+      return android.os.ParcelFileDescriptor.open(new File(getContext().getCacheDir(), "sample"),
+          android.os.ParcelFileDescriptor.MODE_CREATE | android.os.ParcelFileDescriptor.parseMode(mode));
+    }
+
+    public android.os.Bundle call(String method, String arg, android.os.Bundle extras) {
+      if (!"android:createDocument".equals(method)) return null;
+      android.os.Bundle out = new android.os.Bundle();
+      android.net.Uri parent = extras.getParcelable("uri");
+      out.putParcelable("uri", android.provider.DocumentsContract.buildDocumentUriUsingTree(parent, "created"));
+      return out;
+    }
+
     public boolean onCreate() {
       return true;
     }
@@ -5577,12 +5692,60 @@ public class RunTest {
     }
   }
 
+  private android.content.Intent stockRequest(Main m, java.util.concurrent.Callable<Void> start) throws Exception {
+    var pm = Shadows.shadowOf(m.getPackageManager());
+    String stock = "com.android.documentsui";
+    var picker = new android.content.ComponentName(stock, stock + ".Picker");
+    pm.addActivityIfNotPresent(picker);
+    var filter = new android.content.IntentFilter(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE);
+    filter.addCategory(android.content.Intent.CATEGORY_DEFAULT);
+    pm.addIntentFilterForActivity(picker, filter);
+    start.call();
+    android.content.Intent safIntent = null;
+    for (int i = 0; i < 100 && safIntent == null; i++) {
+      Thread.sleep(10);
+      idle();
+      safIntent = Shadows.shadowOf(m).getNextStartedActivity();
+    }
+    Assert.assertNotNull(safIntent);
+    Assert.assertEquals(stock, safIntent.getPackage());
+    return safIntent;
+  }
+
+  @Test
+  public void filePickerRestoresOverrideAfterCancellation() throws Exception {
+    Main m = start();
+    RootAccess.Runner original = RootAccess.runner;
+    var calls = new java.util.concurrent.CopyOnWriteArrayList<String>();
+    try {
+      RootAccess.runner = script -> {
+        calls.add(script);
+        return new RootAccess.CmdResult(0, "uid=0(root)", "");
+      };
+      String pkg = "com.android.documentsui";
+      stockRequest(m, () -> {
+        m.getPackageManager().setApplicationEnabledSetting(pkg,
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER, 0);
+        Assert.assertTrue(RootAccess.isDocumentsUiDisabled(m));
+        m.providers.connect(null);
+        return null;
+      });
+      Assert.assertTrue(calls.contains("pm enable --user 0 " + pkg));
+      m.providers.result(71, android.app.Activity.RESULT_CANCELED, null);
+      for (int i = 0; i < 100 && m.prefs.contains("restoreDocumentsUiPackage"); i++)
+        Thread.sleep(10);
+      Assert.assertTrue(calls.contains("pm disable-user --user 0 " + pkg));
+      Assert.assertFalse(m.prefs.contains("restoreDocumentsUiPackage"));
+    } finally {
+      RootAccess.runner = original;
+    }
+  }
+
   @Test
   public void termuxUsesFolderGrantInsteadOfPrivatePath() throws Exception {
     Main m = start();
     m.volumes.path("/data/data/com.termux/files/home");
-    click(m, "Choose folder");
-    android.content.Intent request = Shadows.shadowOf(m).getNextStartedActivity();
+    android.content.Intent request = stockRequest(m, () -> { click(m, "Choose folder"); return null; });
     Assert.assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE, request.getAction());
     Assert.assertTrue(
         (request.getFlags() & android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0);
@@ -5993,9 +6156,8 @@ public class RunTest {
       // Verify SAF fallback button launches ACTION_OPEN_DOCUMENT_TREE
       View safBtn = action(m.body, "Open with Android picker");
       Assert.assertNotNull(safBtn);
-      safBtn.performClick();
-      android.content.Intent safIntent = Shadows.shadowOf(m).getNextStartedActivity();
-      Assert.assertNotNull(safIntent);
+      android.content.Intent safIntent = stockRequest(m, () -> { safBtn.performClick(); return null; });
+      m.providers.result(71, android.app.Activity.RESULT_CANCELED, null);
       Assert.assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE, safIntent.getAction());
 
       // Verify Shizuku button is present

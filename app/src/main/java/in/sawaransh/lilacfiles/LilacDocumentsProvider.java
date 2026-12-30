@@ -71,7 +71,7 @@ public final class LilacDocumentsProvider extends DocumentsProvider {
   }
 
   private File fileFor(String docId) throws FileNotFoundException {
-    if (docId == null) throw new FileNotFoundException("Null document id");
+    if (ConnectedTree.handles(docId) || docId == null) throw new FileNotFoundException("Null document id");
     File base = storageRoot();
     String rel = docId.startsWith(ROOT_ID + ":") ? docId.substring(ROOT_ID.length() + 1) : docId;
     while (rel.startsWith("/")) rel = rel.substring(1);
@@ -114,6 +114,7 @@ public final class LilacDocumentsProvider extends DocumentsProvider {
   public Cursor queryDocument(String documentId, String[] projection) throws FileNotFoundException {
     MatrixCursor result =
         new MatrixCursor(projection != null ? projection : DEFAULT_DOCUMENT_PROJECTION);
+    if (ConnectedTree.handles(documentId)) return new ConnectedTree(getContext()).query(documentId, result, false);
     includeFile(result, documentId, fileFor(documentId));
     return result;
   }
@@ -123,6 +124,7 @@ public final class LilacDocumentsProvider extends DocumentsProvider {
       throws FileNotFoundException {
     MatrixCursor result =
         new MatrixCursor(projection != null ? projection : DEFAULT_DOCUMENT_PROJECTION);
+    if (ConnectedTree.handles(parentDocumentId)) return new ConnectedTree(getContext()).query(parentDocumentId, result, true);
     File parent = fileFor(parentDocumentId);
     File[] children = parent.listFiles();
     if (children != null) {
@@ -154,6 +156,8 @@ public final class LilacDocumentsProvider extends DocumentsProvider {
   @Override
   public boolean isChildDocument(String parentDocumentId, String documentId) {
     if (parentDocumentId == null || documentId == null) return false;
+    if (ConnectedTree.handles(parentDocumentId) || ConnectedTree.handles(documentId))
+      return new ConnectedTree(getContext()).contains(parentDocumentId, documentId);
     if (parentDocumentId.equals(documentId)) return true;
     if (parentDocumentId.equals(ROOT_ID + ":")) return documentId.startsWith(ROOT_ID + ":");
     return documentId.startsWith(parentDocumentId + "/");
@@ -162,6 +166,7 @@ public final class LilacDocumentsProvider extends DocumentsProvider {
   @Override
   public ParcelFileDescriptor openDocument(
       String documentId, String mode, CancellationSignal signal) throws FileNotFoundException {
+    if (ConnectedTree.handles(documentId)) return new ConnectedTree(getContext()).open(documentId, mode, signal);
     File f = fileFor(documentId);
     return ParcelFileDescriptor.open(f, ParcelFileDescriptor.parseMode(mode));
   }
@@ -169,6 +174,7 @@ public final class LilacDocumentsProvider extends DocumentsProvider {
   @Override
   public String createDocument(String parentDocumentId, String mimeType, String displayName)
       throws FileNotFoundException {
+    if (ConnectedTree.handles(parentDocumentId)) return new ConnectedTree(getContext()).create(parentDocumentId, mimeType, displayName);
     File parent = fileFor(parentDocumentId);
     if (!parent.isDirectory()) throw new FileNotFoundException("Not a folder");
     File target = new File(parent, displayName);

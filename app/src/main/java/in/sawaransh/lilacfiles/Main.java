@@ -651,6 +651,7 @@ public class Main extends Activity {
 
   @Override
   public void onDestroy() {
+    if (navx.menu != null) navx.menu.finish();
     tree.detach();
     volumes.stop();
     for (Background.Task t : new ArrayList<>(Background.tasks))
@@ -1836,6 +1837,7 @@ public class Main extends Activity {
                 0);
         pad(crumb, 12, 0);
         crumb.setMaxWidth(dp(200));
+        navx.drop(crumb, f);
         touch(
             crumb,
             0,

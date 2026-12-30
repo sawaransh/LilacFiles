@@ -1,0 +1,3 @@
+<resources>
+    <item name="drag_destination" type="id"/>
+</resources>

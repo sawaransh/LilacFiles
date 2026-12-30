@@ -18,7 +18,7 @@ final class RangeDrag {
   File heldFile;
   final Runnable transfer = this::lift;
   final int[] origin = new int[2];
-  final Set<File> prior = new HashSet<>();
+  final Set<File> prior = new LinkedHashSet<>();
   GridView grid, pendingGrid;
   boolean down, dragging, add;
   int anchor, last, step, pendingAnchor = -1;
@@ -51,7 +51,10 @@ final class RangeDrag {
         || held.getParent() != grid || !heldFile.equals(held.file)
         || m.dialog != null || m.busy || m.paused) return;
     FileCell cell = held;
-    if (m.navx.drag(cell, new ArrayList<>(m.selected))) {
+    // The range gesture can update the live selection. Lift the original batch intact.
+    List<File> batch = new ArrayList<>(prior);
+    if (add) batch.add(heldFile);
+    if (m.navx.drag(cell, batch)) {
       cell.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
       stop();
     }
@@ -177,7 +180,7 @@ final class RangeDrag {
     }
     if (grid == null) return false;
     if (action == MotionEvent.ACTION_MOVE) {
-      if (!dragging && Math.hypot(liveRawX - startX, liveRawY - startY) < m.dp(3)) return false;
+      if (!dragging && Math.hypot(liveRawX - startX, liveRawY - startY) < (add ? m.dp(3) : ViewConfiguration.get(m).getScaledTouchSlop())) return false;
       if (!dragging) {
         cancelLift();
         if (!add && anchor < grid.getCount()) {

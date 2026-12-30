@@ -465,6 +465,7 @@ final class Navigator {
             else m.tabsSheet();
           });
       item.setSelected(active);
+      drop(item, f, () -> { if (!active) switchTab(n); });
 
       item.setOnLongClickListener(
           x -> {
@@ -575,8 +576,8 @@ final class Navigator {
     header(b, other, false);
     m.body = m.put(a, m.col(), MATCH, 0, 1);
     secondaryBody = m.put(b, m.col(), MATCH, 0, 1);
-    drop(m.body, m.dir);
-    drop(secondaryBody, other);
+    drop(m.body, m.dir, null);
+    drop(secondaryBody, other, null);
     m.load();
     loadOther();
   }
@@ -675,11 +676,13 @@ final class Navigator {
     else if (!active) m.button(h, ic_swap_horiz, "Activate panel", this::activateOther);
   }
 
+  DragMenu menu;
+
   static final class Drag {
     final List<File> files;
 
     Drag(List<File> files) {
-      this.files = files;
+      this.files = List.copyOf(files);
     }
   }
 
@@ -697,28 +700,36 @@ final class Navigator {
         // Never expose a partial selection or a raw file path as a fallback.
       }
     }
+    if (menu != null) menu.finish();
+    menu = new DragMenu(m, local);
+    TextView badge = m.one(files.size() == 1 ? files.get(0).getName() : files.size() + " items", 15, m.onAccent, true);
+    badge.setMaxWidth(m.dp(200));
+    badge.setBackground(m.shape(m.accent, 20));
+    m.pad(badge, 18, 12);
+    badge.measure(0, 0);
+    badge.layout(0, 0, badge.getMeasuredWidth(), badge.getMeasuredHeight());
     try {
-      return view.startDragAndDrop(
+      boolean started = view.startDragAndDrop(
           clip == null ? ClipData.newPlainText("Lilac", files.size() + " items") : clip,
-          new View.DragShadowBuilder(view), local,
+          new View.DragShadowBuilder(badge), local,
           clip == null ? 0 : View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ);
+      if (!started) menu.finish();
+      return started;
     } catch (RuntimeException error) {
+      if (menu != null) menu.finish();
       m.toast("Unable to start drag");
       return false;
     }
   }
 
   void drop(View v, File dest) {
-    v.setOnDragListener(
-        (view, e) -> {
-          if (!(e.getLocalState() instanceof Drag)) return false;
-          if (e.getAction() == DragEvent.ACTION_DRAG_ENTERED) view.setAlpha(.58f);
-          if (e.getAction() == DragEvent.ACTION_DRAG_EXITED
-              || e.getAction() == DragEvent.ACTION_DRAG_ENDED) view.setAlpha(1);
-          if (e.getAction() == DragEvent.ACTION_DROP)
-            chooseTransfer(((Drag) e.getLocalState()).files, dest);
-          return true;
-        });
+    drop(v, dest, () -> {
+      if (menu != null && (!(v instanceof FileCell) || dest.equals(((FileCell) v).file))) menu.open(dest);
+    });
+  }
+
+  void drop(View v, File dest, Runnable navigate) {
+    v.setTag(R.id.drag_destination, new DragMenu.Target(() -> dest, navigate));
   }
 
   void chooseTransfer(List<File> files, File dest) {

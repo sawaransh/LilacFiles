@@ -45,13 +45,60 @@ public final class FilePickerActivity extends Activity {
   private int sortMode = 0; // 0: name, 1: newest, 2: largest
   private int bg, panel, raised, fg, sub, accent, chip, onChip, onAccent, line;
 
-  private final ArrayList<File> items = new ArrayList<>();
-  private final LinkedHashSet<File> selected = new LinkedHashSet<>();
+  private final ArrayList<Entry> items = new ArrayList<>();
+  private final LinkedHashSet<Entry> selected = new LinkedHashSet<>();
 
   private LinearLayout rootView, topChrome, chipsRow, crumbRow, bottomBar;
   private TextView subtitleView, emptyView, doneBtnText;
   private LinearLayout doneBtn;
-  private EditText createNameInput;
+  private EditText createNameInput, search;
+  private LinearLayout saveBtn;
+  private UriPermission connection;
+  private final ArrayList<CloudFolder.Doc> path = new ArrayList<>();
+  private final ArrayList<Entry> remote = new ArrayList<>();
+  private final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newFixedThreadPool(2);
+  private CancellationSignal pending;
+  private String status;
+  private boolean saving;
+
+  private static final class Entry {
+    final File file;
+    final Uri uri;
+    final CloudFolder.Doc doc;
+    final String name, mime;
+    final long size, time;
+    final boolean folder, writable;
+
+    Entry(File f) {
+      file = f;
+      uri = Uri.fromFile(f);
+      doc = null;
+      name = f.getName();
+      folder = f.isDirectory();
+      mime = folder ? DocumentsContract.Document.MIME_TYPE_DIR : Reader.mime(f);
+      size = f.length();
+      time = f.lastModified();
+      writable = true;
+    }
+
+    Entry(UriPermission grant, CloudFolder.Doc d) {
+      file = null;
+      doc = d;
+      uri = DocumentsContract.buildDocumentUriUsingTree(grant.getUri(), d.id);
+      name = d.name;
+      mime = d.mime == null ? "application/octet-stream" : d.mime;
+      folder = d.folder();
+      size = d.size;
+      time = d.time;
+      writable = grant.isWritePermission() && (d.flags & DocumentsContract.Document.FLAG_SUPPORTS_WRITE) != 0;
+    }
+
+    @Override public boolean equals(Object other) {
+      return other instanceof Entry && uri.equals(((Entry) other).uri);
+    }
+
+    @Override public int hashCode() { return uri.hashCode(); }
+  }
   private ListView listView;
   private PickerAdapter adapter;
   private DateFormat dateFmt;
@@ -99,7 +146,9 @@ public final class FilePickerActivity extends Activity {
     }
 
     if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-      showPermissionPrompt();
+      UriPermission grant = connections().stream().findFirst().orElse(null);
+      if (grant == null) showPermissionPrompt();
+      else connect(grant, title(grant.getUri()));
     } else {
       loadDir(dir, 0);
     }
@@ -163,7 +212,7 @@ public final class FilePickerActivity extends Activity {
   protected void onResume() {
     super.onResume();
     externalVolumes = Volumes.discover(this);
-    if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() && items.isEmpty()) {
+    if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager() && connection == null && items.isEmpty()) {
       loadDir(dir, 0);
     }
   }
@@ -186,6 +235,13 @@ public final class FilePickerActivity extends Activity {
   }
 
   private void handleBack() {
+    if (saving) return;
+    if (connection != null) {
+      if (path.size() > 1) goBackTo(path.size() - 2);
+      else if (Environment.isExternalStorageManager()) loadDir(dir, -1);
+      else finish();
+      return;
+    }
     File volRoot = activeVolumeRoot();
     if (dir != null && volRoot != null && !dir.equals(volRoot)) {
       File parent = dir.getParentFile();
@@ -379,7 +435,7 @@ public final class FilePickerActivity extends Activity {
     ImageView searchIc = makeIcon(ic_search, sub);
     searchWrap.addView(searchIc, new LinearLayout.LayoutParams(dp(19), dp(19)));
 
-    EditText search = new EditText(this);
+    search = new EditText(this);
     search.setHint("Filter this folder…");
     search.setHintTextColor(sub);
     search.setTextColor(fg);
@@ -488,7 +544,7 @@ public final class FilePickerActivity extends Activity {
           });
       bottomBar.addView(createNameInput, new LinearLayout.LayoutParams(0, dp(46), 1));
 
-      LinearLayout saveBtn = new LinearLayout(this);
+      saveBtn = new LinearLayout(this);
       saveBtn.setOrientation(LinearLayout.HORIZONTAL);
       saveBtn.setGravity(Gravity.CENTER);
       saveBtn.setPadding(dp(20), dp(10), dp(20), dp(10));
@@ -551,9 +607,149 @@ public final class FilePickerActivity extends Activity {
     return rootView;
   }
 
+  private List<UriPermission> connections() {
+    ArrayList<UriPermission> grants = new ArrayList<>();
+    if (getIntent().getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false)) return grants;
+    for (UriPermission grant : getContentResolver().getPersistedUriPermissions())
+      if (grant.isReadPermission() && DocumentsContract.isTreeUri(grant.getUri())
+          && !LilacDocumentsProvider.AUTHORITY.equals(grant.getUri().getAuthority())) grants.add(grant);
+    return grants;
+  }
+
+  private String title(Uri tree) {
+    SharedPreferences prefs = getSharedPreferences("lilac", 0);
+    String label = prefs.getString("shortcutName:tree:" + tree, prefs.getString("tree:" + tree, ""));
+    if (!label.trim().isEmpty()) return label;
+    android.content.pm.ProviderInfo info = getPackageManager().resolveContentProvider(tree.getAuthority(), 0);
+    return info == null ? tree.getAuthority() : info.loadLabel(getPackageManager()).toString();
+  }
+
+  private void connect(UriPermission grant, String label) {
+    if (saving) return;
+    connection = grant;
+    path.clear();
+    path.add(new CloudFolder.Doc(DocumentsContract.getTreeDocumentId(grant.getUri()), label));
+    loadConnected(0);
+  }
+
+  private void goBackTo(int index) {
+    if (saving) return;
+    path.subList(index + 1, path.size()).clear();
+    loadConnected(-1);
+  }
+
+  private Uri currentDocument() {
+    return DocumentsContract.buildDocumentUriUsingTree(connection.getUri(), path.get(path.size()-1).id);
+  }
+
+  private void cancelLoad() {
+    if (pending != null) pending.cancel();
+    pending = null;
+  }
+
+  @Override protected void onDestroy() {
+    cancelLoad();
+    io.shutdownNow();
+    super.onDestroy();
+  }
+
+  private void loadConnected(int direction) {
+    cancelLoad();
+    remote.clear();
+    status = "Loading…";
+    search.setText("");
+    subtitleView.setText(createMode && !connection.isWritePermission() ? "Read only" : path.get(path.size()-1).name);
+    updateSave();
+    rebuildChips();
+    rebuildBreadcrumbs();
+    refreshList(direction);
+    pending = new CancellationSignal();
+    queryConnected(connection, currentDocument(), pending, 0);
+  }
+
+  private void queryConnected(UriPermission grant, Uri parent, CancellationSignal signal, int attempt) {
+    if (signal != pending || isFinishing()) return;
+    io.execute(() -> {
+      ArrayList<Entry> rows = new ArrayList<>();
+      Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(parent, DocumentsContract.getDocumentId(parent));
+      try (android.database.Cursor c = getContentResolver().query(children, CloudFolder.COLUMNS, null, null, null, signal)) {
+        if (c == null) throw new java.io.IOException();
+        while (c.moveToNext()) {
+          signal.throwIfCanceled();
+          CloudFolder.Doc doc = new CloudFolder.Doc(c);
+          if (doc.id != null && doc.name != null) rows.add(new Entry(grant, doc));
+        }
+        boolean loading = c.getExtras().getBoolean(DocumentsContract.EXTRA_LOADING);
+        String error = c.getExtras().getString(DocumentsContract.EXTRA_ERROR);
+        runOnUiThread(() -> {
+          if (signal != pending) return;
+          remote.clear();
+          remote.addAll(rows);
+          status = error;
+          if (loading && attempt < 30) {
+            status = "Loading…";
+            listView.postDelayed(() -> queryConnected(grant, parent, signal, attempt+1), 1000);
+          } else if (loading) status = "Still loading. Tap the folder name to retry.";
+          refreshList(0);
+        });
+      } catch (Exception e) {
+        runOnUiThread(() -> {
+          if (signal != pending) return;
+          status = "Folder unavailable. Check access and try again.";
+          refreshList(0);
+        });
+      }
+    });
+  }
+
+  private void updateSave() {
+    if (saveBtn == null) return;
+    boolean enabled = !saving && (connection == null || connection.isWritePermission());
+    saveBtn.setEnabled(enabled);
+    saveBtn.setAlpha(enabled ? 1f : .45f);
+  }
+
+  private void createConnected(String name) {
+    if (saving || !connection.isWritePermission()) return;
+    Uri parent = currentDocument();
+    String type = getIntent().getType();
+    String mime = type == null || type.contains("*") ? "application/octet-stream" : type;
+    saving = true;
+    updateSave();
+    subtitleView.setText("Creating file…");
+    io.execute(() -> {
+      try {
+        Uri created = DocumentsContract.createDocument(getContentResolver(), parent, mime, name);
+        if (created == null) throw new java.io.IOException();
+        Uri link = Reader.proxy(this, created, name, -1, mime, true);
+        runOnUiThread(() -> {
+          if (isDestroyed()) return;
+          setResult(RESULT_OK, new Intent().setData(link).addFlags(
+              Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
+          finish();
+        });
+      } catch (Exception e) {
+        runOnUiThread(() -> {
+          if (isDestroyed()) return;
+          saving = false;
+          updateSave();
+          subtitleView.setText(path.get(path.size()-1).name);
+          createNameInput.setError("Cannot create file in this folder");
+        });
+      }
+    });
+  }
+
   private void rebuildChips() {
     chipsRow.removeAllViews();
     if (externalVolumes.isEmpty()) externalVolumes = Volumes.discover(this);
+    for (UriPermission grant : connections()) {
+      Uri tree = grant.getUri();
+      String label = title(tree);
+      boolean active = connection != null && tree.equals(connection.getUri());
+      int icon = Shortcut.connectedIcon(getSharedPreferences("lilac", 0), tree);
+      addChipView(label, active, icon, () -> connect(grant, label));
+    }
     addChip("Internal", root);
     for (Volumes.Drive d : externalVolumes.values()) {
       if (d.root != null) addChip(d.name, d.root);
@@ -582,21 +778,28 @@ public final class FilePickerActivity extends Activity {
       target = rawTarget;
     }
     boolean active =
-        dir != null
+        connection == null && dir != null
             && (dir.equals(target)
                 || ((target.equals(root) || externalVolumes.containsKey(target))
                     && target.equals(activeVolumeRoot())
                     && !externalVolumes.isEmpty()));
+    File dest = target;
+    addChipView(label, active, 0, () -> {
+      if (connection != null || !dest.equals(dir)) loadDir(dest, 0);
+    });
+  }
+
+  private void addChipView(String label, boolean active, int icon, Runnable click) {
     TextView tv = makeLabel(label, 13, active ? onChip : sub, active);
     tv.setPadding(dp(14), dp(8), dp(14), dp(8));
-    final File dest = target;
-    touch(
-        tv,
-        active ? chip : panel,
-        18,
-        () -> {
-          if (!dest.equals(dir)) loadDir(dest, 0);
-        });
+    if (icon != 0) {
+      android.graphics.drawable.Drawable d = getDrawable(icon).mutate();
+      d.setBounds(0, 0, dp(16), dp(16));
+      d.setTint(active ? onChip : sub);
+      tv.setCompoundDrawablePadding(dp(6));
+      tv.setCompoundDrawablesRelative(d, null, null, null);
+    }
+    touch(tv, active ? chip : panel, 18, click);
     Motion.press(tv, .95f);
     LinearLayout.LayoutParams lp =
         new LinearLayout.LayoutParams(
@@ -632,6 +835,13 @@ public final class FilePickerActivity extends Activity {
 
   private void rebuildBreadcrumbs() {
     crumbRow.removeAllViews();
+    if (connection != null) {
+      for (int i = 0; i < path.size(); i++) {
+        int index = i;
+        if (i > 0) crumbRow.addView(makeIcon(ic_chevron_right, sub), dp(14), dp(14));
+        addCrumb(path.get(i).name, i == path.size()-1, () -> goBackTo(index));
+      }
+    } else {
     if (dir == null || root == null) return;
     File volRoot = activeVolumeRoot();
     Volumes.Drive ext = externalVolumes.get(volRoot);
@@ -659,6 +869,7 @@ public final class FilePickerActivity extends Activity {
               if (!last) loadDir(step, -1);
             });
       }
+    }
     }
     if (crumbRow.getParent() instanceof HorizontalScrollView) {
       HorizontalScrollView hs = (HorizontalScrollView) crumbRow.getParent();
@@ -709,7 +920,18 @@ public final class FilePickerActivity extends Activity {
   }
 
   private void loadDir(File target, int navDir) {
-    if (target == null || !target.isDirectory()) return;
+    if (saving || target == null || !target.isDirectory()) return;
+    if (!Environment.isExternalStorageManager()) {
+      showPermissionPrompt();
+      return;
+    }
+    cancelLoad();
+    connection = null;
+    path.clear();
+    remote.clear();
+    status = null;
+    updateSave();
+    search.setText("");
     try {
       dir = target.getCanonicalFile();
     } catch (Exception e) {
@@ -726,26 +948,21 @@ public final class FilePickerActivity extends Activity {
 
   private void refreshList(int navDir) {
     items.clear();
-    if (dir != null) {
+    if (connection != null) items.addAll(remote);
+    else if (dir != null) {
       File[] files = dir.listFiles();
-      if (files != null) {
-        for (File f : files) {
-          if (f.getName().startsWith(".")) continue;
-          if (treeMode && !f.isDirectory()) continue;
-          if (!query.isEmpty() && !f.getName().toLowerCase(Locale.ROOT).contains(query)) continue;
-          if (f.isFile() && filterActive && mimeFilters.length > 0 && !matchesMime(f)) continue;
-          items.add(f);
-        }
-      }
+      if (files != null) for (File file : files) items.add(new Entry(file));
     }
-    items.sort(
-        (a, b) -> {
-          if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
-          if (sortMode == 1) return Long.compare(b.lastModified(), a.lastModified());
-          if (sortMode == 2 && a.isFile() && b.isFile())
-            return Long.compare(b.length(), a.length());
-          return a.getName().compareToIgnoreCase(b.getName());
-        });
+    items.removeIf(f -> f.name.startsWith(".") || (treeMode && !f.folder)
+        || !f.name.toLowerCase(Locale.ROOT).contains(query)
+        || (!f.folder && filterActive && !matchesMime(f.mime)));
+    items.sort((a, b) -> {
+      if (a.folder != b.folder) return a.folder ? -1 : 1;
+      if (sortMode == 1) return Long.compare(b.time, a.time);
+      if (sortMode == 2 && !a.folder) return Long.compare(b.size, a.size);
+      return a.name.compareToIgnoreCase(b.name);
+    });
+    emptyView.setText(status != null ? status : treeMode ? "No subfolders" : "No matching files");
     adapter.notifyDataSetChanged();
     listView.setSelection(0);
     emptyView.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
@@ -770,13 +987,18 @@ public final class FilePickerActivity extends Activity {
     }
   }
 
-  private void onItemClick(File f) {
-    if (f.isDirectory()) {
-      loadDir(f, 1);
+  private void onItemClick(Entry f) {
+    if (saving) return;
+    if (f.folder) {
+      if (f.file != null) loadDir(f.file, 1);
+      else {
+        path.add(f.doc);
+        loadConnected(1);
+      }
       return;
     }
     if (createMode) {
-      if (createNameInput != null) createNameInput.setText(f.getName());
+      if (createNameInput != null) createNameInput.setText(f.name);
       return;
     }
     if (allowMultiple) {
@@ -785,7 +1007,7 @@ public final class FilePickerActivity extends Activity {
       adapter.notifyDataSetChanged();
       updateDoneButton();
     } else {
-      ArrayList<File> one = new ArrayList<>();
+      ArrayList<Entry> one = new ArrayList<>();
       one.add(f);
       finishWithSelection(one);
     }
@@ -804,6 +1026,10 @@ public final class FilePickerActivity extends Activity {
     String raw = createNameInput.getText().toString().trim();
     if (raw.isEmpty() || raw.contains("/") || raw.equals(".") || raw.equals("..")) {
       createNameInput.setError("Enter a valid file name");
+      return;
+    }
+    if (connection != null) {
+      createConnected(raw);
       return;
     }
     try {
@@ -831,7 +1057,12 @@ public final class FilePickerActivity extends Activity {
     }
     Intent result = new Intent();
     String action = getIntent() != null ? getIntent().getAction() : "";
-    if ("org.openintents.action.PICK_DIRECTORY".equals(action)) {
+    if (connection != null) {
+      result.setData(ConnectedTree.share(this, currentDocument(), connection.isWritePermission()));
+      result.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+          | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+          | (connection.isWritePermission() ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0));
+    } else if ("org.openintents.action.PICK_DIRECTORY".equals(action)) {
       result.setData(Uri.fromFile(dir));
     } else {
       Uri treeUri = LilacDocumentsProvider.treeUri(dir);
@@ -846,7 +1077,7 @@ public final class FilePickerActivity extends Activity {
     finish();
   }
 
-  private void finishWithSelection(ArrayList<File> files) {
+  private void finishWithSelection(ArrayList<Entry> files) {
     if (files.isEmpty()) {
       setResult(RESULT_CANCELED);
       finish();
@@ -854,29 +1085,21 @@ public final class FilePickerActivity extends Activity {
     }
     try {
       Intent result = new Intent();
-      int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION;
-      if (openDocMode) {
-        flags |=
-            Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
+      boolean write = openDocMode && files.stream().allMatch(f -> f.writable);
+      result.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      if (write) result.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+      if (openDocMode && files.stream().allMatch(f -> f.file != null))
+        result.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+      String[] types = files.stream().map(f -> f.mime).distinct().toArray(String[]::new);
+      ClipData clip = null;
+      for (Entry f : files) {
+        Uri uri = f.file == null ? Reader.proxy(this, f.uri, f.name, f.size, f.mime, write)
+            : openDocMode ? LilacDocumentsProvider.documentUri(f.file) : Reader.grant(this, f.file);
+        if (clip == null) clip = new ClipData("Files", types, new ClipData.Item(uri));
+        else clip.addItem(new ClipData.Item(uri));
       }
-      result.addFlags(flags);
-      if (files.size() == 1) {
-        File f = files.get(0);
-        Uri uri = openDocMode ? LilacDocumentsProvider.documentUri(f) : Reader.grant(this, f);
-        result.setData(uri);
-      } else {
-        ClipData clip = null;
-        for (File f : files) {
-          Uri uri = openDocMode ? LilacDocumentsProvider.documentUri(f) : Reader.grant(this, f);
-          if (clip == null)
-            clip = new ClipData("Files", new String[] {Reader.mime(f)}, new ClipData.Item(uri));
-          else clip.addItem(new ClipData.Item(uri));
-        }
-        result.setClipData(clip);
-        if (clip != null && clip.getItemCount() > 0) {
-          result.setData(clip.getItemAt(0).getUri());
-        }
-      }
+      result.setData(clip.getItemAt(0).getUri());
+      if (files.size() > 1) result.setClipData(clip);
       setResult(RESULT_OK, result);
       finish();
     } catch (Exception e) {
@@ -900,8 +1123,8 @@ public final class FilePickerActivity extends Activity {
     return list.toArray(new String[0]);
   }
 
-  private boolean matchesMime(File f) {
-    String mime = Reader.mime(f).toLowerCase(Locale.ROOT);
+  private boolean matchesMime(String type) {
+    String mime = type.toLowerCase(Locale.ROOT);
     for (String filter : mimeFilters) {
       if (filter.equals("*/*") || filter.equals(mime)) return true;
       if (filter.endsWith("/*")) {
@@ -913,7 +1136,7 @@ public final class FilePickerActivity extends Activity {
   }
 
   private static int iconFor(File f) {
-    if (f.isDirectory()) return ic_folder_fill;
+
     String ext = Disk.ext(f);
     if (ext.equals("apk")) return ic_android;
     if (ext.equals("pdf")) return ic_picture_as_pdf;
@@ -945,7 +1168,8 @@ public final class FilePickerActivity extends Activity {
     }
 
     public Object getItem(int position) {
-      return items.get(position);
+      Entry f = items.get(position);
+      return f.file == null ? f.uri : f.file;
     }
 
     public long getItemId(int position) {
@@ -953,7 +1177,7 @@ public final class FilePickerActivity extends Activity {
     }
 
     public View getView(int position, View convertView, ViewGroup parent) {
-      File f = items.get(position);
+      Entry f = items.get(position);
       LinearLayout row;
       Holder h;
 
@@ -995,17 +1219,15 @@ public final class FilePickerActivity extends Activity {
         row.setTag(h);
       }
 
-      boolean isDir = f.isDirectory();
+      boolean isDir = f.folder;
       boolean isSelected = selected.contains(f);
-      h.icon.setImageResource(isSelected ? ic_check_circle_fill : iconFor(f));
+      h.icon.setImageResource(isSelected ? ic_check_circle_fill : isDir ? ic_folder_fill : iconFor(new File(f.name)));
       h.icon.setColorFilter(isSelected ? onAccent : isDir ? accent : sub);
       h.icon.setBackground(shape(isSelected ? accent : isDir ? chip : raised, 12));
 
-      h.name.setText(f.getName());
-      h.meta.setText(
-          isDir
-              ? "Folder · " + dateFmt.format(new Date(f.lastModified()))
-              : humanSize(f.length()) + " · " + dateFmt.format(new Date(f.lastModified())));
+      h.name.setText(f.name);
+      String detail = isDir ? "Folder" : f.size < 0 ? f.mime : humanSize(f.size);
+      h.meta.setText(f.time > 0 ? detail + " · " + dateFmt.format(new Date(f.time)) : detail);
 
       if (isDir) {
         h.trail.setVisibility(View.VISIBLE);

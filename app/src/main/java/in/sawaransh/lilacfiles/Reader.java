@@ -104,9 +104,43 @@ public final class Reader extends ContentProvider {
     }
   }
 
+  static boolean linked(Context c, Uri target, boolean write) {
+    if (!"content".equals(target.getScheme()) || BASE.getAuthority().equals(target.getAuthority())
+        || !DocumentsContract.isTreeUri(target)) return false;
+    Uri tree = DocumentsContract.buildTreeDocumentUri(
+        target.getAuthority(), DocumentsContract.getTreeDocumentId(target));
+    // A browser calling this provider has its own UID. Check Lilac's grant.
+    long caller = android.os.Binder.clearCallingIdentity();
+    try {
+      for (UriPermission grant : c.getContentResolver().getPersistedUriPermissions())
+        if (grant.getUri().equals(tree) && grant.isReadPermission()
+            && (!write || grant.isWritePermission())) return true;
+      return false;
+    } finally {
+      android.os.Binder.restoreCallingIdentity(caller);
+    }
+  }
+
+  static Uri proxy(Context c, Uri target, String name, long size, String mime, boolean write)
+      throws IOException {
+    Disk.check(linked(c, target, write), "Folder access expired");
+    String token = UUID.randomUUID().toString();
+    SharedPreferences prefs = c.getSharedPreferences("links", 0);
+    SharedPreferences.Editor edit = prefs.edit();
+    purgeExpired(prefs, edit);
+    org.json.JSONArray info = new org.json.JSONArray()
+        .put(target.toString()).put(name).put(size).put(mime).put(write);
+    edit.putString(token, (System.currentTimeMillis() + 86400000L) + ":saf:" + info).apply();
+    return Uri.withAppendedPath(BASE, token);
+  }
+
   private static final class Grant {
     final File file;
     final boolean writable;
+
+    Uri target;
+    String name, type;
+    long size;
 
     Grant(File file, boolean writable) {
       this.file = file;
@@ -125,6 +159,15 @@ public final class Reader extends ContentProvider {
       String[] info = raw.split(":", 2);
       if (info.length < 2 || Long.parseLong(info[0]) < System.currentTimeMillis()) return null;
       String rest = info[1];
+      if (rest.startsWith("saf:")) {
+        org.json.JSONArray metadata = new org.json.JSONArray(rest.substring(4));
+        Grant g = new Grant(null, metadata.getBoolean(4));
+        g.target = Uri.parse(metadata.getString(0));
+        g.name = metadata.getString(1);
+        g.size = metadata.getLong(2);
+        g.type = metadata.getString(3);
+        return linked(getContext(), g.target, false) ? g : null;
+      }
       boolean writable = false;
       if (rest.startsWith("rw:")) {
         writable = true;
@@ -140,18 +183,13 @@ public final class Reader extends ContentProvider {
     }
   }
 
-  private File find(Uri u) {
-    Grant g = findGrant(u);
-    return g == null ? null : g.file;
-  }
-
   public boolean onCreate() {
     return true;
   }
 
   public String getType(Uri u) {
-    File f = find(u);
-    return f == null ? null : mime(f);
+    Grant g = findGrant(u);
+    return g == null ? null : g.target != null ? g.type : mime(g.file);
   }
 
   public Cursor query(Uri u, String[] cols, String sel, String[] vals, String sort) {
@@ -162,15 +200,15 @@ public final class Reader extends ContentProvider {
     MatrixCursor result = new MatrixCursor(cols);
     MatrixCursor.RowBuilder row = result.newRow();
     for (String k : cols)
-      if (k.equals(OpenableColumns.DISPLAY_NAME)) row.add(f.getName());
-      else if (k.equals(OpenableColumns.SIZE)) row.add(f.length());
+      if (k.equals(OpenableColumns.DISPLAY_NAME)) row.add(f == null ? g.name : f.getName());
+      else if (k.equals(OpenableColumns.SIZE)) row.add(f != null ? Long.valueOf(f.length()) : g.size < 0 ? null : Long.valueOf(g.size));
       else if (DocumentsContract.Document.COLUMN_DOCUMENT_ID.equals(k))
         row.add(u.getLastPathSegment());
-      else if (DocumentsContract.Document.COLUMN_MIME_TYPE.equals(k)) row.add(mime(f));
-      else if (DocumentsContract.Document.COLUMN_LAST_MODIFIED.equals(k)) row.add(f.lastModified());
+      else if (DocumentsContract.Document.COLUMN_MIME_TYPE.equals(k)) row.add(f == null ? g.type : mime(f));
+      else if (DocumentsContract.Document.COLUMN_LAST_MODIFIED.equals(k)) row.add(f == null ? null : f.lastModified());
       else if (DocumentsContract.Document.COLUMN_FLAGS.equals(k))
         row.add(g.writable ? DocumentsContract.Document.FLAG_SUPPORTS_WRITE : 0);
-      else if ("_data".equals(k) && f.getAbsolutePath().equals(u.getPath()))
+      else if (f != null && "_data".equals(k) && f.getAbsolutePath().equals(u.getPath()))
         row.add(f.getAbsolutePath());
       else row.add(null);
     return result;
@@ -179,6 +217,13 @@ public final class Reader extends ContentProvider {
   public ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException {
     Grant g = findGrant(u);
     if (g == null) throw new FileNotFoundException();
+    if (g.target != null) {
+      if (!"r".equals(mode) && (!g.writable || !linked(getContext(), g.target, true)))
+        throw new FileNotFoundException("Read-only document");
+      ParcelFileDescriptor fd = getContext().getContentResolver().openFileDescriptor(g.target, mode);
+      if (fd == null) throw new FileNotFoundException("Provider unavailable");
+      return fd;
+    }
     if ("r".equals(mode)) {
       return ParcelFileDescriptor.open(g.file, ParcelFileDescriptor.MODE_READ_ONLY);
     }

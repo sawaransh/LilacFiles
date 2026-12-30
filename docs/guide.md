@@ -22,7 +22,7 @@ Tap **Choose folder** to browse internal storage or a mounted drive. You can als
 
 In single-pane **Browse**, landscape windows with at least 416 dp available beside the sidebar show a folder tree by default. The tree follows your current storage drive. An arrow appears only when Lilac finds at least one visible subfolder. Tap an arrow to expand or collapse a branch without changing the file list. Tap a folder name to open it on the right. The two sides scroll independently. When copying or moving, tap a shortcut in **Starred folders** to jump to a saved folder.
 
-Hold a file, folder or selected item still for 350 ms beyond the usual long press, then drag to a visible folder. Confirm **Copy here** or **Move here**. Start sliding sooner to select a range instead. In split screen, drag files to an upload area in a browser that supports Android drops. Folder uploads depend on the receiving app. Selections over 250 items and folders on removable drives stay inside Lilac.
+Hold a file, folder or selected item still for 350 ms beyond the usual long press, then drag to a visible folder. Holding a selected item lifts the entire selection. Hover briefly over a folder, tab or **Up** to navigate. Hover over **Locations** for storage, open tabs and starred folders. Release on a folder or **Drop here**. Confirm **Copy here** or **Move here**. Start sliding sooner to select a range instead. In split screen, drag files to an upload area in a browser that supports Android drops. Folder uploads depend on the receiving app. Selections over 250 items and folders on removable drives stay inside Lilac.
 
 Choose the layout in **Settings → Behaviour → Landscape**. The two switches work independently.
 
@@ -233,7 +233,9 @@ Use **Copy** to transfer files between drives. Check the copy before deleting th
 For Termux, open **Home → Storage → Connect Termux folder → Choose folder**. In the Android picker, open the side menu, tap **Termux**, select a directory and choose **Use this folder → Allow**. The shortcut appears on Home. Typing `~/` in **Go to folder** also starts this process. Android requires you to grant access to the directory through the picker.
 
 
-Open **Home → Storage → Connect folder**. Choose a provider and tap **Use this folder** in Android’s picker. If the provider grants ongoing access, the folder appears on Home and in Locations. Disconnecting a folder removes its shortcut and permission while leaving its files in place.
+When another app opens Lilac’s file picker, connected folders appear beside local storage unless the app requests local files only. Tap a folder chip to browse, search or sort. Selections stay checked across folders. You can save files where the provider allows it. Individual connected files are shared through temporary links that expire after 24 hours or lose access when you disconnect the folder. Folder access is scoped to the chosen branch.
+
+Open **Home → Storage → Connect folder**. If you enabled the DocumentsUI override, Lilac temporarily enables Android’s picker with Root or Shizuku and restores the override after selection or cancellation. Choose a provider and tap **Use this folder** in Android’s picker. If the provider grants ongoing access, the folder appears on Home and in Locations. Disconnecting a folder removes its shortcut and permission while leaving its files in place.
 
 Tap folders to enter them and use breadcrumbs or Back to return. Search filters the current folder. Tap an image to preview it, or open other files in a compatible app. Hold a file for options including saving a local copy. Upload, folder creation and rename depend on provider permissions.
 

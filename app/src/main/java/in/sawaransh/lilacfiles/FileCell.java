@@ -107,6 +107,7 @@ final class FileCell extends LinearLayout {
             else m.menu(file);
           });
     }
+    mark.setOnLongClickListener(selectable ? v -> performLongClick() : null);
     if (selectable && !gallery && (!tile || m.navx.dual())) {
       image.setOnClickListener(v -> performClick());
       image.setOnLongClickListener(v -> performLongClick());
@@ -243,7 +244,7 @@ final class FileCell extends LinearLayout {
     if (previewKind >= 0 && (!tile || image.getWidth() > 0 || k == 2)) requestPreview();
     if (k == 5 && m.page != 3)
       thumbnail = FileIcons.apk(m, image, f, modified, length);
-    setOnDragListener(null);
+    setTag(R.id.drag_destination, null);
     if (selectable && m.page != 3 && folder) m.navx.drop(this, f);
     picking = !m.selecting; // Force a complete reset when a recycled view changes files.
     updateSelection(false);

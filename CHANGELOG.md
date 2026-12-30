@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.7.1](https://github.com/sawaransh/LilacFiles/releases/tag/v2.7.1) · 2026-12-30
+
+- Hold a selected file to drag the whole selection. Hover over folders, tabs, Up or Locations to navigate, then drop to copy or move.
+- Browse connected folders in Lilac’s Android picker. Search, sort, select multiple files or save to writable folders without staging local copies.
+- Connect folder opens Android DocumentsUI even with Lilac’s override enabled. The override is restored on return.
+
 ## [2.7.0](https://github.com/sawaransh/LilacFiles/releases/tag/v2.7.0) · 2026-12-30
 
 - Jump to starred folders from Copy to and Move to. (#85)

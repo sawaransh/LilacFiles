@@ -47,9 +47,19 @@ final class Shortcut {
   }
 
   int choice() {
-    String symbol = m.prefs.getString("shortcutIcon:" + key, "");
+    return choice(m.prefs, key);
+  }
+
+  private static int choice(SharedPreferences prefs, String key) {
+    String symbol = prefs.getString("shortcutIcon:" + key, "");
     for (int i = 1; i < SYMBOLS.length; i++) if (SYMBOLS[i].equals(symbol)) return i;
     return 0;
+  }
+
+  static int connectedIcon(SharedPreferences prefs, Uri tree) {
+    int index = choice(prefs, "tree:" + tree);
+    return index != 0 ? ICONS[index] : "com.termux.documents".equals(tree.getAuthority())
+        ? ic_terminal : ic_folder_shared;
   }
 
   int icon() {

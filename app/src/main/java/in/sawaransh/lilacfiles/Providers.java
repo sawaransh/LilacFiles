@@ -173,7 +173,70 @@ final class Providers {
     connect(null);
   }
 
+  private static final String RESTORE = "restoreDocumentsUiPackage";
+  private static final java.util.concurrent.ExecutorService picker =
+      java.util.concurrent.Executors.newSingleThreadExecutor();
+  private boolean connecting;
+
+  private void restorePicker() {
+    connecting = false;
+    picker.execute(() -> {
+      String pkg = m.prefs.getString(RESTORE, null);
+      if (pkg == null) return;
+      try {
+        if (RootAccess.togglePicker(m, pkg, false)) {
+          m.prefs.edit().remove(RESTORE).commit();
+          return;
+        }
+      } catch (Exception ignored) {}
+      m.ui.post(() -> m.toast("Could not restore the DocumentsUI override. Check Root or Shizuku."));
+    });
+  }
+
+  private void launchPicker(Intent intent, String pkg) {
+    try {
+      if (m.isFinishing() || m.isDestroyed()) {
+        restorePicker();
+        return;
+      }
+      m.startActivityForResult(intent.setPackage(pkg), 71);
+    } catch (Exception e) {
+      restorePicker();
+      m.toast(m.error(e));
+    }
+  }
+
+  private void preparePicker(Intent intent) {
+    connecting = true;
+    picker.execute(() -> {
+      try {
+        android.content.pm.PackageManager pm = m.getPackageManager();
+        boolean disabled = RootAccess.isDocumentsUiDisabled(m);
+        for (String pkg : RootAccess.DOCUMENTS_UI_PACKAGES) {
+          int flags = android.content.pm.PackageManager.MATCH_DEFAULT_ONLY;
+          if (disabled) flags |= android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS;
+          if (pm.queryIntentActivities(intent.setPackage(pkg), flags).isEmpty()) continue;
+          if (disabled) {
+            if (!RootAccess.ensureAny(m)) throw new IOException("Root or Shizuku access required");
+            if (!m.prefs.edit().putString(RESTORE, pkg).commit()
+                || !RootAccess.togglePicker(m, pkg, true))
+              throw new IOException("Could not enable Android DocumentsUI");
+          }
+          m.ui.post(() -> launchPicker(intent, pkg));
+          return;
+        }
+        throw new IOException("Android DocumentsUI is unavailable");
+      } catch (Exception e) {
+        m.ui.post(() -> {
+          restorePicker();
+          m.toast(m.error(e));
+        });
+      }
+    });
+  }
+
   void connect(File initialDir) {
+    if (connecting) return;
     m.close();
     try {
       Intent intent =
@@ -191,7 +254,7 @@ final class Providers {
                 "com.android.externalstorage.documents", "primary:" + rel);
         intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, initialUri);
       }
-      m.startActivityForResult(intent, 71);
+      preparePicker(intent);
     } catch (Exception e) {
       m.toast(m.error(e));
     }
@@ -238,6 +301,7 @@ final class Providers {
       }
       return true;
     }
+    if (code == 71) restorePicker();
     if (code != 71 && code != 72) return false;
     if (status != Activity.RESULT_OK || data == null || data.getData() == null) return true;
     Uri uri = data.getData();
