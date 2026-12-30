@@ -57,9 +57,26 @@ public final class FilePickerActivity extends Activity {
   private final ArrayList<CloudFolder.Doc> path = new ArrayList<>();
   private final ArrayList<Entry> remote = new ArrayList<>();
   private final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newFixedThreadPool(2);
+  private final java.util.concurrent.ExecutorService thumbPool =
+      java.util.concurrent.Executors.newFixedThreadPool(
+          3,
+          r -> {
+            Thread t = new Thread(r, "lilac-picker-thumb");
+            t.setDaemon(true);
+            return t;
+          });
+  final android.util.LruCache<String, android.graphics.Bitmap> thumbCache =
+      new android.util.LruCache<String, android.graphics.Bitmap>(
+          Math.max(4 << 20, Math.min(24 << 20, (int) (Runtime.getRuntime().maxMemory() / 12)))) {
+        @Override
+        protected int sizeOf(String key, android.graphics.Bitmap value) {
+          return Math.max(1, value.getAllocationByteCount());
+        }
+      };
+  private final Set<String> missingThumbs = Collections.synchronizedSet(new HashSet<>());
   private CancellationSignal pending;
   private String status;
-  private boolean saving;
+  private boolean saving, suppressSearchWatch;
 
   private static final class Entry {
     final File file;
@@ -460,7 +477,7 @@ public final class FilePickerActivity extends Activity {
           public void afterTextChanged(Editable s) {
             query = s.toString().trim().toLowerCase(Locale.ROOT);
             clearSearch.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
-            refreshList(0);
+            if (!suppressSearchWatch) refreshList(0);
           }
         });
     topChrome.addView(searchWrap, slp);
@@ -650,14 +667,25 @@ public final class FilePickerActivity extends Activity {
   @Override protected void onDestroy() {
     cancelLoad();
     io.shutdownNow();
+    thumbPool.shutdownNow();
+    thumbCache.evictAll();
     super.onDestroy();
+  }
+
+  private void clearSearchQuietly() {
+    query = "";
+    if (search != null && search.getText().length() > 0) {
+      suppressSearchWatch = true;
+      search.setText("");
+      suppressSearchWatch = false;
+    }
   }
 
   private void loadConnected(int direction) {
     cancelLoad();
     remote.clear();
     status = "Loading…";
-    search.setText("");
+    clearSearchQuietly();
     subtitleView.setText(createMode && !connection.isWritePermission() ? "Read only" : path.get(path.size()-1).name);
     updateSave();
     rebuildChips();
@@ -757,11 +785,17 @@ public final class FilePickerActivity extends Activity {
     addChip(
         "Downloads",
         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));
+    File dcim = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM);
+    if (dcim != null) addChip("Camera", new File(dcim, "Camera"));
+    File pics = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES);
+    File shots = pics != null && new File(pics, "Screenshots").isDirectory()
+        ? new File(pics, "Screenshots")
+        : dcim != null ? new File(dcim, "Screenshots") : null;
+    if (shots != null) addChip("Screenshots", shots);
     addChip(
         "Documents",
         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS));
-    addChip(
-        "Pictures", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES));
+    addChip("Pictures", pics);
     addChip("Music", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC));
     addChip("Movies", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES));
     if (!createMode && !treeMode && mimeFilters.length > 0) {
@@ -931,7 +965,7 @@ public final class FilePickerActivity extends Activity {
     remote.clear();
     status = null;
     updateSave();
-    search.setText("");
+    clearSearchQuietly();
     try {
       dir = target.getCanonicalFile();
     } catch (Exception e) {
@@ -968,10 +1002,10 @@ public final class FilePickerActivity extends Activity {
     emptyView.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
     updateDoneButton();
 
+    listView.animate().cancel();
     if (Motion.enabled()) {
       if (navDir != 0) {
         int rtlSign = rootView.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1;
-        listView.animate().cancel();
         listView.setTranslationX(dp(24) * navDir * rtlSign);
         listView.setAlpha(0.35f);
         listView
@@ -982,8 +1016,18 @@ public final class FilePickerActivity extends Activity {
             .setInterpolator(Motion.EASE)
             .start();
       } else {
-        Motion.fade(listView);
+        listView.setAlpha(0.55f);
+        listView
+            .animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(155)
+            .setInterpolator(Motion.EASE)
+            .start();
       }
+    } else {
+      listView.setTranslationX(0f);
+      listView.setAlpha(1f);
     }
   }
 
@@ -1136,16 +1180,144 @@ public final class FilePickerActivity extends Activity {
   }
 
   private static int iconFor(File f) {
-
     String ext = Disk.ext(f);
     if (ext.equals("apk")) return ic_android;
     if (ext.equals("pdf")) return ic_picture_as_pdf;
     if (ext.matches("zip|tar|gz|tgz|rar|7z|jar")) return ic_folder_zip_fill;
     int kind = Disk.kind(f);
-    if (kind == 0) return ic_image_fill;
-    if (kind == 1) return ic_movie_fill;
-    if (kind == 2) return ic_music_note_fill;
-    return ic_description_fill;
+    int fallback =
+        kind == 0
+            ? ic_image_fill
+            : kind == 1 ? ic_movie_fill : kind == 2 ? ic_music_note_fill : ic_description_fill;
+    return FileIcons.symbol(f, fallback);
+  }
+
+  static boolean supportsThumbnail(Entry f) {
+    if (f == null || f.folder) return false;
+    String mime = f.mime == null ? "" : f.mime.toLowerCase(Locale.ROOT);
+    if (f.file != null) {
+      String ext = Disk.ext(f.file);
+      if (ext.equals("apk") || ext.equals("pdf")) return true;
+      int kind = Disk.fileKind(f.file);
+      return (kind >= 0 && kind <= 2)
+          || mime.startsWith("image/")
+          || mime.startsWith("video/")
+          || mime.startsWith("audio/");
+    }
+    return (f.doc != null
+            && (f.doc.flags & DocumentsContract.Document.FLAG_SUPPORTS_THUMBNAIL) != 0)
+        || mime.startsWith("image/")
+        || mime.startsWith("video/");
+  }
+
+  private static String thumbKey(Entry f, int px) {
+    return (f.file != null ? f.file.getAbsolutePath() : f.uri.toString())
+        + ":"
+        + f.time
+        + ":"
+        + f.size
+        + ":"
+        + px;
+  }
+
+  static android.graphics.Bitmap decodeApkThumb(Context ctx, File file, int px) {
+    try {
+      android.content.pm.PackageManager pm = ctx.getPackageManager();
+      String path = file.getAbsolutePath();
+      android.content.pm.PackageInfo info = pm.getPackageArchiveInfo(path, 0);
+      if (info == null || info.applicationInfo == null || info.applicationInfo.icon == 0)
+        return null;
+      android.content.pm.ApplicationInfo app = info.applicationInfo;
+      app.sourceDir = app.publicSourceDir = path;
+      android.graphics.drawable.Drawable d =
+          pm.getResourcesForApplication(app).getDrawable(app.icon, null);
+      if (d == null) return null;
+      int size = Math.max(48, Math.min(256, px));
+      android.graphics.Bitmap bmp =
+          android.graphics.Bitmap.createBitmap(
+              size, size, android.graphics.Bitmap.Config.ARGB_8888);
+      d.setBounds(0, 0, size, size);
+      d.draw(new android.graphics.Canvas(bmp));
+      return bmp;
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  static android.graphics.Bitmap decodePdfThumb(File file, int px) {
+    try (ParcelFileDescriptor pfd =
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+        android.graphics.pdf.PdfRenderer renderer = new android.graphics.pdf.PdfRenderer(pfd)) {
+      if (renderer.getPageCount() <= 0) return null;
+      try (android.graphics.pdf.PdfRenderer.Page page = renderer.openPage(0)) {
+        int pw = Math.max(1, page.getWidth()), ph = Math.max(1, page.getHeight());
+        float scale = Math.max((float) px / pw, (float) px / ph);
+        scale = Math.min(scale, 512f / Math.max(pw, ph));
+        int w = Math.max(1, Math.round(pw * scale));
+        int h = Math.max(1, Math.round(ph * scale));
+        android.graphics.Bitmap bmp =
+            android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        bmp.eraseColor(Color.WHITE);
+        page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+        return bmp;
+      }
+    } catch (Throwable ignored) {
+      return null;
+    }
+  }
+
+  private android.graphics.Bitmap decodeEntryThumbnail(Entry f, int px) {
+    android.util.Size box = new android.util.Size(px, px);
+    String mime = f.mime == null ? "" : f.mime.toLowerCase(Locale.ROOT);
+    try {
+      if (f.file != null) {
+        String ext = Disk.ext(f.file);
+        if (ext.equals("apk")) return decodeApkThumb(this, f.file, px);
+        if (ext.equals("pdf")) return decodePdfThumb(f.file, px);
+        int kind = Disk.fileKind(f.file);
+        if (kind == 0 || mime.startsWith("image/")) return PreviewFrame.photo(f.file, box);
+        if (kind == 1 || mime.startsWith("video/")) return PreviewFrame.video(f.file, box);
+        if (kind == 2 || mime.startsWith("audio/"))
+          return AudioTags.thumbnail(f.file, Math.max(192, px));
+        return null;
+      }
+      ContentResolver cr = getContentResolver();
+      try {
+        android.graphics.Bitmap thumb =
+            DocumentsContract.getDocumentThumbnail(
+                cr, f.uri, new android.graphics.Point(px, px), null);
+        if (thumb != null) return thumb;
+      } catch (Throwable ignored) {
+      }
+      try {
+        android.graphics.Bitmap thumb = cr.loadThumbnail(f.uri, box, null);
+        if (thumb != null) return thumb;
+      } catch (Throwable ignored) {
+      }
+      if (mime.startsWith("image/") && (f.size <= 0 || f.size <= 15L * 1024 * 1024)) {
+        android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+        opts.inJustDecodeBounds = true;
+        try (java.io.InputStream in = cr.openInputStream(f.uri)) {
+          if (in != null) android.graphics.BitmapFactory.decodeStream(in, null, opts);
+        }
+        if (opts.outWidth > 0 && opts.outHeight > 0) {
+          int sample = 1;
+          while ((opts.outWidth / sample > px * 2 && opts.outHeight / sample > px * 2)
+              || Math.max(opts.outWidth, opts.outHeight) / sample > 2048) {
+            sample *= 2;
+          }
+          opts.inJustDecodeBounds = false;
+          opts.inSampleSize = sample;
+          try (java.io.InputStream in = cr.openInputStream(f.uri)) {
+            if (in != null) return android.graphics.BitmapFactory.decodeStream(in, null, opts);
+          }
+        }
+      }
+    } catch (OutOfMemoryError oom) {
+      thumbCache.evictAll();
+    } catch (Throwable ignored) {
+    }
+    return null;
   }
 
   private static String humanSize(long bytes) {
@@ -1160,6 +1332,24 @@ public final class FilePickerActivity extends Activity {
   private static final class Holder {
     ImageView icon, trail;
     TextView name, meta;
+    java.util.concurrent.Future<?> thumbTask;
+  }
+
+  private void bindThumbnailBitmap(
+      ImageView view, android.graphics.Bitmap bmp, boolean isApk, boolean animate) {
+    view.clearColorFilter();
+    if (isApk) {
+      int pad = dp(4);
+      view.setPadding(pad, pad, pad, pad);
+      view.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      view.setClipToOutline(false);
+    } else {
+      view.setPadding(0, 0, 0, 0);
+      view.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      view.setClipToOutline(true);
+    }
+    view.setImageBitmap(bmp);
+    if (animate && Motion.enabled()) Motion.fade(view);
   }
 
   private final class PickerAdapter extends BaseAdapter {
@@ -1188,14 +1378,13 @@ public final class FilePickerActivity extends Activity {
         row = new LinearLayout(FilePickerActivity.this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(58));
-        row.setPadding(dp(14), dp(11), dp(14), dp(11));
+        row.setMinimumHeight(dp(62));
+        row.setPadding(dp(14), dp(10), dp(14), dp(10));
 
         h = new Holder();
         h.icon = new ImageView(FilePickerActivity.this);
-        h.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        h.icon.setPadding(dp(8), dp(8), dp(8), dp(8));
-        row.addView(h.icon, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        h.icon.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+        row.addView(h.icon, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         LinearLayout textBox = new LinearLayout(FilePickerActivity.this);
         textBox.setOrientation(LinearLayout.VERTICAL);
@@ -1219,11 +1408,60 @@ public final class FilePickerActivity extends Activity {
         row.setTag(h);
       }
 
+      if (h.thumbTask != null) {
+        h.thumbTask.cancel(false);
+        h.thumbTask = null;
+      }
+      h.icon.animate().cancel();
+      h.icon.setAlpha(1f);
+      h.icon.setTag(null);
+
       boolean isDir = f.folder;
       boolean isSelected = selected.contains(f);
-      h.icon.setImageResource(isSelected ? ic_check_circle_fill : isDir ? ic_folder_fill : iconFor(new File(f.name)));
-      h.icon.setColorFilter(isSelected ? onAccent : isDir ? accent : sub);
-      h.icon.setBackground(shape(isSelected ? accent : isDir ? chip : raised, 12));
+      boolean isApk = !isDir && "apk".equals(Disk.ext(new File(f.name)));
+      int thumbPx = Math.max(96, dp(44) * 2);
+      String key = supportsThumbnail(f) ? thumbKey(f, thumbPx) : null;
+      android.graphics.Bitmap cached = key != null ? thumbCache.get(key) : null;
+
+      h.icon.setBackground(shape(isSelected && cached == null ? accent : isDir ? chip : raised, 12));
+      if (cached != null) {
+        h.icon.setTag(key);
+        bindThumbnailBitmap(h.icon, cached, isApk, false);
+      } else {
+        int pad = dp(10);
+        h.icon.setPadding(pad, pad, pad, pad);
+        h.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        h.icon.setClipToOutline(false);
+        h.icon.setImageResource(
+            isSelected ? ic_check_circle_fill : isDir ? ic_folder_fill : iconFor(new File(f.name)));
+        h.icon.setColorFilter(isSelected ? onAccent : isDir ? accent : sub);
+        if (key != null && !missingThumbs.contains(key)) {
+          h.icon.setTag(key);
+          ImageView targetView = h.icon;
+          Holder targetHolder = h;
+          boolean apkTarget = isApk;
+          h.thumbTask =
+              thumbPool.submit(
+                  () -> {
+                    if (Thread.currentThread().isInterrupted() || isDestroyed()) return;
+                    android.graphics.Bitmap decoded = thumbCache.get(key);
+                    if (decoded == null) {
+                      decoded = decodeEntryThumbnail(f, thumbPx);
+                      if (decoded != null) thumbCache.put(key, decoded);
+                      else missingThumbs.add(key);
+                    }
+                    if (decoded == null || isDestroyed()) return;
+                    android.graphics.Bitmap ready = decoded;
+                    runOnUiThread(
+                        () -> {
+                          if (isDestroyed() || !key.equals(targetView.getTag())) return;
+                          targetHolder.thumbTask = null;
+                          targetView.setBackground(shape(raised, 12));
+                          bindThumbnailBitmap(targetView, ready, apkTarget, true);
+                        });
+                  });
+        }
+      }
 
       h.name.setText(f.name);
       String detail = isDir ? "Folder" : f.size < 0 ? f.mime : humanSize(f.size);

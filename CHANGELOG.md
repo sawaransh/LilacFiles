@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.9](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.9) · 2026-12-30
+
+### Sidebar customization (#98), portrait & landscape grid columns (#91), and file picker thumbnails (#95)
+
+- **Full modular Sidebar customization (#98):** Added a **Sidebar** settings screen under *Appearance & Layout* (between *Home layout* and *Navigation bars*) driving both the wide/desktop side panel and the portrait Locations drawer. Reorder or show/hide **Storage**, **Starred folders**, **Quick access**, **Categories**, **Library**, **Tools**, and **Visited folders**, toggle or reorder individual items inside each section, keep **Settings** independent so hiding **Tools** never locks out Settings, and pin desktop-style **Starred folder** bookmarks with custom labels and 16 category icons (*Photos, Videos, Music, Code, Terminal, Cloud, Books*, and more).
+- **Separate Portrait & Landscape grid columns (#91):** Pinch-to-resize and **Settings → Behaviour → Grid columns** now remember separate column counts for portrait and landscape across Browse, Albums, Photos, Secure, and connected folders. On external displays and Samsung DeX, fullscreen and wide windows (`width >= 520dp` and wider than tall) use the landscape preference, while tall or narrow floating windows automatically switch to the portrait preference.
+- **System file picker thumbnails & remote alignment fix (#95):** Added asynchronous image, video, audio cover art, PDF first-page, APK icon, and remote SAF thumbnails to `FilePickerActivity` and `LilacDocumentsProvider`, added **Camera** and **Screenshots** quick chips when present, and fixed the horizontal `translationX` shift bug when opening remote folders.
+
 ## [3.0.8](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.8) · 2026-12-30
 
 ### Quick access icons, drawing colors and navigation (#93)

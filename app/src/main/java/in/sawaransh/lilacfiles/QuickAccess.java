@@ -82,15 +82,21 @@ final class QuickAccess {
       } else m.gap(row, 8);
       LinearLayout tile = m.put(row, m.row(), 0, customize ? 72 : 52, 1);
       m.pad(tile, customize ? 10 : 12, 0);
-      boolean folder = (!customize || "quickAccessMask".equals(key)) && id > 0 && id < paths.length;
+      boolean folder =
+          (!customize || "quickAccessMask".equals(key) || SidebarLayout.QUICK_MASK.equals(key))
+              && id > 0
+              && id < paths.length;
       ImageView glyph = m.put(tile, m.icon(folder ? icon(m, id) : icons[id], m.accent), 21, 21, 0);
       if (folder) {
         tile.setOnLongClickListener(v -> {
           Shortcut.quick(m, id).editIcon(() -> {
             glyph.setImageResource(icon(m, id));
             Motion.fade(glyph);
-            if (customize) m.settingsUi.refreshOnClose = true;
-            else {
+            if (customize) {
+              m.settingsUi.refreshOnClose = true;
+              m.side.bind();
+              if (m.settingsUi.panel != null) m.settingsUi.panel.bind();
+            } else {
               // The visible tile now differs from the cached Home layout.
               m.homeOptions = 0;
               m.side.bind();
@@ -116,6 +122,8 @@ final class QuickAccess {
               boolean selected = (next & bit) != 0;
               m.prefs.edit().putInt(key, next).apply();
               m.settingsUi.refreshOnClose = true;
+              m.side.bind();
+              if (m.settingsUi.panel != null) m.settingsUi.panel.bind();
               tile.setStateDescription(selected ? "Shown on Home" : "Hidden from Home");
               android.graphics.drawable.RippleDrawable ripple =
                   (android.graphics.drawable.RippleDrawable) tile.getBackground();

@@ -15,6 +15,7 @@
     <string name="about_github_updates">À propos et mises à jour GitHub</string>
     <string name="look_and_feel">Thème et couleurs</string>
     <string name="home_layout">Disposition de l’accueil</string>
+    <string name="sidebar">Barre latérale</string>
     <string name="navigation_bars">Barres de navigation</string>
     <string name="main_navigation">Navigation principale</string>
     <string name="browse_tools">Outils de navigation</string>

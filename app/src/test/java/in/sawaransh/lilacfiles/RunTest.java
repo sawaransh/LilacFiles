@@ -7430,4 +7430,247 @@ public class RunTest {
     Assert.assertEquals(
         renamed.getAbsolutePath(), updated.getIntent().getStringExtra(HomeShortcuts.EXTRA_PATH));
   }
+
+  @Test
+  public void filePickerShowsMediaThumbnailsAndKeepsZeroTranslationAcrossRemoteFolders()
+      throws Exception {
+    Main m = start();
+    File pic = new File(m.root, "Sunset.png");
+    Bitmap sample = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
+    sample.eraseColor(Color.MAGENTA);
+    try (FileOutputStream out = new FileOutputStream(pic)) {
+      sample.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+
+    // Verify LilacDocumentsProvider exposes FLAG_SUPPORTS_THUMBNAIL and serves thumbnail stream
+    android.net.Uri docUri = LilacDocumentsProvider.documentUri(pic);
+    try (android.database.Cursor c =
+        m.getContentResolver()
+            .query(
+                docUri,
+                new String[] {android.provider.DocumentsContract.Document.COLUMN_FLAGS},
+                (android.os.Bundle) null,
+                null)) {
+      Assert.assertTrue(c != null && c.moveToFirst());
+      Assert.assertTrue(
+          (c.getInt(0) & android.provider.DocumentsContract.Document.FLAG_SUPPORTS_THUMBNAIL) != 0);
+    }
+    Bitmap providerThumb =
+        android.provider.DocumentsContract.getDocumentThumbnail(
+            m.getContentResolver(), docUri, new android.graphics.Point(64, 64), null);
+    Assert.assertNotNull("Expected LilacDocumentsProvider thumbnail", providerThumb);
+
+    Robolectric.setupContentProvider(TestCloud.class, "test.filen");
+    android.net.Uri tree =
+        android.provider.DocumentsContract.buildTreeDocumentUri("test.filen", "root");
+    m.getContentResolver().takePersistableUriPermission(tree, 1);
+    m.prefs.edit().putString("shortcutName:tree:" + tree, "Filen").commit();
+
+    android.content.Intent intent =
+        new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).setType("*/*");
+    var ctrl = Robolectric.buildActivity(FilePickerActivity.class, intent).setup();
+    FilePickerActivity picker = ctrl.get();
+    try {
+      View decor = picker.getWindow().getDecorView();
+      android.widget.ListView list = findListView(decor);
+      Assert.assertNotNull(list);
+      int picIdx = -1;
+      for (int i = 0; i < list.getCount(); i++) {
+        if (pic.equals(list.getItemAtPosition(i))) picIdx = i;
+      }
+      Assert.assertTrue(picIdx >= 0);
+
+      // Force row bind and wait for async thumbnail decode
+      View row = list.getAdapter().getView(picIdx, null, list);
+      for (int attempt = 0; attempt < 100 && picker.thumbCache.size() == 0; attempt++) {
+        Thread.sleep(15);
+        idle();
+      }
+      Assert.assertTrue("Expected media thumbnail in picker cache", picker.thumbCache.size() > 0);
+      View boundRow = list.getAdapter().getView(picIdx, row, list);
+      android.widget.ImageView thumbIcon =
+          (android.widget.ImageView) ((ViewGroup) boundRow).getChildAt(0);
+      Assert.assertEquals(
+          android.widget.ImageView.ScaleType.CENTER_CROP, thumbIcon.getScaleType());
+      Assert.assertTrue(
+          thumbIcon.getDrawable() instanceof android.graphics.drawable.BitmapDrawable);
+
+      // Switch to remote folder, drill into nested subfolder (triggers navDir=1 + async refresh),
+      // then switch back to Internal — listView.getTranslationX() must finish at 0f, never stuck!
+      pickerLabel(decor, "Filen").performClick();
+      awaitRows(list, 2);
+      list.performItemClick(null, 0, 0);
+      awaitRows(list, 1);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
+      Assert.assertEquals(0f, list.getTranslationX(), 0.01f);
+
+      pickerLabel(decor, "Internal").performClick();
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(400, TimeUnit.MILLISECONDS);
+      Assert.assertEquals(0f, list.getTranslationX(), 0.01f);
+    } finally {
+      ctrl.pause().stop().destroy();
+    }
+  }
+
+  @Test
+  @Config(qualifiers = "w720dp-h1024dp-320dpi", sdk = 37)
+  public void sidebarSettingsCustomizeOrderVisibilityToolsExclusionAndBookmarks() throws Exception {
+    Main m = start();
+    Assert.assertTrue(m.side.wide());
+
+    File codeDir = new File(m.root, "Codebase");
+    File musicDir = new File(m.root, "Albums");
+    Assert.assertTrue(codeDir.mkdirs() && musicDir.mkdirs());
+    m.star(java.util.List.of(codeDir, musicDir));
+    idle();
+
+    // Starred folders appear in SidePanel automatically
+    Assert.assertNotNull(action(m.side.links, "Codebase"));
+    Assert.assertNotNull(action(m.side.links, "Albums"));
+
+    // Open Settings and verify Sidebar sits below Home layout and above Navigation bars
+    m.settings();
+    idle();
+    View homeLayoutRow = null, sidebarRow = null, navBarsRow = null;
+    java.util.ArrayList<View> matches = new java.util.ArrayList<>();
+    m.settingsUi.box.findViewsWithText(matches, "Home layout", View.FIND_VIEWS_WITH_TEXT);
+    homeLayoutRow = matches.get(0);
+    matches.clear();
+    m.settingsUi.box.findViewsWithText(matches, "Sidebar", View.FIND_VIEWS_WITH_TEXT);
+    Assert.assertFalse("Sidebar setting missing", matches.isEmpty());
+    sidebarRow = matches.get(0);
+    matches.clear();
+    m.settingsUi.box.findViewsWithText(matches, "Navigation bars", View.FIND_VIEWS_WITH_TEXT);
+    navBarsRow = matches.get(0);
+
+    int[] pHome = new int[2], pSide = new int[2], pNav = new int[2];
+    homeLayoutRow.getLocationInWindow(pHome);
+    sidebarRow.getLocationInWindow(pSide);
+    navBarsRow.getLocationInWindow(pNav);
+    Assert.assertTrue(pHome[1] < pSide[1] && pSide[1] < pNav[1]);
+
+    // Enter Sidebar customization (page 27)
+    click(m, "Sidebar");
+    Assert.assertEquals(27, m.settingsUi.screen);
+
+    // 1. Hide Tools completely — Tools items disappear, while Settings button stays visible!
+    action(m.settingsUi.box, "Tools visibility").performClick();
+    idle();
+    Assert.assertNull(action(m.side.links, "Storage cleaner"));
+    Assert.assertNull(action(m.side.links, "Toolbox"));
+    Assert.assertNotNull("Settings must remain when Tools is hidden", action(m.side.links, "Settings"));
+
+    // 2. Re-enable Tools, drill into Tools (page 33), and hide only "Storage cleaner"
+    action(m.settingsUi.box, "Tools visibility").performClick();
+    action(m.settingsUi.box, "Tools").performClick();
+    Assert.assertEquals(33, m.settingsUi.screen);
+    action(m.settingsUi.box, "Storage cleaner").performClick();
+    idle();
+    Assert.assertNull(action(m.side.links, "Storage cleaner"));
+    Assert.assertNotNull(action(m.side.links, "Toolbox"));
+    m.settingsUi.back();
+    Assert.assertEquals(27, m.settingsUi.screen);
+
+    // 3. Drill into Starred folders (page 29) and customize folder bookmark icon + name
+    action(m.settingsUi.box, "Starred folders").performClick();
+    Assert.assertEquals(29, m.settingsUi.screen);
+    action(m.settingsUi.box, "Customize Codebase").performClick();
+    idle();
+    android.app.Dialog picker = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    Assert.assertNotNull(picker);
+    View pickerDecor = picker.getWindow().getDecorView();
+    android.widget.EditText nameField =
+        (android.widget.EditText) action(pickerDecor, "Shortcut name");
+    nameField.setText("Dev Workspace");
+    action(pickerDecor, "Code icon").performClick();
+    action(pickerDecor, "Save").performClick();
+    idle();
+
+    Assert.assertEquals(R.drawable.ic_code, Shortcut.bookmark(m, codeDir).icon());
+    Assert.assertNotNull(action(m.side.links, "Dev Workspace"));
+
+    // 4. Portrait drawer also respects the exact same SidebarLayout (no Storage cleaner, has Dev Workspace & Settings)
+    m.close();
+    idle();
+    m.navx.drawer();
+    idle();
+    View drawerDecor = m.dialog.getWindow().getDecorView();
+    Assert.assertNotNull(action(drawerDecor, "Dev Workspace"));
+    Assert.assertNull(action(drawerDecor, "Storage cleaner"));
+    Assert.assertNotNull(action(drawerDecor, "Toolbox"));
+    Assert.assertNotNull(action(drawerDecor, "Settings"));
+    m.close();
+  }
+
+  @Test
+  public void portraitAndLandscapeGridColumnsStaySeparateAndAdaptToFloatingWindows()
+      throws Exception {
+    Main m = start();
+    m.prefs.edit().putBoolean("autoDual", false).putBoolean("splitTree", false).apply();
+    for (int i = 0; i < 20; i++) new File(m.root, "Item-" + i + ".txt").createNewFile();
+    m.grid = true;
+    m.prefs.edit().putBoolean("grid", true).apply();
+    m.go(1);
+    idle();
+
+    // 1. Portrait window saves to fileColumns (3)
+    Assert.assertFalse(m.gridMotion.landscapeWindow());
+    m.gridMotion.resize(m.listView, 3, 0, 0);
+    Assert.assertEquals(3, m.prefs.getInt("fileColumns", 0));
+    Assert.assertFalse(m.prefs.contains("fileColumnsLand"));
+
+    // 2. Simulate external monitor / DeX fullscreen & wide landscape window (1280x800dp)
+    android.content.res.Configuration cfg = m.getResources().getConfiguration();
+    int origW = cfg.screenWidthDp, origH = cfg.screenHeightDp;
+    try {
+      cfg.screenWidthDp = 1280;
+      cfg.screenHeightDp = 800;
+      Assert.assertTrue(GridMotion.isLandscapeWindow(cfg));
+      m.configureGrid(m.listView);
+      m.gridMotion.resize(m.listView, 6, 0, 0);
+      idle();
+      Assert.assertEquals(6, m.listView.getNumColumns());
+      Assert.assertEquals(6, m.prefs.getInt("fileColumnsLand", 0));
+      // Portrait preference remains untouched at 3!
+      Assert.assertEquals(3, m.prefs.getInt("fileColumns", 0));
+
+      // 3. Tall floating window on external display (480x820dp) -> uses Portrait preference (3)
+      cfg.screenWidthDp = 480;
+      cfg.screenHeightDp = 820;
+      Assert.assertFalse(GridMotion.isLandscapeWindow(cfg));
+      m.configureGrid(m.listView);
+      idle();
+      Assert.assertEquals(3, m.listView.getNumColumns());
+
+      // 4. Narrow floating window (450x350dp: width > height, but too narrow for landscape columns)
+      // -> automatically falls back to Portrait preference (3)
+      cfg.screenWidthDp = 450;
+      cfg.screenHeightDp = 350;
+      Assert.assertFalse(GridMotion.isLandscapeWindow(cfg));
+      m.configureGrid(m.listView);
+      idle();
+      Assert.assertEquals(3, m.listView.getNumColumns());
+
+      // 5. Wide floating window (920x620dp) -> uses Landscape preference (6)
+      cfg.screenWidthDp = 920;
+      cfg.screenHeightDp = 620;
+      Assert.assertTrue(GridMotion.isLandscapeWindow(cfg));
+      m.configureGrid(m.listView);
+      idle();
+      Assert.assertEquals(6, m.listView.getNumColumns());
+    } finally {
+      cfg.screenWidthDp = origW;
+      cfg.screenHeightDp = origH;
+    }
+
+    // 6. Settings -> Behaviour -> Grid columns steppers adjust Portrait & Landscape independently
+    m.settings();
+    click(m, "Behaviour");
+    action(m.settingsUi.box, "More Portrait grid columns").performClick();
+    Assert.assertEquals(4, m.prefs.getInt("fileColumns", 0));
+    Assert.assertEquals(6, m.prefs.getInt("fileColumnsLand", 0));
+    action(m.settingsUi.box, "More Landscape grid columns").performClick();
+    Assert.assertEquals(7, m.prefs.getInt("fileColumnsLand", 0));
+    m.close();
+  }
 }

@@ -1991,6 +1991,7 @@ public class Main extends Activity {
       homeStars.removeAllViews();
       new HomeLayout(this).starred(homeStars);
     }
+    side.bind();
     if (page == 2) refresh();
   }
 
@@ -3769,6 +3770,7 @@ public class Main extends Activity {
       homeStars.removeAllViews();
       new HomeLayout(this).starred(homeStars);
     }
+    side.bind();
     if (page == 2) refresh();
     toast(remove ? "Removed from starred" : "Starred");
   }

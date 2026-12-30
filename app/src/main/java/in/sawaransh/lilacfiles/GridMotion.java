@@ -37,21 +37,47 @@ final class GridMotion {
     return gallery() && m.categoryFolders() && m.albumDir == null;
   }
 
-  String key() {
+  /**
+   * Uses the window's live dimensions rather than physical display orientation:
+   * - Fullscreen or wide windows on external displays / DeX (width >= 520dp and wider than tall)
+   *   use the landscape column preference.
+   * - Portrait screens and narrow or tall floating windows automatically use the portrait
+   *   column preference.
+   */
+  static boolean isLandscapeWindow(android.content.res.Configuration c) {
+    return c != null && c.screenWidthDp >= 520 && c.screenWidthDp > c.screenHeightDp;
+  }
+
+  boolean landscapeWindow() {
+    return isLandscapeWindow(m.getResources().getConfiguration());
+  }
+
+  static String keyFor(String base, boolean landscape) {
+    return landscape ? base + "Land" : base;
+  }
+
+  String baseKey() {
     if (albumGrid()) return "albumColumns";
     return gallery() ? "photoColumns" : "fileColumns";
   }
 
+  String key() {
+    return keyFor(baseKey(), landscapeWindow());
+  }
+
   int maximum() {
-    int width = connected == null ? m.tree.fileWidth() : m.side.contentWidth();
+    return maximum(connected == null ? m.tree.fileWidth() : m.side.contentWidth());
+  }
+
+  int maximum(int width) {
     return Math.max(2, Math.min(9, width / (gallery() ? 76 : 94)));
   }
 
   int columns(int width) {
     int normal = Math.max(2, width / 126);
     if (connected == null && m.navx.dual()) return normal;
-    if (albumGrid()) normal = Math.max(2, Math.min(4, width / 160));
-    return Math.max(2, Math.min(maximum(), m.prefs.getInt(key(), normal)));
+    if (albumGrid()) normal = Math.max(2, Math.min(landscapeWindow() ? 6 : 4, width / 160));
+    return Math.max(2, Math.min(maximum(width), m.prefs.getInt(key(), normal)));
   }
 
   float span(MotionEvent e) {

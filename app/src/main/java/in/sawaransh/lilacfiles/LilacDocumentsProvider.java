@@ -1,7 +1,10 @@
 package in.sawaransh.lilacfiles;
 
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.database.MatrixCursor;
+import android.graphics.Bitmap;
+import android.graphics.Point;
 import android.net.Uri;
 import android.os.CancellationSignal;
 import android.os.Environment;
@@ -10,6 +13,7 @@ import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.provider.DocumentsContract.Root;
 import android.provider.DocumentsProvider;
+import android.util.Size;
 import java.io.*;
 
 /**
@@ -136,6 +140,13 @@ public final class LilacDocumentsProvider extends DocumentsProvider {
     return result;
   }
 
+  private static boolean supportsThumb(File f) {
+    String ext = Disk.ext(f);
+    if (ext.equals("apk") || ext.equals("pdf")) return true;
+    int kind = Disk.fileKind(f);
+    return kind >= 0 && kind <= 2;
+  }
+
   private void includeFile(MatrixCursor result, String docId, File f) {
     boolean isDir = f.isDirectory();
     int flags = 0;
@@ -143,6 +154,7 @@ public final class LilacDocumentsProvider extends DocumentsProvider {
       if (f.canWrite()) flags |= Document.FLAG_DIR_SUPPORTS_CREATE | Document.FLAG_SUPPORTS_DELETE | Document.FLAG_SUPPORTS_RENAME;
     } else {
       if (f.canWrite()) flags |= Document.FLAG_SUPPORTS_WRITE | Document.FLAG_SUPPORTS_DELETE | Document.FLAG_SUPPORTS_RENAME;
+      if (supportsThumb(f)) flags |= Document.FLAG_SUPPORTS_THUMBNAIL;
     }
     MatrixCursor.RowBuilder row = result.newRow();
     row.add(Document.COLUMN_DOCUMENT_ID, docId);
@@ -161,6 +173,51 @@ public final class LilacDocumentsProvider extends DocumentsProvider {
     if (parentDocumentId.equals(documentId)) return true;
     if (parentDocumentId.equals(ROOT_ID + ":")) return documentId.startsWith(ROOT_ID + ":");
     return documentId.startsWith(parentDocumentId + "/");
+  }
+
+  @Override
+  public AssetFileDescriptor openDocumentThumbnail(
+      String documentId, Point sizeHint, CancellationSignal signal) throws FileNotFoundException {
+    if (ConnectedTree.handles(documentId)) throw new FileNotFoundException("Remote thumbnail");
+    File f = fileFor(documentId);
+    if (!f.isFile()) throw new FileNotFoundException("Not a file");
+    int w = sizeHint != null && sizeHint.x > 0 ? Math.min(512, sizeHint.x) : 256;
+    int h = sizeHint != null && sizeHint.y > 0 ? Math.min(512, sizeHint.y) : 256;
+    Size box = new Size(w, h);
+    Bitmap bmp = null;
+    try {
+      String ext = Disk.ext(f);
+      if (ext.equals("apk") && getContext() != null) {
+        bmp = FilePickerActivity.decodeApkThumb(getContext(), f, Math.max(w, h));
+      } else if (ext.equals("pdf")) {
+        bmp = FilePickerActivity.decodePdfThumb(f, Math.max(w, h));
+      } else {
+        int kind = Disk.fileKind(f);
+        if (kind == 0) bmp = PreviewFrame.photo(f, box);
+        else if (kind == 1) bmp = PreviewFrame.video(f, box);
+        else if (kind == 2) bmp = AudioTags.thumbnail(f, Math.max(192, Math.max(w, h)));
+      }
+    } catch (Throwable ignored) {
+    }
+    if (bmp == null) throw new FileNotFoundException("No thumbnail");
+    File temp = null;
+    try {
+      File cacheDir = getContext() != null ? getContext().getCacheDir() : null;
+      temp = File.createTempFile("doc-thumb-", bmp.hasAlpha() ? ".png" : ".jpg", cacheDir);
+      try (FileOutputStream out = new FileOutputStream(temp)) {
+        Bitmap.CompressFormat fmt =
+            bmp.hasAlpha() ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG;
+        if (!bmp.compress(fmt, 88, out)) throw new IOException("Encode failed");
+      }
+      long len = temp.length();
+      ParcelFileDescriptor pfd =
+          ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY);
+      return new AssetFileDescriptor(pfd, 0, len);
+    } catch (IOException e) {
+      throw new FileNotFoundException(e.getMessage());
+    } finally {
+      if (temp != null) temp.delete();
+    }
   }
 
   @Override

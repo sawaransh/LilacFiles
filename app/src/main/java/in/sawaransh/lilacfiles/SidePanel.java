@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.view.*;
 import android.widget.*;
 import java.io.File;
+import java.util.List;
 
 /** Navigation belongs to the window, outside the scrolling page and its dock. */
 final class SidePanel {
@@ -196,92 +197,183 @@ final class SidePanel {
     m.pad(links, 10, 2);
     scroll.addView(links);
     boolean local = !settings && connected == null && editing == null;
-    item(ic_home_fill, "Home", local && m.page == 0, () -> m.go(0));
-    section("Storage");
-    File current = local && m.page == 1 ? m.volumes.rootFor(m.dir) : null;
-    item(ic_storage, "Internal storage", m.root.equals(current), () -> m.openDir(m.root));
-    FolderOrder order = new FolderOrder(m, this);
-    for (FolderOrder.Source source : FolderOrder.sources(m)) {
-      if (source.drive != null) {
-        Volumes.Drive drive = source.drive;
-        Shortcut shortcut = Shortcut.drive(m, drive);
-        LinearLayout row =
-            item(
-                shortcut.icon(),
-                shortcut.name() + (drive.root == null ? " · Offline" : ""),
-                drive.root != null && drive.root.equals(current),
-                () -> m.volumes.open(drive));
-        order.add(row, source, () -> shortcut.edit(false));
-        continue;
-      }
-      Uri tree = source.grant.getUri();
-      Shortcut shortcut = Shortcut.connected(m, tree);
-      LinearLayout row =
-          item(
-              shortcut.icon(),
-              shortcut.name(),
-              tree.equals(editing != null ? editing : connected),
-              () -> m.providers.browse(tree));
-      row.setTag(tree);
-      order.add(row, source, () -> editFolder(tree, shortcut));
+    SidebarLayout layout = new SidebarLayout(m);
+    if (layout.showHome()) {
+      item(ic_home_fill, "Home", local && m.page == 0, () -> m.go(0));
     }
-    item(ic_add, "Manage storage", false, m.providers::locations);
-    HomeLayout layout = new HomeLayout(m);
-    int mask = QuickAccess.mask(m);
-    if (layout.shows(HomeLayout.QUICK) && (mask & 127) != 0) {
-      section("Quick access");
-      for (int i = 0; i < 7; i++) {
-        int n = i;
-        if ((mask & (1 << n)) != 0)
-          item(QuickAccess.icon(m, n), QuickAccess.labels[n], false, () -> QuickAccess.open(m, n));
-      }
-    }
-    if (layout.shows(HomeLayout.CATEGORIES) && layout.categories != 0) {
-      section("Categories");
-      for (int i = 0; i < 6; i++) {
-        int n = i;
-        if ((layout.categories & (1 << n)) != 0)
-          item(
-              m.symbols[n],
-              m.kinds[n],
-              local && m.page == 4 && m.category == n,
-              () -> {
-                m.category = n;
-                m.go(4);
+    for (int sec : layout.order) {
+      if (!layout.shows(sec)) continue;
+      if (sec == SidebarLayout.STORAGE) {
+        int sMask = layout.storageMask();
+        List<FolderOrder.Source> sources =
+            (sMask & 2) != 0 ? FolderOrder.sources(m) : java.util.Collections.emptyList();
+        if ((sMask & 1) == 0 && sources.isEmpty() && (sMask & 4) == 0) continue;
+        section("Storage");
+        File current = local && m.page == 1 ? m.volumes.rootFor(m.dir) : null;
+        if ((sMask & 1) != 0) {
+          LinearLayout internalRow =
+              item(ic_storage, "Internal storage", m.root.equals(current), () -> m.openDir(m.root));
+          m.navx.drop(internalRow, m.root);
+        }
+        if ((sMask & 2) != 0) {
+          FolderOrder order = new FolderOrder(m, this);
+          for (FolderOrder.Source source : sources) {
+            if (source.drive != null) {
+              Volumes.Drive drive = source.drive;
+              Shortcut shortcut = Shortcut.drive(m, drive);
+              LinearLayout row =
+                  item(
+                      shortcut.icon(),
+                      shortcut.name() + (drive.root == null ? " · Offline" : ""),
+                      drive.root != null && drive.root.equals(current),
+                      () -> m.volumes.open(drive));
+              if (drive.root != null) m.navx.drop(row, drive.root);
+              order.add(row, source, () -> shortcut.edit(false));
+              continue;
+            }
+            Uri tree = source.grant.getUri();
+            Shortcut shortcut = Shortcut.connected(m, tree);
+            LinearLayout row =
+                item(
+                    shortcut.icon(),
+                    shortcut.name(),
+                    tree.equals(editing != null ? editing : connected),
+                    () -> m.providers.browse(tree));
+            row.setTag(tree);
+            order.add(row, source, () -> editFolder(tree, shortcut));
+          }
+        }
+        if ((sMask & 4) != 0) {
+          item(ic_add, "Manage storage", false, m.providers::locations);
+        }
+      } else if (sec == SidebarLayout.BOOKMARKS) {
+        java.util.List<File> bookmarks = layout.starredFolders();
+        if (bookmarks.isEmpty()) continue;
+        if (layout.bookmarkHeader()) section("Starred folders");
+        else if (!expanded()) {
+          m.gap(links, 6);
+          m.put(links, new View(m), MATCH, 1, 0).setBackgroundColor(m.line);
+          m.gap(links, 6);
+        } else m.gap(links, 6);
+        for (File f : bookmarks) {
+          Shortcut bookmark = Shortcut.bookmark(m, f);
+          LinearLayout row =
+              item(
+                  bookmark.icon(),
+                  bookmark.name(),
+                  local && m.page == 1 && f.equals(m.dir),
+                  () -> m.openDir(f));
+          m.navx.drop(row, f);
+          row.setOnLongClickListener(
+              v -> {
+                bookmark.edit(false);
+                return true;
               });
+        }
+      } else if (sec == SidebarLayout.QUICK) {
+        int qMask = layout.quickMask();
+        if ((qMask & 127) == 0) continue;
+        section("Quick access");
+        for (int i = 0; i < 7; i++) {
+          int n = i;
+          if ((qMask & (1 << n)) != 0) {
+            LinearLayout row =
+                item(
+                    QuickAccess.icon(m, n),
+                    QuickAccess.labels[n],
+                    false,
+                    () -> QuickAccess.open(m, n));
+            if (n > 0 && n < QuickAccess.paths.length) {
+              File qDir = new File(m.root, QuickAccess.paths[n]);
+              if (qDir.isDirectory()) m.navx.drop(row, qDir);
+              row.setOnLongClickListener(
+                  v -> {
+                    Shortcut.quick(m, n)
+                        .editIcon(
+                            () -> {
+                              m.homeOptions = 0;
+                              m.side.bind();
+                              if (this != m.side) bind();
+                            });
+                    return true;
+                  });
+            }
+          }
+        }
+      } else if (sec == SidebarLayout.CATEGORIES) {
+        int cMask = layout.categoriesMask();
+        if (cMask == 0) continue;
+        section("Categories");
+        for (int i = 0; i < m.kinds.length; i++) {
+          int n = i;
+          if ((cMask & (1 << n)) != 0)
+            item(
+                m.symbols[n],
+                m.kinds[n],
+                local && m.page == 4 && m.category == n,
+                () -> {
+                  m.category = n;
+                  m.go(4);
+                });
+        }
+      } else if (sec == SidebarLayout.LIBRARY) {
+        int lMask = layout.libraryMask();
+        java.util.List<Integer> lOrder = layout.libraryOrder();
+        boolean any = false;
+        for (int id : lOrder) if ((lMask & (1 << id)) != 0) any = true;
+        if (!any) continue;
+        section("Library");
+        for (int id : lOrder) {
+          if ((lMask & (1 << id)) == 0) continue;
+          int entryId = id;
+          item(
+              SidebarLayout.LIBRARY_ICONS[entryId],
+              SidebarLayout.LIBRARY_LABELS[entryId],
+              layout.isLibraryActive(local, entryId),
+              () -> layout.openLibrary(entryId));
+        }
+      } else if (sec == SidebarLayout.TOOLS) {
+        int tMask = layout.toolsMask();
+        java.util.List<Integer> tOrder = layout.toolsOrder();
+        boolean any = false;
+        for (int id : tOrder)
+          if (layout.toolAvailable(id) && (tMask & (1 << id)) != 0) any = true;
+        if (!any) continue;
+        section("Tools");
+        for (int id : tOrder) {
+          if (!layout.toolAvailable(id) || (tMask & (1 << id)) == 0) continue;
+          int toolId = id;
+          item(
+              SidebarLayout.TOOLS_ICONS[toolId],
+              SidebarLayout.TOOLS_LABELS[toolId],
+              layout.isToolActive(local, toolId),
+              () -> layout.openTool(toolId));
+        }
+      } else if (sec == SidebarLayout.HISTORY) {
+        int lim = layout.historyLimit();
+        java.util.List<File> visited = new java.util.ArrayList<>();
+        for (File f : m.navx.past) {
+          if (m.valid(f) && f.exists()) {
+            visited.add(f);
+            if (visited.size() >= lim) break;
+          }
+        }
+        if (visited.isEmpty()) continue;
+        section("Visited folders");
+        for (File f : visited) {
+          LinearLayout row = item(ic_schedule, m.title(f), false, () -> m.openDir(f));
+          m.navx.drop(row, f);
+        }
       }
     }
-    section("Library");
-    item(
-        ic_history,
-        "Recent files",
-        local && m.page == 4 && m.category < 0,
-        () -> {
-          m.category = -1;
-          m.go(4);
-        });
-    item(ic_star_fill, "Starred", local && m.page == 2, () -> m.go(2));
-    item(ic_lock_fill, "Secure", local && m.page == 6, () -> m.go(6));
-    item(ic_delete, "Bin", local && m.page == 3, () -> m.go(3));
-    section("Tools");
-    item(ic_toolbox, "Toolbox", local && m.page == 7, () -> m.go(7));
-    item(ic_storage, "Storage cleaner", false, m.tools::insights);
-    if (Modules.installed(m, Modules.CONNECT))
-      item(
-          ic_wifi,
-          "Network & sharing",
-          false,
-          () -> new WifiShare(m).open(m.page == 1 ? m.dir : m.root));
-    if (Modules.installed(m, Modules.COMPARE))
-      item(
-          ic_compare_arrows,
-          "Compare folders",
-          false,
-          () -> FolderCompare.open(m, m.page == 1 ? m.dir : m.root));
-    if (Modules.installed(m, Modules.APPS))
-      item(ic_android, "App Manager", false, () -> new AppManager(m).open(false));
-    item(ic_tag_outline, "File tags", false, m.organize::library);
-    item(ic_settings, "Settings", settings, settings ? m.settingsUi::back : m::settings);
+    if (layout.showSettings()) {
+      if (links.getChildCount() > 0) {
+        m.gap(links, 6);
+        m.put(links, new View(m), MATCH, 1, 0).setBackgroundColor(m.line);
+        m.gap(links, 6);
+      }
+      item(ic_settings, "Settings", settings, settings ? m.settingsUi::back : m::settings);
+    }
     ScrollView currentScroll = scroll;
     currentScroll.post(() -> currentScroll.scrollTo(0, y));
   }

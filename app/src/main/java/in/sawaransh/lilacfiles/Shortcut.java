@@ -89,6 +89,65 @@ final class Shortcut {
     picker.show();
   }
 
+  void editInline(Runnable changed) {
+    PickerPanel picker = new PickerPanel(m, "Customize bookmark");
+    m.hint(picker.box, "Original folder: “" + original + "”");
+    EditText input = m.add(picker.box, new EditText(m));
+    input.setSingleLine();
+    input.setHint("Bookmark name");
+    input.setContentDescription("Shortcut name");
+    input.setFilters(
+        new InputFilter[] {new InputFilter.LengthFilter(Math.max(80, original.length()))});
+    input.setText(name());
+    input.setSelectAllOnFocus(true);
+    input.setTextColor(m.fg);
+    input.setHintTextColor(m.sub);
+    input.setBackground(m.shape(m.raised, 18));
+    m.pad(input, 14, 12);
+    m.gap(picker.box, 10);
+    int[] selected = {choice()};
+    Runnable update = iconGrid(picker.box, selected);
+    m.gap(picker.box, 10);
+    LinearLayout actions = m.add(picker.box, m.row());
+    m.put(
+        actions,
+        m.pill(
+            0,
+            "Reset",
+            m.raised,
+            m.fg,
+            () -> {
+              input.setText(original);
+              selected[0] = 0;
+              update.run();
+            }),
+        WRAP,
+        WRAP,
+        0);
+    m.gap(actions, 8);
+    m.put(actions, m.pill(0, "Cancel", m.raised, m.fg, picker::dismiss), WRAP, WRAP, 0);
+    m.gap(actions, 8);
+    Runnable save =
+        () -> {
+          String value = input.getText().toString().trim();
+          if (value.isEmpty()) {
+            input.setError("Enter a name");
+            return;
+          }
+          SharedPreferences.Editor edit = m.prefs.edit();
+          clear(edit);
+          if (!value.equals(original)) edit.putString("shortcutName:" + key, value);
+          saveIcon(edit, selected[0]);
+          edit.apply();
+          m.providers.revision++;
+          m.homeOptions = 0;
+          picker.dismiss();
+          if (changed != null) changed.run();
+        };
+    m.put(actions, m.pill(ic_check, "Save", m.accent, m.onAccent, save), 0, WRAP, 1);
+    picker.show();
+  }
+
   private void saveIcon(SharedPreferences.Editor edit, int index) {
     if (index == 0) edit.remove("shortcutIcon:" + key);
     else edit.putString("shortcutIcon:" + key, SYMBOLS[index]);

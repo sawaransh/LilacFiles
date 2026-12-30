@@ -20,7 +20,7 @@ final class Preferences {
   Dialog owner;
   int screen = -1;
   boolean refreshOnClose;
-  final int[] scrollPositions = new int[27];
+  final int[] scrollPositions = new int[36];
   int viewerType;
 
   final Feedback feedback;
@@ -168,19 +168,21 @@ final class Preferences {
     if (screen == 0) owner.cancel();
     else
       show(
-          screen == 25
-              ? 2
-              : screen == 23
-                  ? 22
-                  : screen == 22
-                      ? 2
-                      : screen == 21
-                          ? 19
-                          : screen >= 15 && screen <= 18
-                              ? 14
-                              : screen == 13
-                                  ? 3
-                                  : screen == 8 || screen == 9 || screen == 26 ? 5 : 0);
+          screen >= 28 && screen <= 34
+              ? 27
+              : screen == 25
+                  ? 2
+                  : screen == 23
+                      ? 22
+                      : screen == 22
+                          ? 2
+                          : screen == 21
+                              ? 19
+                              : screen >= 15 && screen <= 18
+                                  ? 14
+                                  : screen == 13
+                                      ? 3
+                                      : screen == 8 || screen == 9 || screen == 26 ? 5 : 0);
   }
 
   void group(String title) {
@@ -522,6 +524,7 @@ final class Preferences {
       group(m.getString(R.string.group_appearance));
       link(ic_palette, m.getString(R.string.look_and_feel), 1, 4);
       link(ic_grid_view, m.getString(R.string.home_layout), 0, 14);
+      link(ic_left_panel_open, m.getString(R.string.sidebar), 0, 27);
       link(ic_swipe, m.getString(R.string.navigation_bars), 2, 5);
 
       group(m.getString(R.string.group_files));
@@ -596,7 +599,15 @@ final class Preferences {
                     "Choose start folder",
                     m.getString(R.string.advanced),
                     m.getString(R.string.language),
-                    m.getString(R.string.selection_bar)
+                    m.getString(R.string.selection_bar),
+                    m.getString(R.string.sidebar),
+                    SidebarLayout.subPageTitle(28),
+                    SidebarLayout.subPageTitle(29),
+                    SidebarLayout.subPageTitle(30),
+                    SidebarLayout.subPageTitle(31),
+                    SidebarLayout.subPageTitle(32),
+                    SidebarLayout.subPageTitle(33),
+                    SidebarLayout.subPageTitle(34)
                   }
                   [page],
               20,
@@ -607,6 +618,21 @@ final class Preferences {
           1);
       if (page == 14 && m.all)
         m.put(h, m.pill(0, "Preview", m.chip, m.onChip, m::previewLayout), WRAP, WRAP, 0);
+      if (page == 27 && m.all && panel == null)
+        m.put(
+            h,
+            m.pill(
+                0,
+                "Preview",
+                m.chip,
+                m.onChip,
+                () -> {
+                  m.close();
+                  m.navx.drawer();
+                }),
+            WRAP,
+            WRAP,
+            0);
       m.button(h, ic_close, "Close", owner::cancel);
       m.gap(box, 12);
       switch (page) {
@@ -931,6 +957,18 @@ final class Preferences {
         case 26:
           new BarEditor(this, 2).show();
           break;
+        case 27:
+          new SidebarLayout(m).editor(this);
+          break;
+        case 28:
+        case 29:
+        case 30:
+        case 31:
+        case 32:
+        case 33:
+        case 34:
+          new SidebarLayout(m).subPage(this, page);
+          break;
         default:
           configure(page == 9);
       }
@@ -980,6 +1018,9 @@ final class Preferences {
           new SearchEntry(ic_movie_fill, "Black media background", "Look & Feel", "video photo surround", 4),
           new SearchEntry(ic_grid_view, "Home layout & sections", "Home layout", "reorder starred categories quick access recent files count", 14),
           new SearchEntry(ic_star_fill, "Order starred items on Home", "Home layout", "favourites bookmarks custom order", 14),
+          new SearchEntry(ic_left_panel_open, "Sidebar sections, order & visibility", "Sidebar", "side bar side panel locations drawer storage library tools categories quick access", 27),
+          new SearchEntry(ic_folder_special_fill, "Sidebar starred folder bookmarks & icons", "Sidebar", "bookmarks desktop folder category icons photos videos music code", 29),
+          new SearchEntry(ic_toolbox, "Sidebar tools & independent Settings button", "Sidebar", "hide tools toolbox cleaner compare network app manager file tags", 33),
           new SearchEntry(ic_swipe, "Floating navigation bar & dock", "Navigation bars", "bottom bar fixed labels slide between sections", 5),
           new SearchEntry(ic_tune, "Arrange navigation & browse buttons", "Navigation bars", "customize dock toolbar", 5),
           new SearchEntry(ic_tab, "Tabs & breadcrumbs", "Navigation bars", "folder path close tab bar", 5),
@@ -989,6 +1030,7 @@ final class Preferences {
           new SearchEntry(ic_open_in_new, "Opening files & Android defaults", "General", "manage system apps", 2),
           new SearchEntry(ic_tune, "Fast scroll, sorting & thumbnails", "Behaviour", "remember sort per folder rounded extensions wrap long names", 10),
           new SearchEntry(ic_vertical_split, "Landscape folder tree & dual panel", "Behaviour", "split screen wide tablet", 10),
+          new SearchEntry(ic_grid_on, "Portrait & landscape grid columns", "Behaviour", "pinch resize columns dex external display floating window aspect ratio", 10),
           new SearchEntry(ic_grid_on, "Pinch to resize grids & pull down", "Behaviour", "gestures hidden files", 10),
           new SearchEntry(ic_movie_fill, "Lilac Videos settings", "Behaviour", "gestures brightness volume skip double tap", 10),
           new SearchEntry(ic_storage, "Storage permission & memory cache", "Memory & Storage", "all files access clear thumbnails", 6),

@@ -330,11 +330,67 @@ final class Navigator {
     toggle(b, "extension", "Show file extensions", true);
     toggle(b, "fullName", "Wrap long names", false);
     m.settingsUi.group(
+        "Grid columns",
+        "Portrait and landscape remember separate grid column counts. On external displays and"
+            + " DeX, fullscreen and wide windows use Landscape while tall or narrow floating"
+            + " windows automatically use Portrait.");
+    columnStepper(b, "fileColumns", "Portrait grid columns", 2, 6);
+    columnStepper(b, "fileColumnsLand", "Landscape grid columns", 2, 9);
+    m.settingsUi.group(
         "Gestures",
         "When pull down to toggle hidden files is enabled, the duplicate eye button is hidden from"
             + " the top toolbar.");
     toggle(b, "pinchGrid", "Pinch to resize grids", true);
     toggle(b, "pullHidden", "Pull down to toggle hidden files", true);
+  }
+
+  private void columnStepper(LinearLayout b, String key, String title, int min, int max) {
+    LinearLayout row = m.add(b, m.row());
+    row.setBackground(m.shape(m.panel, 18));
+    m.pad(row, 13, 8);
+    m.put(row, m.label(title, 15, m.fg, false), 0, WRAP, 1);
+    ImageView minus = m.button(row, ic_chevron_left, "Fewer " + title, () -> {});
+    TextView valueView = m.put(row, m.one("", 14, m.accent, true), WRAP, WRAP, 0);
+    valueView.setMinimumWidth(m.dp(46));
+    valueView.setGravity(Gravity.CENTER);
+    ImageView plus = m.button(row, ic_chevron_right, "More " + title, () -> {});
+    m.gap(b, 4);
+
+    Runnable sync =
+        () -> {
+          int saved = m.prefs.getInt(key, -1);
+          valueView.setText(saved < min ? "Auto" : String.valueOf(saved));
+          minus.setAlpha(saved < min ? .4f : 1f);
+          plus.setAlpha(saved >= max ? .4f : 1f);
+        };
+    sync.run();
+
+    minus.setOnClickListener(
+        v -> {
+          int saved = m.prefs.getInt(key, -1);
+          if (saved < min) return;
+          if (saved == min) m.prefs.edit().remove(key).apply();
+          else m.prefs.edit().putInt(key, saved - 1).apply();
+          m.settingsUi.refreshOnClose = true;
+          sync.run();
+        });
+    plus.setOnClickListener(
+        v -> {
+          int saved = m.prefs.getInt(key, -1);
+          int next = saved < min ? min : Math.min(max, saved + 1);
+          m.prefs.edit().putInt(key, next).apply();
+          m.settingsUi.refreshOnClose = true;
+          sync.run();
+        });
+    m.touch(
+        valueView,
+        0,
+        12,
+        () -> {
+          m.prefs.edit().remove(key).apply();
+          m.settingsUi.refreshOnClose = true;
+          sync.run();
+        });
   }
 
   void drawer() {
@@ -351,53 +407,139 @@ final class Navigator {
     lp.topMargin = 0;
 
     ((View) b.getParent()).setLayoutParams(lp);
-    m.option(b, ic_home, "Home", () -> m.go(0));
-    m.option(b, ic_storage, m.title(m.root), () -> m.openDir(m.root));
-    m.option(b, ic_download, "Downloads", () -> m.openDir(new File(m.root, "Download")));
-    m.providers.shortcuts(b, Providers.Surface.DRAWER);
-    m.option(b, ic_cloud, "Other storage & cloud", m.providers::locations);
-    m.option(
-        b,
-        ic_history,
-        "Recent files",
-        () -> {
-          m.category = -1;
-          m.go(4);
-        });
-    m.option(b, ic_tag_outline, "File tags", m.organize::library);
-    m.option(b, ic_star, "Starred", () -> m.go(2));
-    m.option(b, ic_delete, "Bin", () -> m.go(3));
-    List<String> marks = new ArrayList<>(m.stars());
-    Collections.sort(marks);
-    for (String path : marks) {
-      File f = new File(path);
-      if (m.valid(f) && f.isDirectory()) {
-        Shortcut shortcut = Shortcut.bookmark(m, f);
-        m.option(b, shortcut.icon(), shortcut.name(), () -> m.openDir(f));
-        shortcut.bind(b.getChildAt(b.getChildCount() - 1), false);
+    if (b.getChildCount() > 0 && b.getChildAt(0) instanceof LinearLayout) {
+      LinearLayout head = (LinearLayout) b.getChildAt(0);
+      ImageView tune =
+          m.button(
+              head,
+              ic_tune,
+              "Customize sidebar",
+              () -> {
+                m.close();
+                m.settings();
+                m.settingsUi.show(27);
+              });
+      head.removeView(tune);
+      head.addView(tune, Math.max(0, head.getChildCount() - 1));
+    }
+
+    SidebarLayout layout = new SidebarLayout(m);
+    if (layout.showHome()) {
+      m.option(b, ic_home, "Home", () -> m.go(0));
+    }
+    for (int sec : layout.order) {
+      if (!layout.shows(sec)) continue;
+      if (sec == SidebarLayout.STORAGE) {
+        int sMask = layout.storageMask();
+        boolean hasSources = (sMask & 2) != 0 && !FolderOrder.sources(m).isEmpty();
+        if ((sMask & 1) == 0 && !hasSources && (sMask & 4) == 0) continue;
+        m.hint(b, "Storage");
+        if ((sMask & 1) != 0) m.option(b, ic_storage, m.title(m.root), () -> m.openDir(m.root));
+        if ((sMask & 2) != 0) m.providers.shortcuts(b, Providers.Surface.DRAWER);
+        if ((sMask & 4) != 0)
+          m.option(b, ic_cloud, "Other storage & cloud", m.providers::locations);
+      } else if (sec == SidebarLayout.BOOKMARKS) {
+        List<File> bookmarks = layout.starredFolders();
+        if (bookmarks.isEmpty()) continue;
+        if (layout.bookmarkHeader()) m.hint(b, "Starred folders");
+        for (File f : bookmarks) {
+          Shortcut shortcut = Shortcut.bookmark(m, f);
+          m.option(b, shortcut.icon(), shortcut.name(), () -> m.openDir(f));
+          shortcut.bind(b.getChildAt(b.getChildCount() - 1), false);
+        }
+      } else if (sec == SidebarLayout.QUICK) {
+        int qMask = layout.quickMask();
+        if ((qMask & 127) == 0) continue;
+        m.hint(b, "Quick access");
+        for (int i = 0; i < 7; i++) {
+          int n = i;
+          if ((qMask & (1 << n)) == 0) continue;
+          m.option(b, QuickAccess.icon(m, n), QuickAccess.labels[n], () -> QuickAccess.open(m, n));
+          if (n > 0 && n < QuickAccess.paths.length) {
+            View row = b.getChildAt(b.getChildCount() - 1);
+            row.setOnLongClickListener(
+                v -> {
+                  Shortcut.quick(m, n)
+                      .editIcon(
+                          () -> {
+                            m.homeOptions = 0;
+                            m.side.bind();
+                            if (m.dialog != null && m.dialog.isShowing()) {
+                              m.close();
+                              drawer();
+                            }
+                          });
+                  return true;
+                });
+          }
+        }
+      } else if (sec == SidebarLayout.CATEGORIES) {
+        int cMask = layout.categoriesMask();
+        if (cMask == 0) continue;
+        m.hint(b, "Categories");
+        for (int i = 0; i < m.kinds.length; i++) {
+          int n = i;
+          if ((cMask & (1 << n)) != 0)
+            m.option(
+                b,
+                m.symbols[n],
+                m.kinds[n],
+                () -> {
+                  m.category = n;
+                  m.go(4);
+                });
+        }
+      } else if (sec == SidebarLayout.LIBRARY) {
+        int lMask = layout.libraryMask();
+        List<Integer> lOrder = layout.libraryOrder();
+        boolean any = false;
+        for (int id : lOrder) if ((lMask & (1 << id)) != 0) any = true;
+        if (!any) continue;
+        m.hint(b, "Library");
+        for (int id : lOrder) {
+          if ((lMask & (1 << id)) == 0) continue;
+          int entryId = id;
+          m.option(
+              b,
+              entryId == 1 ? ic_star : SidebarLayout.LIBRARY_ICONS[entryId],
+              SidebarLayout.LIBRARY_LABELS[entryId],
+              () -> layout.openLibrary(entryId));
+        }
+      } else if (sec == SidebarLayout.TOOLS) {
+        int tMask = layout.toolsMask();
+        List<Integer> tOrder = layout.toolsOrder();
+        boolean any = false;
+        for (int id : tOrder)
+          if (layout.toolAvailable(id) && (tMask & (1 << id)) != 0) any = true;
+        if (!any) continue;
+        m.hint(b, "Tools");
+        for (int id : tOrder) {
+          if (!layout.toolAvailable(id) || (tMask & (1 << id)) == 0) continue;
+          int toolId = id;
+          m.option(
+              b,
+              SidebarLayout.TOOLS_ICONS[toolId],
+              SidebarLayout.TOOLS_LABELS[toolId],
+              () -> layout.openTool(toolId));
+        }
+      } else if (sec == SidebarLayout.HISTORY) {
+        int lim = layout.historyLimit();
+        List<File> visited = new ArrayList<>();
+        for (File f : past) {
+          if (m.valid(f) && f.exists()) {
+            visited.add(f);
+            if (visited.size() >= lim) break;
+          }
+        }
+        if (visited.isEmpty()) continue;
+        m.hint(b, "Visited folders");
+        for (File f : visited) m.option(b, ic_schedule, m.title(f), () -> m.openDir(f));
       }
     }
-    m.hint(b, "Tools");
-    m.option(b, ic_toolbox, "Toolbox", () -> m.go(7));
-    m.option(b, ic_storage, "Storage cleaner", m.tools::insights);
-    if (Modules.installed(m, Modules.CONNECT))
-      m.option(
-          b,
-          ic_wifi,
-          "Network & sharing",
-          () -> new WifiShare(m).open(m.page == 1 ? m.dir : m.root));
-    if (Modules.installed(m, Modules.COMPARE))
-      m.option(
-          b,
-          ic_compare_arrows,
-          "Compare folders",
-          () -> FolderCompare.open(m, m.page == 1 ? m.dir : m.root));
-    if (Modules.installed(m, Modules.APPS))
-      m.option(b, ic_android, "App Manager", () -> new AppManager(m).open(false));
-    m.option(b, ic_settings, "Settings", m::settings);
-    if (!past.isEmpty()) m.hint(b, "Visited folders");
-    for (File f : past)
-      if (m.valid(f) && f.exists()) m.option(b, ic_schedule, m.title(f), () -> m.openDir(f));
+    if (layout.showSettings()) {
+      m.gap(b, 4);
+      m.option(b, ic_settings, "Settings", m::settings);
+    }
   }
 
   String sortKey() {

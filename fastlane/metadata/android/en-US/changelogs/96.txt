@@ -1,0 +1,3 @@
+• Full modular Sidebar customization under Appearance & Layout (#98): reorder & show/hide sections, customize items inside each section, keep Settings separate from Tools, and pin folder bookmarks with custom icons
+• Separate Portrait & Landscape grid column counts (#91), adapting to window aspect ratio & width for DeX/floating windows
+• System file picker media/PDF/APK/remote thumbnails, Camera & Screenshots chips, and remote folder alignment fix (#95)
