@@ -12,8 +12,10 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.media.*;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.text.format.DateUtils;
@@ -26,7 +28,8 @@ import java.util.*;
 /**
  * Zero-dependency Video Editor styled dynamically with the user's active Lilac Files theme
  * (`m.bg`, `m.panel`, `m.raised`, `m.accent`, `m.onAccent`, `m.fg`, `m.sub`).
- * Remux unchanged frames and transcode only when a pixel transform is requested.
+ * Supports aligned scrollable mode tabs, strict video-bounds drawing & cropping, mosaic pixelation,
+ * pinch-to-zoom inspection, unsaved-changes discard confirmation, and SDR transform/remux exports.
  */
 final class VideoEditor {
   private static final String[] MODE_TABS = {
@@ -90,7 +93,9 @@ final class VideoEditor {
   final Main m;
   final File file;
   Dialog owner;
+  Dialog discardDialog;
   FrameLayout overlayRoot;
+  FrameLayout stage;
   EditorPreview video;
   MediaPlayer activePlayer;
   OverlayCanvas overlayView;
@@ -111,13 +116,18 @@ final class VideoEditor {
   boolean muteAudio;
   float volume = 1f;
   float playbackSpeed = 1.0f;
-  int targetFps = 30;
-  long targetBitrate = 8_000_000L;
+  int initialFps = 30, targetFps = 30;
+  long initialBitrate = 8_000_000L, targetBitrate = 8_000_000L;
   int videoW = 16, videoH = 9;
+
+  // Viewport pinch-to-zoom & pan for fine cropping and drawing
+  float viewZoom = 1f;
+  float viewPanX, viewPanY;
 
   int ratioIndex = 0;
   RectF cropNorm = new RectF(0f, 0f, 1f, 1f);
   boolean drawEnabled = true;
+  boolean mosaicMode = false;
   int drawColor = DRAW_COLORS[0];
   float drawStroke = 14f;
   final List<Stroke> strokes = new ArrayList<>();
@@ -128,15 +138,20 @@ final class VideoEditor {
   final List<Bitmap> thumbs = new ArrayList<>();
   boolean scrubbing;
 
-  static final class Stroke {
-    final Path path;
-    final int color;
-    final float width;
+  private Bitmap cachedMosaic;
+  private long lastMosaicSampleMs;
 
-    Stroke(Path path, int color, float width) {
-      this.path = path;
+  static final class Stroke {
+    final Path normPath;
+    final int color;
+    final float normWidth;
+    final boolean mosaic;
+
+    Stroke(Path normPath, int color, float normWidth, boolean mosaic) {
+      this.normPath = normPath;
       this.color = color;
-      this.width = width;
+      this.normWidth = normWidth;
+      this.mosaic = mosaic;
     }
   }
 
@@ -159,8 +174,92 @@ final class VideoEditor {
         ColorStateList.valueOf(maskRip), m.shape(fill, radiusDp), m.shape(Color.WHITE, radiusDp));
   }
 
+  boolean hasUnsavedChanges() {
+    if (rotateDeg != 0 || flipX || flipY) return true;
+    if (startMs > 50 || (durationMs > 0 && endMs < durationMs - 50)) return true;
+    if (muteAudio || Math.abs(volume - 1f) > 0.01f) return true;
+    if (Math.abs(playbackSpeed - 1f) > 0.01f) return true;
+    if (targetFps != initialFps || targetBitrate != initialBitrate) return true;
+    if (cropNorm.left > 0.002f
+        || cropNorm.top > 0.002f
+        || cropNorm.right < 0.998f
+        || cropNorm.bottom < 0.998f) return true;
+    if (!strokes.isEmpty() || filterIndex != 0) return true;
+    for (float v : adjustValues) {
+      if (Math.abs(v) > 0.005f) return true;
+    }
+    return false;
+  }
+
+  void requestClose() {
+    if (owner == null || !owner.isShowing()) return;
+    if (!hasUnsavedChanges()) {
+      owner.dismiss();
+      return;
+    }
+    if (discardDialog != null && discardDialog.isShowing()) return;
+    if (video != null && video.isPlaying()) togglePlay();
+
+    Dialog d = new Dialog(m);
+    discardDialog = d;
+    LinearLayout card = m.col();
+    GradientDrawable bg = m.shape(m.panel, 24);
+    bg.setStroke(Math.max(1, m.dp(1)), m.line);
+    card.setBackground(bg);
+    m.pad(card, 22, 20);
+    m.add(card, m.one("Unsaved changes", 18, m.fg, true));
+    m.gap(card, 8);
+    m.add(
+        card,
+        m.label(
+            "Leaving now will erase your edits to this video.",
+            14,
+            m.sub,
+            false));
+    m.gap(card, 18);
+
+    LinearLayout actions = m.add(card, m.row());
+    actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
+    TextView cancel = m.one("Cancel", 14, m.fg, true);
+    cancel.setGravity(Gravity.CENTER);
+    cancel.setContentDescription("Cancel");
+    m.pad(cancel, 16, 0);
+    cancel.setBackground(ripple(m.raised, 20));
+    cancel.setOnClickListener(v -> d.dismiss());
+    m.put(actions, cancel, WRAP, 40, 0);
+
+    m.gap(actions, 8);
+
+    TextView discard = m.one("Discard changes", 14, Color.WHITE, true);
+    discard.setGravity(Gravity.CENTER);
+    discard.setContentDescription("Discard changes");
+    m.pad(discard, 18, 0);
+    discard.setBackground(ripple(PhotoEditor.DISCARD_RED, 20));
+    discard.setOnClickListener(
+        v -> {
+          d.dismiss();
+          if (owner != null) owner.dismiss();
+        });
+    m.put(actions, discard, WRAP, 40, 0);
+
+    d.setContentView(card);
+    if (d.getWindow() != null) {
+      d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      d.getWindow().setLayout(m.dp(332), WRAP);
+    }
+    d.show();
+    Motion.enter(card, 0, m.dp(10));
+  }
+
   private void show() {
-    owner = new Dialog(m, android.R.style.Theme_Material_NoActionBar);
+    owner =
+        new Dialog(m, android.R.style.Theme_Material_NoActionBar) {
+          @Override
+          public void onBackPressed() {
+            requestClose();
+          }
+        };
     overlayRoot = new FrameLayout(m);
     overlayRoot.setBackgroundColor(m.bg);
 
@@ -174,15 +273,16 @@ final class VideoEditor {
           return insets;
         });
 
-    // Top bar: close circle on left, themed "Save Copy" pill + dropdown circle on right
+    // Top bar: close circle on left, themed "Save Copy" pill on right
     LinearLayout top = m.add(root, m.row());
     top.setGravity(Gravity.CENTER_VERTICAL);
     m.pad(top, 14, 10);
 
-    circleButton(top, ic_close, "Close video editor", m.raised, m.fg, 44, owner::cancel);
+    circleButton(top, ic_close, "Close video editor", m.raised, m.fg, 44, this::requestClose);
     m.put(top, new Space(m), 0, 1, 1);
 
     TextView saveCopy = m.one("Save Copy", 14, m.onAccent, true);
+    saveCopy.setContentDescription("Save Copy");
     saveCopy.setGravity(Gravity.CENTER);
     m.pad(saveCopy, 20, 0);
     saveCopy.setBackground(ripple(m.accent, 22));
@@ -191,11 +291,10 @@ final class VideoEditor {
     m.put(top, saveCopy, WRAP, 44, 0);
 
     // Center video stage + crop/draw overlay
-    FrameLayout stage = m.put(root, new FrameLayout(m), MATCH, 0, 1);
-
+    stage = m.put(root, new FrameLayout(m), MATCH, 0, 1);
+    stage.setClipChildren(true);
     overlayView = new OverlayCanvas(m);
     stage.addView(overlayView, new FrameLayout.LayoutParams(MATCH, MATCH));
-
 
     // Bottom tray in active user theme
     tray = m.add(root, m.col());
@@ -229,6 +328,8 @@ final class VideoEditor {
               scrubbing = true;
               int target = Math.round(v * durationMs);
               video.seekTo(target);
+              refreshMosaicSample(true);
+              overlayView.invalidate();
               if (trimView != null) trimView.invalidate();
             },
             () -> scrubbing = false);
@@ -256,13 +357,14 @@ final class VideoEditor {
 
     m.gap(tray, 8);
 
-    // Scrollable primary mode tabs with smooth sliding pill indicator
+    // Scrollable primary mode tabs: no CENTER_HORIZONTAL on FrameLayout.LayoutParams so Crop never clips!
     tabScroll = m.add(tray, new HorizontalScrollView(m));
     tabScroll.setHorizontalScrollBarEnabled(false);
     tabScroll.setFillViewport(true);
     tabRow = new SlidingTabRow(m);
     tabRow.setGravity(Gravity.CENTER);
-    tabScroll.addView(tabRow, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_HORIZONTAL));
+    m.pad(tabRow, 4, 0);
+    tabScroll.addView(tabRow, new FrameLayout.LayoutParams(WRAP, WRAP));
     for (int i = 0; i < MODE_TABS.length; i++) {
       final int idx = i;
       TextView tv = m.put(tabRow, m.one(MODE_TABS[i], 14, m.sub, true), WRAP, 38, 0);
@@ -299,29 +401,39 @@ final class VideoEditor {
                 pos = startMs;
               }
               scrubSlider.setValue(Math.max(0f, Math.min(1f, pos / (float) durationMs)));
+              if (video.isPlaying() && hasMosaicStroke()) {
+                refreshMosaicSample(false);
+                overlayView.invalidate();
+              }
               if (trimView != null) trimView.invalidate();
             }
             ui.postDelayed(this, 80);
           }
         };
 
-    video = new EditorPreview(m, file.getPath(),
-        mp -> {
-          boolean firstLoad = activePlayer == null;
-          activePlayer = mp;
-          videoW = Math.max(1, mp.getVideoWidth());
-          videoH = Math.max(1, mp.getVideoHeight());
-          durationMs = Math.max(1000, mp.getDuration());
-          if (firstLoad) endMs = durationMs;
-          playBtn.setImageResource(ic_play_arrow);
-          applyPlayerSettings();
-          updateTrimRangeText();
-          if (trimView != null) trimView.invalidate();
-          ui.removeCallbacks(tick);
-          ui.post(tick);
-        });
+    video =
+        new EditorPreview(
+            m,
+            file.getPath(),
+            mp -> {
+              boolean firstLoad = activePlayer == null;
+              activePlayer = mp;
+              videoW = Math.max(1, mp.getVideoWidth());
+              videoH = Math.max(1, mp.getVideoHeight());
+              durationMs = Math.max(1000, mp.getDuration());
+              if (firstLoad) endMs = durationMs;
+              playBtn.setImageResource(ic_play_arrow);
+              applyPlayerSettings();
+              applyTransform();
+              updateTrimRangeText();
+              overlayView.invalidate();
+              if (trimView != null) trimView.invalidate();
+              ui.removeCallbacks(tick);
+              ui.post(tick);
+            });
 
     stage.addView(video, 0, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
+    stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> applyTransform());
     loadMetadataAndThumbs();
 
     Window w = owner.getWindow();
@@ -333,11 +445,14 @@ final class VideoEditor {
     owner.setContentView(overlayRoot);
     owner.setOnDismissListener(
         d -> {
+          if (discardDialog != null && discardDialog.isShowing()) discardDialog.dismiss();
           ui.removeCallbacksAndMessages(null);
           try {
             video.stopPlayback();
           } catch (Exception ignored) {
           }
+          if (cachedMosaic != null && !cachedMosaic.isRecycled()) cachedMosaic.recycle();
+          cachedMosaic = null;
           synchronized (thumbs) {
             for (Bitmap b : thumbs) {
               if (b != null && !b.isRecycled()) b.recycle();
@@ -346,6 +461,11 @@ final class VideoEditor {
           }
         });
     owner.show();
+    if (Build.VERSION.SDK_INT >= 33) {
+      owner
+          .getOnBackInvokedDispatcher()
+          .registerOnBackInvokedCallback(0, this::requestClose);
+    }
     if (w != null) {
       w.setLayout(MATCH, MATCH);
       WindowInsetsController ic = w.getInsetsController();
@@ -358,6 +478,48 @@ final class VideoEditor {
       w.setNavigationBarContrastEnforced(false);
     }
     Motion.enter(root, 0, m.dp(18));
+  }
+
+  private boolean hasMosaicStroke() {
+    for (Stroke st : strokes) {
+      if (st.mosaic) return true;
+    }
+    return false;
+  }
+
+  private void refreshMosaicSample(boolean force) {
+    long now = SystemClock.uptimeMillis();
+    if (!force && now - lastMosaicSampleMs < 95 && cachedMosaic != null) return;
+    lastMosaicSampleMs = now;
+    Bitmap raw = null;
+    if (video != null && video.ready() && video.getWidth() > 0 && video.getHeight() > 0) {
+      try {
+        int sw = Math.max(32, Math.min(240, video.getWidth() / 3));
+        int sh = Math.max(32, Math.min(240, video.getHeight() / 3));
+        raw = video.getBitmap(sw, sh);
+      } catch (Throwable ignored) {
+      }
+    }
+    if (raw != null) {
+      Bitmap next = PhotoEditor.createMosaicBitmap(raw, 20);
+      raw.recycle();
+      if (cachedMosaic != null && !cachedMosaic.isRecycled()) cachedMosaic.recycle();
+      cachedMosaic = next;
+    } else if (cachedMosaic == null || cachedMosaic.isRecycled()) {
+      // Fallback block mosaic pattern when video surface hasn't rendered a frame yet
+      int s = 96, blk = 12;
+      Bitmap fb = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+      Canvas c = new Canvas(fb);
+      Paint p = new Paint();
+      int[] tones = {0xff505664, 0xff707788, 0xff3b404c, 0xff8c94a6};
+      for (int y = 0; y < s; y += blk) {
+        for (int x = 0; x < s; x += blk) {
+          p.setColor(tones[((x / blk) * 3 + (y / blk) * 5) & 3]);
+          c.drawRect(x, y, x + blk, y + blk, p);
+        }
+      }
+      cachedMosaic = fb;
+    }
   }
 
   private void switchTab(int next) {
@@ -409,6 +571,7 @@ final class VideoEditor {
           List<Bitmap> extracted = new ArrayList<>();
           int fps = 30;
           long bitrate = 8_000_000L;
+          int mw = 0, mh = 0;
           try {
             mmr.setDataSource(file.getPath());
             String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
@@ -419,6 +582,18 @@ final class VideoEditor {
                 mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE);
             if (frStr != null) {
               fps = Math.max(10, Math.min(120, Math.round(Float.parseFloat(frStr))));
+            }
+            String wStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+            String hStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+            String rotStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+            if (wStr != null && hStr != null) {
+              mw = Integer.parseInt(wStr);
+              mh = Integer.parseInt(hStr);
+              if ("90".equals(rotStr) || "270".equals(rotStr)) {
+                int tmp = mw;
+                mw = mh;
+                mh = tmp;
+              }
             }
             int frames = 8;
             for (int i = 0; i < frames; i++) {
@@ -439,6 +614,7 @@ final class VideoEditor {
           }
           final int finalFps = fps;
           final long finalBitrate = bitrate;
+          final int finalW = mw, finalH = mh;
           ui.post(
               () -> {
                 if (owner == null || !owner.isShowing()) {
@@ -447,12 +623,20 @@ final class VideoEditor {
                   }
                   return;
                 }
-                targetFps = finalFps;
-                targetBitrate = finalBitrate;
+                initialFps = targetFps = finalFps;
+                initialBitrate = targetBitrate = finalBitrate;
+                if (finalW > 0 && finalH > 0 && activePlayer == null) {
+                  videoW = finalW;
+                  videoH = finalH;
+                }
                 synchronized (thumbs) {
                   thumbs.clear();
                   thumbs.addAll(extracted);
                 }
+                if (!extracted.isEmpty() && cachedMosaic == null) {
+                  cachedMosaic = PhotoEditor.createMosaicBitmap(extracted.get(0), 20);
+                }
+                overlayView.invalidate();
                 if (trimView != null) trimView.invalidate();
               });
         });
@@ -521,12 +705,15 @@ final class VideoEditor {
   private void resetAll() {
     flipX = flipY = false;
     rotateDeg = 0;
-    video.setRotation(0);
+    viewZoom = 1f;
+    viewPanX = viewPanY = 0f;
     startMs = 0;
     endMs = durationMs;
     muteAudio = false;
     volume = 1f;
     playbackSpeed = 1f;
+    targetFps = initialFps;
+    targetBitrate = initialBitrate;
     speedPill.setText(formatSpeed(playbackSpeed));
     cropNorm.set(0f, 0f, 1f, 1f);
     ratioIndex = 0;
@@ -584,21 +771,31 @@ final class VideoEditor {
         rotateDeg != 0,
         () -> {
           rotateDeg = (rotateDeg + 90) % 360;
-          video.setRotation(rotateDeg);
+          applyTransform();
           rebuildCropSubRow();
           overlayView.invalidate();
         });
     subAction(row, ic_crop_free, "Ratio", ratioIndex != 0, this::showRatioSheet);
-    subAction(row, ic_swap_horiz, "Flip H", flipX, () -> {
-      flipX = !flipX;
-      applyTransform();
-      rebuildCropSubRow();
-    });
-    subAction(row, ic_swap_vert, "Flip V", flipY, () -> {
-      flipY = !flipY;
-      applyTransform();
-      rebuildCropSubRow();
-    });
+    subAction(
+        row,
+        ic_swap_horiz,
+        "Flip H",
+        flipX,
+        () -> {
+          flipX = !flipX;
+          applyTransform();
+          rebuildCropSubRow();
+        });
+    subAction(
+        row,
+        ic_swap_vert,
+        "Flip V",
+        flipY,
+        () -> {
+          flipY = !flipY;
+          applyTransform();
+          rebuildCropSubRow();
+        });
     subAction(row, ic_reset_settings, "Reset all", false, this::resetAll);
   }
 
@@ -665,8 +862,11 @@ final class VideoEditor {
       cropNorm.set(0f, 0f, 1f, 1f);
       return;
     }
-    float target = aspect < 0f ? videoW / Math.max(1f, (float) videoH) : aspect;
-    float vr = videoW / Math.max(1f, (float) videoH);
+    boolean swapped = rotateDeg == 90 || rotateDeg == 270;
+    float vw = swapped ? videoH : videoW;
+    float vh = swapped ? videoW : videoH;
+    float vr = vw / Math.max(1f, vh);
+    float target = aspect < 0f ? vr : aspect;
     if (vr > target) {
       float wn = target / vr;
       float left = (1f - wn) / 2f;
@@ -709,8 +909,8 @@ final class VideoEditor {
     row.setGravity(Gravity.CENTER);
     subAction(row, muteAudio ? ic_silent : ic_sound, "Volume", muteAudio, this::showVolumeDialog);
     subAction(row, ic_fast, "Speed", Math.abs(playbackSpeed - 1f) > 0.01f, this::showSpeedDialog);
-    subAction(row, ic_movie_fill, "FPS", false, this::showFpsDialog);
-    subAction(row, ic_tune, "Bitrate", false, this::showBitrateDialog);
+    subAction(row, ic_movie_fill, "FPS", targetFps != initialFps, this::showFpsDialog);
+    subAction(row, ic_tune, "Bitrate", targetBitrate != initialBitrate, this::showBitrateDialog);
   }
 
   private void showVolumeDialog() {
@@ -796,6 +996,7 @@ final class VideoEditor {
         "Confirm",
         () -> {
           targetFps = draft[0];
+          if (tab == 2) renderVideoSubRow();
           m.toast("Target FPS set to " + targetFps);
         });
   }
@@ -824,6 +1025,7 @@ final class VideoEditor {
             long val = Long.parseLong(input.getText().toString().trim());
             if (val >= 100_000L) {
               targetBitrate = val;
+              if (tab == 2) renderVideoSubRow();
               m.toast("Target bitrate updated");
             }
           } catch (NumberFormatException ignored) {
@@ -883,18 +1085,43 @@ final class VideoEditor {
     LinearLayout row = m.add(subToolHost, m.row());
     row.setGravity(Gravity.CENTER);
 
+    boolean penActive = drawEnabled && !mosaicMode;
+    boolean mosaicActive = drawEnabled && mosaicMode;
+
     circleButton(
         row,
         ic_edit,
         "Draw mode",
-        drawEnabled ? m.accent : m.raised,
-        drawEnabled ? m.onAccent : m.fg,
-        48,
+        penActive ? m.accent : m.raised,
+        penActive ? m.onAccent : m.fg,
+        46,
         () -> {
-          drawEnabled = !drawEnabled;
+          if (penActive) drawEnabled = false;
+          else {
+            mosaicMode = false;
+            drawEnabled = true;
+          }
           rebuildDrawSubRow();
         });
-    m.gap(row, 14);
+    m.gap(row, 10);
+
+    circleButton(
+        row,
+        ic_grid_on,
+        "Mosaic brush",
+        mosaicActive ? m.accent : m.raised,
+        mosaicActive ? m.onAccent : m.fg,
+        46,
+        () -> {
+          if (mosaicActive) drawEnabled = false;
+          else {
+            mosaicMode = true;
+            drawEnabled = true;
+            refreshMosaicSample(true);
+          }
+          rebuildDrawSubRow();
+        });
+    m.gap(row, 10);
 
     ImageView undo =
         circleButton(
@@ -903,7 +1130,7 @@ final class VideoEditor {
             "Undo",
             m.raised,
             strokes.isEmpty() ? m.sub : m.fg,
-            48,
+            46,
             () -> {
               if (!strokes.isEmpty()) {
                 strokes.remove(strokes.size() - 1);
@@ -913,16 +1140,17 @@ final class VideoEditor {
             });
     undo.setAlpha(strokes.isEmpty() ? .45f : 1f);
     undo.setEnabled(!strokes.isEmpty());
-    m.gap(row, 14);
+    m.gap(row, 10);
 
-    View swatch = m.put(row, new View(m), 76, 48, 0);
-    GradientDrawable sg = m.shape(drawColor, 24);
+    View swatch = m.put(row, new View(m), 66, 46, 0);
+    GradientDrawable sg = m.shape(drawColor, 23);
     sg.setStroke(m.dp(2), m.line);
     swatch.setBackground(sg);
+    swatch.setAlpha(mosaicActive ? .48f : 1f);
     swatch.setContentDescription("Brush color");
     swatch.setOnClickListener(v -> showColorPicker());
     Motion.press(swatch, .95f);
-    m.gap(row, 14);
+    m.gap(row, 10);
 
     ImageView clear =
         circleButton(
@@ -931,7 +1159,7 @@ final class VideoEditor {
             "Clear drawing",
             m.raised,
             strokes.isEmpty() ? m.sub : m.fg,
-            48,
+            46,
             () -> {
               strokes.clear();
               overlayView.invalidate();
@@ -961,6 +1189,7 @@ final class VideoEditor {
       dot.setOnClickListener(
           v -> {
             drawColor = c;
+            mosaicMode = false;
             drawEnabled = true;
             d.dismiss();
             rebuildDrawSubRow();
@@ -1211,8 +1440,22 @@ final class VideoEditor {
   }
 
   private void applyTransform() {
-    video.setScaleX(flipX ? -1f : 1f);
-    video.setScaleY(flipY ? -1f : 1f);
+    if (video == null) return;
+    float rotFit = 1f;
+    if (stage != null && stage.getWidth() > 0 && stage.getHeight() > 0) {
+      float sw = stage.getWidth(), sh = stage.getHeight();
+      float fit0 = Math.min(sw / Math.max(1f, videoW), sh / Math.max(1f, videoH));
+      boolean swapped = rotateDeg == 90 || rotateDeg == 270;
+      float dw = swapped ? videoH : videoW;
+      float dh = swapped ? videoW : videoH;
+      float fitRot = Math.min(sw / Math.max(1f, dw), sh / Math.max(1f, dh));
+      rotFit = fitRot / Math.max(0.001f, fit0);
+    }
+    video.setRotation(rotateDeg);
+    video.setTranslationX(viewPanX);
+    video.setTranslationY(viewPanY);
+    video.setScaleX((flipX ? -1f : 1f) * rotFit * viewZoom);
+    video.setScaleY((flipY ? -1f : 1f) * rotFit * viewZoom);
     Paint paint = new Paint();
     if (hasColorChanges()) {
       paint.setColorFilter(new ColorMatrixColorFilter(buildColorMatrix()));
@@ -1222,7 +1465,13 @@ final class VideoEditor {
 
   private void renderMoreTools() {
     setSliderHint("Open original with");
-    MediaEditors.editors(m, file, subToolHost, () -> { if (video.isPlaying()) togglePlay(); });
+    MediaEditors.editors(
+        m,
+        file,
+        subToolHost,
+        () -> {
+          if (video.isPlaying()) togglePlay();
+        });
   }
 
   private void subAction(
@@ -1261,6 +1510,7 @@ final class VideoEditor {
     final int rot = rotateDeg;
     final boolean mirrorX = flipX, mirrorY = flipY;
     final float hue = adjustValues[8];
+    final List<Stroke> drawn = new ArrayList<>(strokes);
     final File folder = file.getParentFile();
 
     m.transfer(
@@ -1272,9 +1522,20 @@ final class VideoEditor {
           File tempDest = Disk.unique(folder, baseName + " edited.mp4");
           Disk.check(tempDest.createNewFile(), "Choose another output name");
 
-          if (mirrorX || mirrorY || hue != 0) {
-            VideoTransform.export(file, tempDest, startUs, endUs, dropAudio, rot, mirrorX, mirrorY,
-                hue, targetFps, targetBitrate);
+          if (mirrorX || mirrorY || hue != 0 || !drawn.isEmpty()) {
+            VideoTransform.export(
+                file,
+                tempDest,
+                startUs,
+                endUs,
+                dropAudio,
+                rot,
+                mirrorX,
+                mirrorY,
+                hue,
+                targetFps,
+                targetBitrate,
+                drawn);
           } else {
             remux(tempDest, startUs, endUs, dropAudio, rot);
           }
@@ -1635,7 +1896,9 @@ final class VideoEditor {
           endMs = Math.max(ms, Math.min(durationMs, startMs + 500));
           video.seekTo(endMs);
         }
+        refreshMosaicSample(true);
         updateTrimRangeText();
+        overlayView.invalidate();
         invalidate();
         return true;
       }
@@ -1650,14 +1913,29 @@ final class VideoEditor {
     }
   }
 
-  /** Renders crop handles and freehand strokes over the VideoView. */
-  private final class OverlayCanvas extends View {
+  /**
+   * Renders crop handles, pen strokes, and mosaic pixelation strictly within the video's media
+   * bounds (`mediaRect`), supporting two-finger pinch-to-zoom and pan while cropping & drawing.
+   */
+  final class OverlayCanvas extends View {
+    final RectF baseRect = new RectF();
+    final RectF mediaRect = new RectF();
     final Paint dimPaint = new Paint();
     final Paint boxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     final Paint drawPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    Path activePath;
-    int dragMode = -1;
+    final Paint mosaicPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Matrix pathMatrix = new Matrix();
+    final Matrix shaderMatrix = new Matrix();
+    final Path scratchPath = new Path();
+
+    Stroke activeStroke;
+    float strokeStartX, strokeStartY, strokeTravelPx;
+    int dragMode = -1; // 0=TL, 1=TR, 2=BL, 3=BR, 4=MOVE, 5=PAN
+    float lastX, lastY;
+    boolean pinching;
+    float prevSpan, prevFocusX, prevFocusY;
 
     OverlayCanvas(Context c) {
       super(c);
@@ -1672,27 +1950,116 @@ final class VideoEditor {
       drawPaint.setStyle(Paint.Style.STROKE);
       drawPaint.setStrokeCap(Paint.Cap.ROUND);
       drawPaint.setStrokeJoin(Paint.Join.ROUND);
+      mosaicPaint.setFilterBitmap(false);
+      mosaicPaint.setStyle(Paint.Style.STROKE);
+      mosaicPaint.setStrokeCap(Paint.Cap.ROUND);
+      mosaicPaint.setStrokeJoin(Paint.Join.ROUND);
+      gridPaint.setStyle(Paint.Style.STROKE);
+      gridPaint.setStrokeWidth(m.dp(1));
+      gridPaint.setColor(0x55ffffff);
+    }
+
+    private void clampPan(int vw, int vh, float zw, float zh) {
+      if (viewZoom <= 1.005f) {
+        viewZoom = 1f;
+        viewPanX = 0f;
+        viewPanY = 0f;
+        return;
+      }
+      float maxPanX = Math.max((zw - baseRect.width()) / 2f, (zw - vw) / 2f + m.dp(24));
+      float maxPanY = Math.max((zh - baseRect.height()) / 2f, (zh - vh) / 2f + m.dp(24));
+      viewPanX = Math.max(-maxPanX, Math.min(maxPanX, viewPanX));
+      viewPanY = Math.max(-maxPanY, Math.min(maxPanY, viewPanY));
+    }
+
+    void updateBounds() {
+      int vw = getWidth(), vh = getHeight();
+      if (vw <= 0 || vh <= 0) return;
+      boolean swapped = rotateDeg == 90 || rotateDeg == 270;
+      float mw = Math.max(1f, swapped ? videoH : videoW);
+      float mh = Math.max(1f, swapped ? videoW : videoH);
+      float fit = Math.min(vw / mw, vh / mh);
+      float bw = mw * fit, bh = mh * fit;
+      baseRect.set((vw - bw) / 2f, (vh - bh) / 2f, (vw + bw) / 2f, (vh + bh) / 2f);
+
+      float zw = bw * viewZoom, zh = bh * viewZoom;
+      clampPan(vw, vh, zw, zh);
+      zw = bw * viewZoom;
+      zh = bh * viewZoom;
+      float left = (vw - zw) / 2f + viewPanX;
+      float top = (vh - zh) / 2f + viewPanY;
+      mediaRect.set(left, top, left + zw, top + zh);
+      applyTransform();
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
-      float vw = getWidth(), vh = getHeight();
-      for (Stroke st : strokes) {
-        drawPaint.setColor(st.color);
-        drawPaint.setStrokeWidth(st.width);
-        canvas.drawPath(st.path, drawPaint);
+      updateBounds();
+      if (mediaRect.width() <= 0 || mediaRect.height() <= 0) return;
+
+      // Strictly clip all pen and mosaic strokes to the video's mediaRect
+      if (!strokes.isEmpty()) {
+        if (hasMosaicStroke()) {
+          refreshMosaicSample(false);
+          if (cachedMosaic != null && !cachedMosaic.isRecycled()) {
+            BitmapShader shader =
+                new BitmapShader(cachedMosaic, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            shaderMatrix.reset();
+            shaderMatrix.postScale(
+                mediaRect.width() / Math.max(1f, cachedMosaic.getWidth()),
+                mediaRect.height() / Math.max(1f, cachedMosaic.getHeight()));
+            shaderMatrix.postTranslate(mediaRect.left, mediaRect.top);
+            shader.setLocalMatrix(shaderMatrix);
+            mosaicPaint.setShader(shader);
+          }
+        }
+
+        pathMatrix.reset();
+        pathMatrix.postScale(mediaRect.width(), mediaRect.height());
+        pathMatrix.postTranslate(mediaRect.left, mediaRect.top);
+        float minEdge = Math.min(mediaRect.width(), mediaRect.height());
+
+        canvas.save();
+        canvas.clipRect(mediaRect);
+        for (Stroke st : strokes) {
+          scratchPath.set(st.normPath);
+          scratchPath.transform(pathMatrix);
+          float pxWidth = Math.max(1f, st.normWidth * minEdge);
+          if (st.mosaic && cachedMosaic != null && !cachedMosaic.isRecycled()) {
+            mosaicPaint.setStrokeWidth(pxWidth);
+            canvas.drawPath(scratchPath, mosaicPaint);
+          } else {
+            drawPaint.setColor(st.color);
+            drawPaint.setStrokeWidth(pxWidth);
+            canvas.drawPath(scratchPath, drawPaint);
+          }
+        }
+        canvas.restore();
       }
 
-      if (tab == 0 && vw > 0 && vh > 0) {
-        float cl = cropNorm.left * vw;
-        float ct = cropNorm.top * vh;
-        float cr = cropNorm.right * vw;
-        float cb = cropNorm.bottom * vh;
+      if (tab == 0) {
+        float cl = mediaRect.left + cropNorm.left * mediaRect.width();
+        float ct = mediaRect.top + cropNorm.top * mediaRect.height();
+        float cr = mediaRect.left + cropNorm.right * mediaRect.width();
+        float cb = mediaRect.top + cropNorm.bottom * mediaRect.height();
         float r = m.dp(14);
-        canvas.drawRect(0, 0, vw, ct, dimPaint);
-        canvas.drawRect(0, cb, vw, vh, dimPaint);
-        canvas.drawRect(0, ct, cl, cb, dimPaint);
-        canvas.drawRect(cr, ct, vw, cb, dimPaint);
+
+        canvas.save();
+        canvas.clipRect(mediaRect);
+        canvas.drawRect(mediaRect.left, mediaRect.top, mediaRect.right, ct, dimPaint);
+        canvas.drawRect(mediaRect.left, cb, mediaRect.right, mediaRect.bottom, dimPaint);
+        canvas.drawRect(mediaRect.left, ct, cl, cb, dimPaint);
+        canvas.drawRect(cr, ct, mediaRect.right, cb, dimPaint);
+        canvas.restore();
+
+        if (dragMode >= 0 || pinching) {
+          float gw = (cr - cl) / 3f, gh = (cb - ct) / 3f;
+          canvas.drawLine(cl + gw, ct, cl + gw, cb, gridPaint);
+          canvas.drawLine(cl + gw * 2, ct, cl + gw * 2, cb, gridPaint);
+          canvas.drawLine(cl, ct + gh, cr, ct + gh, gridPaint);
+          canvas.drawLine(cl, ct + gh * 2, cr, ct + gh * 2, gridPaint);
+        }
+
         canvas.drawRoundRect(cl, ct, cr, cb, r, r, boxPaint);
         float arm = m.dp(20);
         canvas.drawLine(cl, ct + r, cl, Math.min(cb, ct + r + arm), handlePaint);
@@ -1706,37 +2073,138 @@ final class VideoEditor {
       }
     }
 
+    private float fingerSpan(MotionEvent e) {
+      return (float) Math.hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0));
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-      if (tab == 3 && drawEnabled) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-          activePath = new Path();
-          activePath.moveTo(e.getX(), e.getY());
-          strokes.add(new Stroke(activePath, drawColor, drawStroke));
-          invalidate();
-          return true;
-        }
-        if (e.getActionMasked() == MotionEvent.ACTION_MOVE && activePath != null) {
-          activePath.lineTo(e.getX(), e.getY());
-          invalidate();
-          return true;
-        }
-        if (e.getActionMasked() == MotionEvent.ACTION_UP
-            || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-          activePath = null;
+      updateBounds();
+      if (mediaRect.width() <= 0 || mediaRect.height() <= 0) return false;
+      int action = e.getActionMasked();
+
+      // Two-finger pinch-to-zoom & pan while cropping or drawing
+      if (action == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() >= 2) {
+        if (activeStroke != null && strokeTravelPx < m.dp(12)) {
+          strokes.remove(activeStroke);
           rebuildDrawSubRow();
+        }
+        activeStroke = null;
+        dragMode = -1;
+        pinching = true;
+        prevSpan = Math.max(m.dp(16), fingerSpan(e));
+        prevFocusX = (e.getX(0) + e.getX(1)) / 2f;
+        prevFocusY = (e.getY(0) + e.getY(1)) / 2f;
+        getParent().requestDisallowInterceptTouchEvent(true);
+        invalidate();
+        return true;
+      }
+
+      if (pinching) {
+        if (action == MotionEvent.ACTION_MOVE && e.getPointerCount() >= 2) {
+          float span = Math.max(m.dp(16), fingerSpan(e));
+          float fx = (e.getX(0) + e.getX(1)) / 2f;
+          float fy = (e.getY(0) + e.getY(1)) / 2f;
+          float nextZoom = Math.max(1f, Math.min(6f, viewZoom * (span / prevSpan)));
+          float ratio = nextZoom / Math.max(0.01f, viewZoom);
+          float cx = getWidth() / 2f, cy = getHeight() / 2f;
+          viewPanX = (fx - cx) - (prevFocusX - cx - viewPanX) * ratio;
+          viewPanY = (fy - cy) - (prevFocusY - cy - viewPanY) * ratio;
+          viewZoom = nextZoom;
+          prevSpan = span;
+          prevFocusX = fx;
+          prevFocusY = fy;
+          updateBounds();
+          invalidate();
           return true;
+        }
+        if (action == MotionEvent.ACTION_POINTER_UP && e.getPointerCount() > 2) {
+          prevSpan = Math.max(m.dp(16), fingerSpan(e));
+          prevFocusX = (e.getX(0) + e.getX(1)) / 2f;
+          prevFocusY = (e.getY(0) + e.getY(1)) / 2f;
+          return true;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+          pinching = false;
+          getParent().requestDisallowInterceptTouchEvent(false);
+          invalidate();
         }
         return true;
       }
-      if (tab == 0 && getWidth() > 0 && getHeight() > 0) {
-        float nx = Math.max(0f, Math.min(1f, e.getX() / getWidth()));
-        float ny = Math.max(0f, Math.min(1f, e.getY() / getHeight()));
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-          float cl = cropNorm.left * getWidth();
-          float ct = cropNorm.top * getHeight();
-          float cr = cropNorm.right * getWidth();
-          float cb = cropNorm.bottom * getHeight();
+
+      if (tab == 3) {
+        if (drawEnabled) {
+          if (action == MotionEvent.ACTION_DOWN) {
+            // Strictly reject strokes outside the video frame
+            if (!mediaRect.contains(e.getX(), e.getY())) return false;
+            getParent().requestDisallowInterceptTouchEvent(true);
+            if (mosaicMode) refreshMosaicSample(true);
+            float nx = (e.getX() - mediaRect.left) / mediaRect.width();
+            float ny = (e.getY() - mediaRect.top) / mediaRect.height();
+            Path np = new Path();
+            np.moveTo(nx, ny);
+            float baseMin = Math.max(1f, Math.min(baseRect.width(), baseRect.height()));
+            activeStroke = new Stroke(np, drawColor, drawStroke / baseMin, mosaicMode);
+            strokeStartX = e.getX();
+            strokeStartY = e.getY();
+            strokeTravelPx = 0f;
+            strokes.add(activeStroke);
+            invalidate();
+            return true;
+          }
+          if (action == MotionEvent.ACTION_MOVE && activeStroke != null) {
+            float cx = Math.max(mediaRect.left, Math.min(mediaRect.right, e.getX()));
+            float cy = Math.max(mediaRect.top, Math.min(mediaRect.bottom, e.getY()));
+            float nx = (cx - mediaRect.left) / mediaRect.width();
+            float ny = (cy - mediaRect.top) / mediaRect.height();
+            activeStroke.normPath.lineTo(nx, ny);
+            strokeTravelPx =
+                Math.max(
+                    strokeTravelPx,
+                    (float) Math.hypot(e.getX() - strokeStartX, e.getY() - strokeStartY));
+            invalidate();
+            return true;
+          }
+          if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            activeStroke = null;
+            getParent().requestDisallowInterceptTouchEvent(false);
+            rebuildDrawSubRow();
+            return true;
+          }
+          return activeStroke != null;
+        } else if (viewZoom > 1.01f) {
+          if (action == MotionEvent.ACTION_DOWN) {
+            dragMode = 5;
+            lastX = e.getX();
+            lastY = e.getY();
+            return true;
+          }
+          if (action == MotionEvent.ACTION_MOVE && dragMode == 5) {
+            viewPanX += e.getX() - lastX;
+            viewPanY += e.getY() - lastY;
+            lastX = e.getX();
+            lastY = e.getY();
+            updateBounds();
+            invalidate();
+            return true;
+          }
+          if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            dragMode = -1;
+            return true;
+          }
+        }
+      }
+
+      if (tab == 0) {
+        float x = Math.max(mediaRect.left, Math.min(mediaRect.right, e.getX()));
+        float y = Math.max(mediaRect.top, Math.min(mediaRect.bottom, e.getY()));
+        float nx = (x - mediaRect.left) / mediaRect.width();
+        float ny = (y - mediaRect.top) / mediaRect.height();
+        if (action == MotionEvent.ACTION_DOWN) {
+          float cl = mediaRect.left + cropNorm.left * mediaRect.width();
+          float ct = mediaRect.top + cropNorm.top * mediaRect.height();
+          float cr = mediaRect.left + cropNorm.right * mediaRect.width();
+          float cb = mediaRect.top + cropNorm.bottom * mediaRect.height();
           float best = m.dp(44);
           dragMode = -1;
           float[] xs = {cl, cr, cl, cr};
@@ -1748,9 +2216,14 @@ final class VideoEditor {
               dragMode = i;
             }
           }
-          return true;
+          if (dragMode == -1 && e.getX() > cl && e.getX() < cr && e.getY() > ct && e.getY() < cb) {
+            dragMode = 4;
+            lastX = nx;
+            lastY = ny;
+          }
+          return dragMode >= 0 || e.getPointerCount() > 1;
         }
-        if (e.getActionMasked() == MotionEvent.ACTION_MOVE && dragMode >= 0) {
+        if (action == MotionEvent.ACTION_MOVE && dragMode >= 0) {
           float min = 0.12f;
           if (dragMode == 0) {
             cropNorm.left = Math.min(cropNorm.right - min, nx);
@@ -1761,15 +2234,24 @@ final class VideoEditor {
           } else if (dragMode == 2) {
             cropNorm.left = Math.min(cropNorm.right - min, nx);
             cropNorm.bottom = Math.max(cropNorm.top + min, ny);
-          } else {
+          } else if (dragMode == 3) {
             cropNorm.right = Math.max(cropNorm.left + min, nx);
             cropNorm.bottom = Math.max(cropNorm.top + min, ny);
+          } else if (dragMode == 4) {
+            float dx = nx - lastX;
+            float dy = ny - lastY;
+            float w = cropNorm.width();
+            float h = cropNorm.height();
+            float nl = Math.max(0f, Math.min(1f - w, cropNorm.left + dx));
+            float nt = Math.max(0f, Math.min(1f - h, cropNorm.top + dy));
+            cropNorm.set(nl, nt, nl + w, nt + h);
+            lastX = nx;
+            lastY = ny;
           }
           invalidate();
           return true;
         }
-        if (e.getActionMasked() == MotionEvent.ACTION_UP
-            || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
           dragMode = -1;
           return true;
         }

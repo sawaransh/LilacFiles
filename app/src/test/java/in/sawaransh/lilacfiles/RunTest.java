@@ -6302,6 +6302,230 @@ public class RunTest {
     canvasBmp.recycle();
   }
 
+  private static View findInstance(View root, Class<?> cls) {
+    if (cls.isInstance(root)) return root;
+    if (root instanceof ViewGroup) {
+      ViewGroup g = (ViewGroup) root;
+      for (int i = 0; i < g.getChildCount(); i++) {
+        View found = findInstance(g.getChildAt(i), cls);
+        if (found != null) return found;
+      }
+    }
+    return null;
+  }
+
+  @Test
+  public void editorBoundsMosaicPinchZoomCropTabAlignmentAndDiscardPrompt() throws Exception {
+    Main m = start();
+    // Create a wide 200x80 split black/white image so top/bottom letterbox areas exist on portrait canvas
+    File img = new File(m.root, "split.png");
+    Bitmap bmp = Bitmap.createBitmap(200, 80, Bitmap.Config.ARGB_8888);
+    Canvas bc = new Canvas(bmp);
+    Paint bp = new Paint();
+    bp.setColor(Color.BLACK);
+    bc.drawRect(0, 0, 100, 80, bp);
+    bp.setColor(Color.WHITE);
+    bc.drawRect(100, 0, 200, 80, bp);
+    try (FileOutputStream out = new FileOutputStream(img)) {
+      bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+    }
+    bmp.recycle();
+
+    PhotoEditor.open(m, img);
+    for (int i = 0; i < 40 && org.robolectric.shadows.ShadowDialog.getLatestDialog() == null; i++) {
+      Thread.sleep(25);
+      idle();
+    }
+    android.app.Dialog photoDialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    Assert.assertNotNull(photoDialog);
+    View decor = photoDialog.getWindow().getDecorView();
+    decor.measure(
+        View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(2260, View.MeasureSpec.EXACTLY));
+    decor.layout(0, 0, 1080, 2260);
+    Bitmap renderBmp = Bitmap.createBitmap(1080, 2260, Bitmap.Config.ARGB_8888);
+    decor.draw(new Canvas(renderBmp));
+
+    PhotoEditor.EditorCanvas canvas =
+        (PhotoEditor.EditorCanvas) findInstance(decor, PhotoEditor.EditorCanvas.class);
+    Assert.assertNotNull(canvas);
+
+    // 1. Out-of-bounds drawing rejected outside imageRect
+    action(decor, "Draw").performClick();
+    idle();
+    decor.measure(
+        View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(2260, View.MeasureSpec.EXACTLY));
+    decor.layout(0, 0, 1080, 2260);
+    decor.draw(new Canvas(renderBmp));
+    Assert.assertTrue(canvas.imageRect.top > 40f);
+    long now = SystemClock.uptimeMillis();
+    MotionEvent oobDown = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 50f, 10f, 0);
+    Assert.assertFalse(canvas.dispatchTouchEvent(oobDown));
+    oobDown.recycle();
+    // Clean editor still closes immediately on Back when no changes were made
+    Assert.assertFalse(action(decor, "Undo").isEnabled());
+
+    // 2. Pinch-to-zoom while drawing zooms smoothly without leaving a stray stroke
+    float baseWidth = canvas.imageRect.width();
+    float cx = canvas.imageRect.centerX(), cy = canvas.imageRect.centerY();
+    MotionEvent.PointerProperties[] props = {
+      new MotionEvent.PointerProperties(), new MotionEvent.PointerProperties()
+    };
+    props[0].id = 0;
+    props[0].toolType = MotionEvent.TOOL_TYPE_FINGER;
+    props[1].id = 1;
+    props[1].toolType = MotionEvent.TOOL_TYPE_FINGER;
+    MotionEvent.PointerCoords[] cStart = {
+      new MotionEvent.PointerCoords(), new MotionEvent.PointerCoords()
+    };
+    cStart[0].x = cx - 60f;
+    cStart[0].y = cy;
+    cStart[1].x = cx + 60f;
+    cStart[1].y = cy;
+    MotionEvent p1 =
+        MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 1, props, cStart, 0, 0, 1, 1, 0, 0, 0, 0);
+    MotionEvent p2 =
+        MotionEvent.obtain(
+            now,
+            now + 5,
+            MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+            2,
+            props,
+            cStart,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0);
+    MotionEvent.PointerCoords[] cZoom = {
+      new MotionEvent.PointerCoords(), new MotionEvent.PointerCoords()
+    };
+    cZoom[0].x = cx - 150f;
+    cZoom[0].y = cy;
+    cZoom[1].x = cx + 150f;
+    cZoom[1].y = cy;
+    MotionEvent p3 =
+        MotionEvent.obtain(
+            now, now + 20, MotionEvent.ACTION_MOVE, 2, props, cZoom, 0, 0, 1, 1, 0, 0, 0, 0);
+    MotionEvent p4 =
+        MotionEvent.obtain(
+            now, now + 30, MotionEvent.ACTION_UP, 1, props, cZoom, 0, 0, 1, 1, 0, 0, 0, 0);
+    canvas.dispatchTouchEvent(p1);
+    canvas.dispatchTouchEvent(p2);
+    canvas.dispatchTouchEvent(p3);
+    canvas.dispatchTouchEvent(p4);
+    p1.recycle();
+    p2.recycle();
+    p3.recycle();
+    p4.recycle();
+    decor.draw(new Canvas(renderBmp));
+    Assert.assertTrue(canvas.imageRect.width() > baseWidth * 2.0f);
+    Assert.assertFalse(action(decor, "Undo").isEnabled()); // Accidental pre-pinch dot discarded!
+
+    // 3. Mosaic brush pixelates across the black/white boundary and enables Undo
+    View mosaicBtn = action(decor, "Mosaic brush");
+    Assert.assertNotNull(mosaicBtn);
+    mosaicBtn.performClick();
+    float drawY = canvas.imageRect.centerY();
+    MotionEvent md =
+        MotionEvent.obtain(now, now + 40, MotionEvent.ACTION_DOWN, canvas.imageRect.centerX() - 40f, drawY, 0);
+    MotionEvent mm =
+        MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_MOVE, canvas.imageRect.centerX() + 40f, drawY, 0);
+    MotionEvent mu =
+        MotionEvent.obtain(now, now + 60, MotionEvent.ACTION_UP, canvas.imageRect.centerX() + 40f, drawY, 0);
+    Assert.assertTrue(canvas.dispatchTouchEvent(md));
+    Assert.assertTrue(canvas.dispatchTouchEvent(mm));
+    Assert.assertTrue(canvas.dispatchTouchEvent(mu));
+    md.recycle();
+    mm.recycle();
+    mu.recycle();
+    Assert.assertTrue(action(decor, "Undo").isEnabled());
+
+    // 4. Pressing Back with unsaved changes opens confirmation popup with Cancel & Discard changes
+    photoDialog.onBackPressed();
+    idle();
+    Assert.assertTrue(photoDialog.isShowing());
+    android.app.Dialog confirm = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    Assert.assertNotSame(photoDialog, confirm);
+    Assert.assertTrue(confirm.isShowing());
+    View confirmDecor = confirm.getWindow().getDecorView();
+    View cancelBtn = action(confirmDecor, "Cancel");
+    View discardBtn = action(confirmDecor, "Discard changes");
+    Assert.assertNotNull(cancelBtn);
+    Assert.assertNotNull(discardBtn);
+    // Cancel stays in editor
+    cancelBtn.performClick();
+    idle();
+    Assert.assertFalse(confirm.isShowing());
+    Assert.assertTrue(photoDialog.isShowing());
+
+    // Save Copy exports the mosaic stroke cleanly
+    action(decor, "Save Copy").performClick();
+    waitJob(m);
+    File saved = new File(m.root, "split edited.png");
+    Assert.assertTrue(saved.isFile());
+
+    // Re-open, make an edit, and verify Discard changes exits the editor
+    android.app.Dialog beforeOpen = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    PhotoEditor.open(m, img);
+    for (int i = 0; i < 40 && (org.robolectric.shadows.ShadowDialog.getLatestDialog() == beforeOpen
+        || !org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing()); i++) {
+      Thread.sleep(25);
+      idle();
+    }
+    android.app.Dialog photoDialog2 = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    View decor2 = photoDialog2.getWindow().getDecorView();
+    action(decor2, "Rotate").performClick();
+    photoDialog2.onBackPressed();
+    idle();
+    android.app.Dialog confirm2 = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    action(confirm2.getWindow().getDecorView(), "Discard changes").performClick();
+    idle();
+    Assert.assertFalse(photoDialog2.isShowing());
+
+    // 5. Video Editor: Crop tab is never clipped to negative X on narrow screens & out-of-bounds draw is blocked
+    File vid = new File(m.root, "clip.mp4");
+    java.nio.file.Files.writeString(vid.toPath(), "fake-mp4");
+    VideoEditor.open(m, vid);
+    m.images.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    android.app.Dialog videoDialog = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    Assert.assertTrue(videoDialog.isShowing());
+    View vDecor = videoDialog.getWindow().getDecorView();
+    // Measure on narrow 720px portrait width where 7 tabs overflow HorizontalScrollView
+    vDecor.measure(
+        View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY));
+    vDecor.layout(0, 0, 720, 1600);
+    View cropTab = action(vDecor, "Crop");
+    Assert.assertNotNull(cropTab);
+    View tabRowParent = (View) cropTab.getParent();
+    Assert.assertTrue("tabRow left must not be negative", tabRowParent.getLeft() >= 0);
+    Assert.assertTrue("Crop tab must be aligned inside scroll start", cropTab.getLeft() >= 0);
+
+    action(vDecor, "Draw").performClick();
+    vDecor.measure(
+        View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY));
+    vDecor.layout(0, 0, 720, 1600);
+    Assert.assertNotNull(action(vDecor, "Mosaic brush"));
+    VideoEditor.OverlayCanvas vOverlay =
+        (VideoEditor.OverlayCanvas) findInstance(vDecor, VideoEditor.OverlayCanvas.class);
+    Assert.assertNotNull(vOverlay);
+    vOverlay.updateBounds();
+    Assert.assertTrue(vOverlay.mediaRect.top > 20f);
+    MotionEvent vOob = MotionEvent.obtain(now, now + 80, MotionEvent.ACTION_DOWN, 20f, 5f, 0);
+    Assert.assertFalse(vOverlay.dispatchTouchEvent(vOob));
+    vOob.recycle();
+
+    videoDialog.dismiss();
+    renderBmp.recycle();
+  }
+
   @Test
   public void filePickerRestoresOverrideAfterCancellation() throws Exception {
     Main m = start();

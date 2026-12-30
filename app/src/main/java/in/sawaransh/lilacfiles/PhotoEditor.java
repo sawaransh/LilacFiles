@@ -12,6 +12,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.media.MediaScannerConnection;
+import android.os.Build;
 import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
@@ -21,10 +22,12 @@ import java.util.*;
 /**
  * Offline, zero-dependency Photo Editor styled dynamically with the user's active Lilac Files
  * theme (`m.bg`, `m.panel`, `m.raised`, `m.accent`, `m.onAccent`, `m.fg`, `m.sub`).
- * Uses fixed-height control tiers, a sliding tab pill indicator, in-place sub-tool updates,
- * smooth slider interpolation, and non-destructive exports.
+ * Supports pinch-to-zoom while cropping & drawing, strict in-bounds drawing & mosaic pixelation,
+ * unsaved-changes discard confirmation, and non-destructive exports.
  */
 final class PhotoEditor {
+  static final int DISCARD_RED = 0xffdc3545;
+
   private static final int[] DRAW_COLORS = {
     0xffff5b35,
     0xffffffff,
@@ -72,6 +75,7 @@ final class PhotoEditor {
   final Main m;
   final File file;
   Dialog owner;
+  Dialog discardDialog;
   Bitmap source;
   FrameLayout overlayRoot;
   EditorCanvas canvasView;
@@ -91,7 +95,12 @@ final class PhotoEditor {
   RectF cropNorm = new RectF(0f, 0f, 1f, 1f);
   float cropAspect;
 
+  // Viewport pinch-to-zoom & pan for fine inspection while cropping and drawing
+  float viewZoom = 1f;
+  float viewPanX, viewPanY;
+
   boolean drawEnabled = true;
+  boolean mosaicMode = false;
   int drawColor = DRAW_COLORS[0];
   float drawStroke = 14f;
   final List<Stroke> strokes = new ArrayList<>();
@@ -101,16 +110,25 @@ final class PhotoEditor {
   M3Slider activeAdjustSlider;
 
   int filterIndex = 0;
+  private int mosaicVersion, cachedMosaicKey = -1;
+  private Bitmap cachedMosaic;
 
+  /**
+   * Stores stroke geometry in normalized [0..1] media coordinates and normalized stroke thickness
+   * (relative to unzoomed media min-edge) so strokes stay locked to exact image pixels across
+   * pinch-zoom, pan, and full-resolution export.
+   */
   static final class Stroke {
-    final Path path;
+    final Path normPath;
     final int color;
-    final float width;
+    final float normWidth;
+    final boolean mosaic;
 
-    Stroke(Path path, int color, float width) {
-      this.path = path;
+    Stroke(Path normPath, int color, float normWidth, boolean mosaic) {
+      this.normPath = normPath;
       this.color = color;
-      this.width = width;
+      this.normWidth = normWidth;
+      this.mosaic = mosaic;
     }
   }
 
@@ -154,6 +172,53 @@ final class PhotoEditor {
     }
   }
 
+  /** Builds a sharp block-averaged mosaic bitmap for censoring sensitive details. */
+  static Bitmap createMosaicBitmap(Bitmap base, int blocksShortEdge) {
+    int bw = Math.max(1, base.getWidth()), bh = Math.max(1, base.getHeight());
+    int maxDim = 320;
+    float fit = Math.min(1f, maxDim / (float) Math.max(bw, bh));
+    int sw = Math.max(8, Math.round(bw * fit));
+    int sh = Math.max(8, Math.round(bh * fit));
+    Bitmap small = (sw == bw && sh == bh) ? base : Bitmap.createScaledBitmap(base, sw, sh, true);
+    int[] pixels = new int[sw * sh];
+    small.getPixels(pixels, 0, sw, 0, 0, sw, sh);
+    if (small != base) small.recycle();
+
+    int block = Math.max(4, Math.min(sw, sh) / Math.max(6, blocksShortEdge));
+    for (int by = 0; by < sh; by += block) {
+      int eh = Math.min(sh, by + block);
+      for (int bx = 0; bx < sw; bx += block) {
+        int ew = Math.min(sw, bx + block);
+        long r = 0, g = 0, b = 0;
+        int count = 0;
+        for (int y = by; y < eh; y++) {
+          int row = y * sw;
+          for (int x = bx; x < ew; x++) {
+            int c = pixels[row + x];
+            r += (c >> 16) & 0xff;
+            g += (c >> 8) & 0xff;
+            b += c & 0xff;
+            count++;
+          }
+        }
+        int avg =
+            0xff000000
+                | ((int) (r / count) << 16)
+                | ((int) (g / count) << 8)
+                | (int) (b / count);
+        for (int y = by; y < eh; y++) {
+          int row = y * sw;
+          for (int x = bx; x < ew; x++) {
+            pixels[row + x] = avg;
+          }
+        }
+      }
+    }
+    Bitmap out = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
+    out.setPixels(pixels, 0, sw, 0, 0, sw, sh);
+    return out;
+  }
+
   private PhotoEditor(Main m, File file, Bitmap source) {
     this.m = m;
     this.file = file;
@@ -166,8 +231,88 @@ final class PhotoEditor {
         ColorStateList.valueOf(maskRip), m.shape(fill, radiusDp), m.shape(Color.WHITE, radiusDp));
   }
 
+  boolean hasUnsavedChanges() {
+    if (rotation != 0 || flipX || flipY) return true;
+    if (Math.abs(cropScale - 1f) > 0.005f) return true;
+    if (cropNorm.left > 0.002f
+        || cropNorm.top > 0.002f
+        || cropNorm.right < 0.998f
+        || cropNorm.bottom < 0.998f) return true;
+    if (!strokes.isEmpty() || filterIndex != 0) return true;
+    for (float v : adjustValues) {
+      if (Math.abs(v) > 0.005f) return true;
+    }
+    return false;
+  }
+
+  void requestClose() {
+    if (owner == null || !owner.isShowing()) return;
+    if (!hasUnsavedChanges()) {
+      owner.dismiss();
+      return;
+    }
+    if (discardDialog != null && discardDialog.isShowing()) return;
+
+    Dialog d = new Dialog(m);
+    discardDialog = d;
+    LinearLayout card = m.col();
+    GradientDrawable bg = m.shape(m.panel, 24);
+    bg.setStroke(Math.max(1, m.dp(1)), m.line);
+    card.setBackground(bg);
+    m.pad(card, 22, 20);
+    m.add(card, m.one("Unsaved changes", 18, m.fg, true));
+    m.gap(card, 8);
+    m.add(
+        card,
+        m.label(
+            "Leaving now will erase your edits to this photo.",
+            14,
+            m.sub,
+            false));
+    m.gap(card, 18);
+
+    LinearLayout actions = m.add(card, m.row());
+    actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
+    TextView cancel = m.one("Cancel", 14, m.fg, true);
+    cancel.setGravity(Gravity.CENTER);
+    cancel.setContentDescription("Cancel");
+    m.pad(cancel, 16, 0);
+    cancel.setBackground(ripple(m.raised, 20));
+    cancel.setOnClickListener(v -> d.dismiss());
+    m.put(actions, cancel, WRAP, 40, 0);
+
+    m.gap(actions, 8);
+
+    TextView discard = m.one("Discard changes", 14, Color.WHITE, true);
+    discard.setGravity(Gravity.CENTER);
+    discard.setContentDescription("Discard changes");
+    m.pad(discard, 18, 0);
+    discard.setBackground(ripple(DISCARD_RED, 20));
+    discard.setOnClickListener(
+        v -> {
+          d.dismiss();
+          if (owner != null) owner.dismiss();
+        });
+    m.put(actions, discard, WRAP, 40, 0);
+
+    d.setContentView(card);
+    if (d.getWindow() != null) {
+      d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      d.getWindow().setLayout(m.dp(332), WRAP);
+    }
+    d.show();
+    Motion.enter(card, 0, m.dp(10));
+  }
+
   private void show() {
-    owner = new Dialog(m, android.R.style.Theme_Material_NoActionBar);
+    owner =
+        new Dialog(m, android.R.style.Theme_Material_NoActionBar) {
+          @Override
+          public void onBackPressed() {
+            requestClose();
+          }
+        };
     overlayRoot = new FrameLayout(m);
     overlayRoot.setBackgroundColor(m.bg);
 
@@ -181,15 +326,16 @@ final class PhotoEditor {
           return insets;
         });
 
-    // Top bar: close circle on left, themed "Save Copy" pill + dropdown circle on right
+    // Top bar: close circle on left, themed "Save Copy" pill on right
     LinearLayout top = m.add(root, m.row());
     top.setGravity(Gravity.CENTER_VERTICAL);
     m.pad(top, 14, 10);
 
-    circleButton(top, ic_close, "Close editor", m.raised, m.fg, 44, owner::cancel);
+    circleButton(top, ic_close, "Close editor", m.raised, m.fg, 44, this::requestClose);
     m.put(top, new Space(m), 0, 1, 1);
 
     TextView saveCopy = m.one("Save Copy", 14, m.onAccent, true);
+    saveCopy.setContentDescription("Save Copy");
     saveCopy.setGravity(Gravity.CENTER);
     m.pad(saveCopy, 20, 0);
     saveCopy.setBackground(ripple(m.accent, 22));
@@ -216,13 +362,14 @@ final class PhotoEditor {
     slp.bottomMargin = m.dp(6);
     tray.addView(sliderHost, slp);
 
-    // Tier 2: primary mode tabs with smooth sliding pill indicator
+    // Tier 2: primary mode tabs (no CENTER_HORIZONTAL on FrameLayout.LayoutParams so left tabs never clip)
     tabScroll = m.add(tray, new HorizontalScrollView(m));
     tabScroll.setHorizontalScrollBarEnabled(false);
     tabScroll.setFillViewport(true);
     tabRow = new SlidingTabRow(m);
     tabRow.setGravity(Gravity.CENTER);
-    tabScroll.addView(tabRow, new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER_HORIZONTAL));
+    m.pad(tabRow, 4, 0);
+    tabScroll.addView(tabRow, new FrameLayout.LayoutParams(WRAP, WRAP));
     for (int i = 0; i < MODE_TABS.length; i++) {
       final int idx = i;
       TextView tv = m.put(tabRow, m.one(MODE_TABS[i], 14, m.sub, true), WRAP, 38, 0);
@@ -255,10 +402,18 @@ final class PhotoEditor {
     owner.setContentView(overlayRoot);
     owner.setOnDismissListener(
         d -> {
+          if (discardDialog != null && discardDialog.isShowing()) discardDialog.dismiss();
+          if (cachedMosaic != null && !cachedMosaic.isRecycled()) cachedMosaic.recycle();
+          cachedMosaic = null;
           if (source != null && !source.isRecycled()) source.recycle();
           source = null;
         });
     owner.show();
+    if (Build.VERSION.SDK_INT >= 33) {
+      owner
+          .getOnBackInvokedDispatcher()
+          .registerOnBackInvokedCallback(0, this::requestClose);
+    }
     if (w != null) {
       w.setLayout(MATCH, MATCH);
       WindowInsetsController ic = w.getInsetsController();
@@ -271,6 +426,43 @@ final class PhotoEditor {
       w.setNavigationBarContrastEnforced(false);
     }
     Motion.enter(root, 0, m.dp(18));
+  }
+
+  private void invalidateMosaic() {
+    mosaicVersion++;
+  }
+
+  private Bitmap ensureMosaicBitmap() {
+    if (source == null || source.isRecycled()) return null;
+    if (cachedMosaic != null && !cachedMosaic.isRecycled() && cachedMosaicKey == mosaicVersion) {
+      return cachedMosaic;
+    }
+    boolean swapped = rotation == 90 || rotation == 270;
+    int tw = Math.max(16, Math.min(320, swapped ? source.getHeight() : source.getWidth()));
+    int th = Math.max(16, Math.min(320, swapped ? source.getWidth() : source.getHeight()));
+    float s = Math.min(320f / Math.max(1, tw), 320f / Math.max(1, th));
+    int bw = Math.max(16, Math.round((swapped ? source.getHeight() : source.getWidth()) * s));
+    int bh = Math.max(16, Math.round((swapped ? source.getWidth() : source.getHeight()) * s));
+
+    Bitmap transformed = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+    Canvas c = new Canvas(transformed);
+    c.translate(bw / 2f, bh / 2f);
+    c.scale((flipX ? -1f : 1f) * cropScale, (flipY ? -1f : 1f) * cropScale);
+    c.rotate(rotation);
+    float fit =
+        Math.min(
+            bw / (float) (swapped ? source.getHeight() : source.getWidth()),
+            bh / (float) (swapped ? source.getWidth() : source.getHeight()));
+    float rw = source.getWidth() * fit, rh = source.getHeight() * fit;
+    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    p.setColorFilter(new ColorMatrixColorFilter(buildColorMatrix()));
+    c.drawBitmap(source, null, new RectF(-rw / 2f, -rh / 2f, rw / 2f, rh / 2f), p);
+
+    if (cachedMosaic != null && !cachedMosaic.isRecycled()) cachedMosaic.recycle();
+    cachedMosaic = createMosaicBitmap(transformed, 22);
+    transformed.recycle();
+    cachedMosaicKey = mosaicVersion;
+    return cachedMosaic;
   }
 
   private void switchTab(int next) {
@@ -337,12 +529,15 @@ final class PhotoEditor {
     rotation = 0;
     flipX = flipY = false;
     cropScale = 1f;
+    viewZoom = 1f;
+    viewPanX = viewPanY = 0f;
     cropNorm.set(0f, 0f, 1f, 1f);
     cropAspect = 0f;
     showCropRatioBar = showCropScaleSlider = false;
     strokes.clear();
     Arrays.fill(adjustValues, 0f);
     filterIndex = 0;
+    invalidateMosaic();
     renderControls(0);
     canvasView.invalidate();
   }
@@ -385,6 +580,7 @@ final class PhotoEditor {
         rotation != 0,
         () -> {
           rotation = (rotation + 90) % 360;
+          invalidateMosaic();
           renderCropToolsSubOnly();
           canvasView.invalidate();
         });
@@ -412,16 +608,28 @@ final class PhotoEditor {
           animateSectionSwap(sliderHost, 1);
           renderCropToolsSubOnly();
         });
-    subAction(row, ic_swap_horiz, "Flip H", flipX, () -> {
-      flipX = !flipX;
-      canvasView.invalidate();
-      renderCropToolsSubOnly();
-    });
-    subAction(row, ic_swap_vert, "Flip V", flipY, () -> {
-      flipY = !flipY;
-      canvasView.invalidate();
-      renderCropToolsSubOnly();
-    });
+    subAction(
+        row,
+        ic_swap_horiz,
+        "Flip H",
+        flipX,
+        () -> {
+          flipX = !flipX;
+          invalidateMosaic();
+          canvasView.invalidate();
+          renderCropToolsSubOnly();
+        });
+    subAction(
+        row,
+        ic_swap_vert,
+        "Flip V",
+        flipY,
+        () -> {
+          flipY = !flipY;
+          invalidateMosaic();
+          canvasView.invalidate();
+          renderCropToolsSubOnly();
+        });
     subAction(row, ic_reset_settings, "Reset all", false, this::resetAll);
   }
 
@@ -435,6 +643,7 @@ final class PhotoEditor {
               (cropScale - 1f) / 2f,
               v -> {
                 cropScale = 1f + v * 2f;
+                invalidateMosaic();
                 canvasView.invalidate();
               });
       sliderHost.addView(scaleSlider, new FrameLayout.LayoutParams(MATCH, m.dp(40), Gravity.CENTER));
@@ -446,7 +655,6 @@ final class PhotoEditor {
       hs.addView(row);
       final TextView[] chips = new TextView[ASPECT_LABELS.length];
       for (int i = 0; i < ASPECT_LABELS.length; i++) {
-        final int idx = i;
         final float aspect = ASPECT_VALUES[i];
         boolean active = Math.abs(cropAspect - aspect) < 0.01f;
         TextView chip = m.one(ASPECT_LABELS[i], 13, active ? m.onAccent : m.fg, true);
@@ -471,7 +679,7 @@ final class PhotoEditor {
       }
       sliderHost.addView(hs, new FrameLayout.LayoutParams(MATCH, m.dp(40), Gravity.CENTER));
     } else {
-      setSliderHint("Drag corners to crop or inside frame to reposition");
+      setSliderHint("Drag corners to crop · Pinch with two fingers to zoom");
     }
   }
 
@@ -487,18 +695,42 @@ final class PhotoEditor {
     LinearLayout row = m.add(subToolHost, m.row());
     row.setGravity(Gravity.CENTER);
 
+    boolean penActive = drawEnabled && !mosaicMode;
+    boolean mosaicActive = drawEnabled && mosaicMode;
+
     circleButton(
         row,
         ic_edit,
         "Draw mode",
-        drawEnabled ? m.accent : m.raised,
-        drawEnabled ? m.onAccent : m.fg,
-        48,
+        penActive ? m.accent : m.raised,
+        penActive ? m.onAccent : m.fg,
+        46,
         () -> {
-          drawEnabled = !drawEnabled;
+          if (penActive) drawEnabled = false;
+          else {
+            mosaicMode = false;
+            drawEnabled = true;
+          }
           rebuildDrawSubRow();
         });
-    m.gap(row, 14);
+    m.gap(row, 10);
+
+    circleButton(
+        row,
+        ic_grid_on,
+        "Mosaic brush",
+        mosaicActive ? m.accent : m.raised,
+        mosaicActive ? m.onAccent : m.fg,
+        46,
+        () -> {
+          if (mosaicActive) drawEnabled = false;
+          else {
+            mosaicMode = true;
+            drawEnabled = true;
+          }
+          rebuildDrawSubRow();
+        });
+    m.gap(row, 10);
 
     ImageView undo =
         circleButton(
@@ -507,7 +739,7 @@ final class PhotoEditor {
             "Undo",
             m.raised,
             strokes.isEmpty() ? m.sub : m.fg,
-            48,
+            46,
             () -> {
               if (!strokes.isEmpty()) {
                 strokes.remove(strokes.size() - 1);
@@ -517,16 +749,17 @@ final class PhotoEditor {
             });
     undo.setAlpha(strokes.isEmpty() ? .45f : 1f);
     undo.setEnabled(!strokes.isEmpty());
-    m.gap(row, 14);
+    m.gap(row, 10);
 
-    View swatch = m.put(row, new View(m), 76, 48, 0);
-    GradientDrawable sg = m.shape(drawColor, 24);
+    View swatch = m.put(row, new View(m), 66, 46, 0);
+    GradientDrawable sg = m.shape(drawColor, 23);
     sg.setStroke(m.dp(2), m.line);
     swatch.setBackground(sg);
+    swatch.setAlpha(mosaicActive ? .48f : 1f);
     swatch.setContentDescription("Brush color");
     swatch.setOnClickListener(v -> showColorPicker());
     Motion.press(swatch, .95f);
-    m.gap(row, 14);
+    m.gap(row, 10);
 
     ImageView clear =
         circleButton(
@@ -535,7 +768,7 @@ final class PhotoEditor {
             "Clear drawing",
             m.raised,
             strokes.isEmpty() ? m.sub : m.fg,
-            48,
+            46,
             () -> {
               strokes.clear();
               canvasView.invalidate();
@@ -565,6 +798,7 @@ final class PhotoEditor {
       dot.setOnClickListener(
           v -> {
             drawColor = c;
+            mosaicMode = false;
             drawEnabled = true;
             d.dismiss();
             rebuildDrawSubRow();
@@ -587,6 +821,7 @@ final class PhotoEditor {
             norm,
             v -> {
               adjustValues[adjustIndex] = (v - 0.5f) * 2f;
+              invalidateMosaic();
               canvasView.invalidate();
             });
     sliderHost.addView(
@@ -682,6 +917,7 @@ final class PhotoEditor {
       chip.setOnClickListener(
           v -> {
             filterIndex = idx;
+            invalidateMosaic();
             syncChips.run();
             canvasView.invalidate();
           });
@@ -702,6 +938,7 @@ final class PhotoEditor {
         44,
         () -> {
           filterIndex = 0;
+          invalidateMosaic();
           syncChips.run();
           canvasView.invalidate();
         });
@@ -860,7 +1097,6 @@ final class PhotoEditor {
     final RectF crop = new RectF(cropNorm);
     final ColorMatrix cm = buildColorMatrix();
     final List<Stroke> drawn = new ArrayList<>(strokes);
-    final RectF shownRect = new RectF(canvasView.imageRect);
     final File folder = file.getParentFile();
 
     m.transfer(
@@ -893,26 +1129,63 @@ final class PhotoEditor {
             } else {
               c.drawBitmap(transformed, 0, 0, p);
             }
+            transformed.recycle();
 
-            if (!drawn.isEmpty() && shownRect.width() > 0 && shownRect.height() > 0) {
-              float sx = styled.getWidth() / shownRect.width();
-              float sy = styled.getHeight() / shownRect.height();
+            if (!drawn.isEmpty() && styled.getWidth() > 0 && styled.getHeight() > 0) {
+              boolean needsMosaic = false;
+              for (Stroke st : drawn) {
+                if (st.mosaic) {
+                  needsMosaic = true;
+                  break;
+                }
+              }
+              Bitmap mosaicBmp = needsMosaic ? createMosaicBitmap(styled, 22) : null;
+              Paint mosaicPaint = null;
+              if (mosaicBmp != null) {
+                mosaicPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                mosaicPaint.setFilterBitmap(false);
+                mosaicPaint.setStyle(Paint.Style.STROKE);
+                mosaicPaint.setStrokeCap(Paint.Cap.ROUND);
+                mosaicPaint.setStrokeJoin(Paint.Join.ROUND);
+                BitmapShader shader =
+                    new BitmapShader(mosaicBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                Matrix sm = new Matrix();
+                sm.setScale(
+                    styled.getWidth() / (float) mosaicBmp.getWidth(),
+                    styled.getHeight() / (float) mosaicBmp.getHeight());
+                shader.setLocalMatrix(sm);
+                mosaicPaint.setShader(shader);
+              }
+
               Matrix pm = new Matrix();
-              pm.postTranslate(-shownRect.left, -shownRect.top);
-              pm.postScale(sx, sy);
+              pm.setScale(styled.getWidth(), styled.getHeight());
+              float minEdge = Math.min(styled.getWidth(), styled.getHeight());
               Paint dp = new Paint(Paint.ANTI_ALIAS_FLAG);
               dp.setStyle(Paint.Style.STROKE);
               dp.setStrokeCap(Paint.Cap.ROUND);
               dp.setStrokeJoin(Paint.Join.ROUND);
-              for (Stroke st : drawn) {
-                Path scaled = new Path(st.path);
-                scaled.transform(pm);
-                dp.setColor(st.color);
-                dp.setStrokeWidth(st.width * ((sx + sy) / 2f));
-                c.drawPath(scaled, dp);
+
+              c.save();
+              c.clipRect(0, 0, styled.getWidth(), styled.getHeight());
+              try {
+                for (Stroke st : drawn) {
+                  Path scaled = new Path(st.normPath);
+                  scaled.transform(pm);
+                  float pxWidth = Math.max(1f, st.normWidth * minEdge);
+                  if (st.mosaic && mosaicPaint != null) {
+                    mosaicPaint.setStrokeWidth(pxWidth);
+                    c.drawPath(scaled, mosaicPaint);
+                  } else {
+                    dp.setColor(st.color);
+                    dp.setStrokeWidth(pxWidth);
+                    c.drawPath(scaled, dp);
+                  }
+                }
+              } finally {
+                c.restore();
+                if (mosaicBmp != null) mosaicBmp.recycle();
               }
             }
-            transformed.recycle();
 
             int cx = Math.max(0, Math.round(crop.left * styled.getWidth()));
             int cy = Math.max(0, Math.round(crop.top * styled.getHeight()));
@@ -1143,23 +1416,36 @@ final class PhotoEditor {
     }
   }
 
-  private final class EditorCanvas extends View {
+  final class EditorCanvas extends View {
+    final RectF baseRect = new RectF();
     final RectF imageRect = new RectF();
     final Paint imgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     final Paint drawPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint mosaicPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     final Paint dimPaint = new Paint();
     final Paint boxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    Path activePath;
-    int dragMode = -1; // 0=TL, 1=TR, 2=BL, 3=BR, 4=MOVE
+    final Matrix pathMatrix = new Matrix();
+    final Matrix shaderMatrix = new Matrix();
+    final Path scratchPath = new Path();
+
+    Stroke activeStroke;
+    float strokeStartX, strokeStartY, strokeTravelPx;
+    int dragMode = -1; // 0=TL, 1=TR, 2=BL, 3=BR, 4=MOVE, 5=PAN
     float lastX, lastY;
+    boolean pinching;
+    float prevSpan, prevFocusX, prevFocusY;
 
     EditorCanvas(Context c) {
       super(c);
       drawPaint.setStyle(Paint.Style.STROKE);
       drawPaint.setStrokeCap(Paint.Cap.ROUND);
       drawPaint.setStrokeJoin(Paint.Join.ROUND);
+      mosaicPaint.setFilterBitmap(false);
+      mosaicPaint.setStyle(Paint.Style.STROKE);
+      mosaicPaint.setStrokeCap(Paint.Cap.ROUND);
+      mosaicPaint.setStrokeJoin(Paint.Join.ROUND);
       dimPaint.setColor(m.dark ? 0x99000000 : 0x70000000);
       boxPaint.setStyle(Paint.Style.STROKE);
       boxPaint.setStrokeWidth(m.dp(2.5f));
@@ -1173,35 +1459,105 @@ final class PhotoEditor {
       gridPaint.setColor(0x55ffffff);
     }
 
-    @Override
-    protected void onDraw(Canvas canvas) {
+    private void clampPan(int vw, int vh, float zw, float zh) {
+      if (viewZoom <= 1.005f) {
+        viewZoom = 1f;
+        viewPanX = 0f;
+        viewPanY = 0f;
+        return;
+      }
+      float maxPanX = Math.max((zw - baseRect.width()) / 2f, (zw - vw) / 2f + m.dp(24));
+      float maxPanY = Math.max((zh - baseRect.height()) / 2f, (zh - vh) / 2f + m.dp(24));
+      viewPanX = Math.max(-maxPanX, Math.min(maxPanX, viewPanX));
+      viewPanY = Math.max(-maxPanY, Math.min(maxPanY, viewPanY));
+    }
+
+    private void updateBounds() {
       if (source == null || source.isRecycled()) return;
       int vw = getWidth(), vh = getHeight();
+      if (vw <= 0 || vh <= 0) return;
       int pad = m.dp(18);
       boolean swapped = rotation == 90 || rotation == 270;
       float iw = swapped ? source.getHeight() : source.getWidth();
       float ih = swapped ? source.getWidth() : source.getHeight();
       float scale = Math.min((vw - pad * 2f) / iw, (vh - pad * 2f) / ih);
-      float dw = iw * scale, dh = ih * scale;
-      float left = (vw - dw) / 2f, top = (vh - dh) / 2f;
-      imageRect.set(left, top, left + dw, top + dh);
+      float bw = iw * scale, bh = ih * scale;
+      baseRect.set((vw - bw) / 2f, (vh - bh) / 2f, (vw + bw) / 2f, (vh + bh) / 2f);
+
+      float zw = bw * viewZoom, zh = bh * viewZoom;
+      clampPan(vw, vh, zw, zh);
+      zw = bw * viewZoom;
+      zh = bh * viewZoom;
+      float left = (vw - zw) / 2f + viewPanX;
+      float top = (vh - zh) / 2f + viewPanY;
+      imageRect.set(left, top, left + zw, top + zh);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+      if (source == null || source.isRecycled()) return;
+      updateBounds();
+      if (imageRect.width() <= 0 || imageRect.height() <= 0) return;
+
+      boolean swapped = rotation == 90 || rotation == 270;
+      float iw = swapped ? source.getHeight() : source.getWidth();
+      float liveScale = imageRect.width() / Math.max(1f, iw);
 
       canvas.save();
       canvas.clipRect(imageRect);
-      canvas.translate(vw / 2f, vh / 2f);
+      canvas.translate(imageRect.centerX(), imageRect.centerY());
       canvas.scale((flipX ? -1f : 1f) * cropScale, (flipY ? -1f : 1f) * cropScale);
       canvas.rotate(rotation);
-      float rawW = source.getWidth() * scale;
-      float rawH = source.getHeight() * scale;
+      float rawW = source.getWidth() * liveScale;
+      float rawH = source.getHeight() * liveScale;
       imgPaint.setColorFilter(new ColorMatrixColorFilter(buildColorMatrix()));
       canvas.drawBitmap(
           source, null, new RectF(-rawW / 2f, -rawH / 2f, rawW / 2f, rawH / 2f), imgPaint);
       canvas.restore();
 
-      for (Stroke st : strokes) {
-        drawPaint.setColor(st.color);
-        drawPaint.setStrokeWidth(st.width);
-        canvas.drawPath(st.path, drawPaint);
+      // Strictly clip all pen and mosaic strokes to imageRect so nothing ever bleeds out of bounds.
+      if (!strokes.isEmpty()) {
+        boolean hasMosaic = false;
+        for (Stroke st : strokes) {
+          if (st.mosaic) {
+            hasMosaic = true;
+            break;
+          }
+        }
+        Bitmap mosaicBmp = hasMosaic ? ensureMosaicBitmap() : null;
+        if (mosaicBmp != null) {
+          BitmapShader shader =
+              new BitmapShader(mosaicBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+          shaderMatrix.reset();
+          shaderMatrix.postScale(
+              imageRect.width() / Math.max(1f, mosaicBmp.getWidth()),
+              imageRect.height() / Math.max(1f, mosaicBmp.getHeight()));
+          shaderMatrix.postTranslate(imageRect.left, imageRect.top);
+          shader.setLocalMatrix(shaderMatrix);
+          mosaicPaint.setShader(shader);
+        }
+
+        pathMatrix.reset();
+        pathMatrix.postScale(imageRect.width(), imageRect.height());
+        pathMatrix.postTranslate(imageRect.left, imageRect.top);
+        float minEdge = Math.min(imageRect.width(), imageRect.height());
+
+        canvas.save();
+        canvas.clipRect(imageRect);
+        for (Stroke st : strokes) {
+          scratchPath.set(st.normPath);
+          scratchPath.transform(pathMatrix);
+          float pxWidth = Math.max(1f, st.normWidth * minEdge);
+          if (st.mosaic && mosaicBmp != null) {
+            mosaicPaint.setStrokeWidth(pxWidth);
+            canvas.drawPath(scratchPath, mosaicPaint);
+          } else {
+            drawPaint.setColor(st.color);
+            drawPaint.setStrokeWidth(pxWidth);
+            canvas.drawPath(scratchPath, drawPaint);
+          }
+        }
+        canvas.restore();
       }
 
       if (tab == 0) {
@@ -1211,12 +1567,15 @@ final class PhotoEditor {
         float cb = imageRect.top + cropNorm.bottom * imageRect.height();
         float crRadius = m.dp(14);
 
+        canvas.save();
+        canvas.clipRect(imageRect);
         canvas.drawRect(imageRect.left, imageRect.top, imageRect.right, ct, dimPaint);
         canvas.drawRect(imageRect.left, cb, imageRect.right, imageRect.bottom, dimPaint);
         canvas.drawRect(imageRect.left, ct, cl, cb, dimPaint);
         canvas.drawRect(cr, ct, imageRect.right, cb, dimPaint);
+        canvas.restore();
 
-        if (showCropScaleSlider || dragMode >= 0) {
+        if (showCropScaleSlider || dragMode >= 0 || pinching) {
           float gw = (cr - cl) / 3f, gh = (cb - ct) / 3f;
           canvas.drawLine(cl + gw, ct, cl + gw, cb, gridPaint);
           canvas.drawLine(cl + gw * 2, ct, cl + gw * 2, cb, gridPaint);
@@ -1244,35 +1603,132 @@ final class PhotoEditor {
       }
     }
 
+    private float fingerSpan(MotionEvent e) {
+      return (float) Math.hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0));
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-      if (tab == 1 && drawEnabled) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-          activePath = new Path();
-          activePath.moveTo(e.getX(), e.getY());
-          strokes.add(new Stroke(activePath, drawColor, drawStroke));
-          invalidate();
-          return true;
-        }
-        if (e.getActionMasked() == MotionEvent.ACTION_MOVE && activePath != null) {
-          activePath.lineTo(e.getX(), e.getY());
-          invalidate();
-          return true;
-        }
-        if (e.getActionMasked() == MotionEvent.ACTION_UP
-            || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-          activePath = null;
+      updateBounds();
+      if (imageRect.width() <= 0 || imageRect.height() <= 0) return super.onTouchEvent(e);
+      int action = e.getActionMasked();
+
+      // Two-finger pinch-to-zoom & pan while cropping or drawing (or inspecting any tab)
+      if (action == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() >= 2) {
+        if (activeStroke != null && strokeTravelPx < m.dp(12)) {
+          strokes.remove(activeStroke);
           rebuildDrawSubRow();
+        }
+        activeStroke = null;
+        dragMode = -1;
+        pinching = true;
+        prevSpan = Math.max(m.dp(16), fingerSpan(e));
+        prevFocusX = (e.getX(0) + e.getX(1)) / 2f;
+        prevFocusY = (e.getY(0) + e.getY(1)) / 2f;
+        getParent().requestDisallowInterceptTouchEvent(true);
+        invalidate();
+        return true;
+      }
+
+      if (pinching) {
+        if (action == MotionEvent.ACTION_MOVE && e.getPointerCount() >= 2) {
+          float span = Math.max(m.dp(16), fingerSpan(e));
+          float fx = (e.getX(0) + e.getX(1)) / 2f;
+          float fy = (e.getY(0) + e.getY(1)) / 2f;
+          float nextZoom = Math.max(1f, Math.min(6f, viewZoom * (span / prevSpan)));
+          float ratio = nextZoom / Math.max(0.01f, viewZoom);
+          float cx = getWidth() / 2f, cy = getHeight() / 2f;
+          viewPanX = (fx - cx) - (prevFocusX - cx - viewPanX) * ratio;
+          viewPanY = (fy - cy) - (prevFocusY - cy - viewPanY) * ratio;
+          viewZoom = nextZoom;
+          prevSpan = span;
+          prevFocusX = fx;
+          prevFocusY = fy;
+          invalidate();
           return true;
+        }
+        if (action == MotionEvent.ACTION_POINTER_UP && e.getPointerCount() > 2) {
+          prevSpan = Math.max(m.dp(16), fingerSpan(e));
+          prevFocusX = (e.getX(0) + e.getX(1)) / 2f;
+          prevFocusY = (e.getY(0) + e.getY(1)) / 2f;
+          return true;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+          pinching = false;
+          getParent().requestDisallowInterceptTouchEvent(false);
+          invalidate();
         }
         return true;
       }
-      if (tab == 0 && imageRect.width() > 0 && imageRect.height() > 0) {
+
+      if (tab == 1) {
+        if (drawEnabled) {
+          if (action == MotionEvent.ACTION_DOWN) {
+            // Strictly reject strokes starting outside the media canvas
+            if (!imageRect.contains(e.getX(), e.getY())) return false;
+            getParent().requestDisallowInterceptTouchEvent(true);
+            float nx = (e.getX() - imageRect.left) / imageRect.width();
+            float ny = (e.getY() - imageRect.top) / imageRect.height();
+            Path np = new Path();
+            np.moveTo(nx, ny);
+            float baseMin = Math.max(1f, Math.min(baseRect.width(), baseRect.height()));
+            activeStroke = new Stroke(np, drawColor, drawStroke / baseMin, mosaicMode);
+            strokeStartX = e.getX();
+            strokeStartY = e.getY();
+            strokeTravelPx = 0f;
+            strokes.add(activeStroke);
+            invalidate();
+            return true;
+          }
+          if (action == MotionEvent.ACTION_MOVE && activeStroke != null) {
+            float cx = Math.max(imageRect.left, Math.min(imageRect.right, e.getX()));
+            float cy = Math.max(imageRect.top, Math.min(imageRect.bottom, e.getY()));
+            float nx = (cx - imageRect.left) / imageRect.width();
+            float ny = (cy - imageRect.top) / imageRect.height();
+            activeStroke.normPath.lineTo(nx, ny);
+            strokeTravelPx =
+                Math.max(
+                    strokeTravelPx,
+                    (float) Math.hypot(e.getX() - strokeStartX, e.getY() - strokeStartY));
+            invalidate();
+            return true;
+          }
+          if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            activeStroke = null;
+            getParent().requestDisallowInterceptTouchEvent(false);
+            rebuildDrawSubRow();
+            return true;
+          }
+          return activeStroke != null;
+        } else if (viewZoom > 1.01f) {
+          // Single-finger pan when drawing toggle is turned off while zoomed in
+          if (action == MotionEvent.ACTION_DOWN) {
+            dragMode = 5;
+            lastX = e.getX();
+            lastY = e.getY();
+            return true;
+          }
+          if (action == MotionEvent.ACTION_MOVE && dragMode == 5) {
+            viewPanX += e.getX() - lastX;
+            viewPanY += e.getY() - lastY;
+            lastX = e.getX();
+            lastY = e.getY();
+            invalidate();
+            return true;
+          }
+          if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            dragMode = -1;
+            return true;
+          }
+        }
+      }
+
+      if (tab == 0) {
         float x = Math.max(imageRect.left, Math.min(imageRect.right, e.getX()));
         float y = Math.max(imageRect.top, Math.min(imageRect.bottom, e.getY()));
         float nx = (x - imageRect.left) / imageRect.width();
         float ny = (y - imageRect.top) / imageRect.height();
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+        if (action == MotionEvent.ACTION_DOWN) {
           float cl = imageRect.left + cropNorm.left * imageRect.width();
           float ct = imageRect.top + cropNorm.top * imageRect.height();
           float cr = imageRect.left + cropNorm.right * imageRect.width();
@@ -1296,7 +1752,7 @@ final class PhotoEditor {
           invalidate();
           return true;
         }
-        if (e.getActionMasked() == MotionEvent.ACTION_MOVE && dragMode >= 0) {
+        if (action == MotionEvent.ACTION_MOVE && dragMode >= 0) {
           float minSize = 0.12f;
           if (dragMode == 0) {
             cropNorm.left = Math.min(cropNorm.right - minSize, nx);
@@ -1310,7 +1766,7 @@ final class PhotoEditor {
           } else if (dragMode == 3) {
             cropNorm.right = Math.max(cropNorm.left + minSize, nx);
             cropNorm.bottom = Math.max(cropNorm.top + minSize, ny);
-          } else {
+          } else if (dragMode == 4) {
             float dx = nx - lastX;
             float dy = ny - lastY;
             float w = cropNorm.width();
@@ -1324,8 +1780,7 @@ final class PhotoEditor {
           invalidate();
           return true;
         }
-        if (e.getActionMasked() == MotionEvent.ACTION_UP
-            || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
           dragMode = -1;
           invalidate();
           return true;

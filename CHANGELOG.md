@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.0.5](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.5) · 2026-12-30
+
+### Photo & Video Editor fixes & new tools (#99)
+
+- **Strict media-bounds drawing & clipping (#99):** Restricted drawing and crop overlays in both the Photo Editor and Video Editor strictly to the displayed media bounds so strokes cannot start or bleed into letterbox margins outside the image or video frame.
+- **Fixed Video Editor `Crop` tab alignment (#99):** Removed `CENTER_HORIZONTAL` layout gravity inside the scrollable mode-tab strip so the leftmost **Crop** button is never clipped off-screen when tabs overflow narrow portrait screens.
+- **Mosaic / Pixelate censor brush (#99):** Added a **Mosaic brush** tool alongside the Pen under **Draw** in both the Photo Editor and Video Editor (with live pixelated preview and full-resolution mosaic block export for both photos and SDR H.264 videos).
+- **Unsaved changes confirmation popup (#99):** Pressing Back or Close after making edits now prompts before leaving, with **Cancel** (stay in editor) and a red-highlighted **Discard changes** button.
+- **Pinch-to-zoom while cropping & drawing (#99):** Added smooth two-finger focal-point pinch-to-zoom (`1×–6×`) and two-finger panning on the **Crop** and **Draw** canvases, automatically discarding accidental pre-pinch single-finger taps.
+
 ## [3.0.4](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.4) · 2026-12-30
 
 ### Private Secure Folder moves & viewer, SDR video transforms, audio tags, and player & gallery polish
