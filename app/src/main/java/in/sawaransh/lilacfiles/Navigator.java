@@ -408,67 +408,75 @@ final class Navigator {
 
     ((View) b.getParent()).setLayoutParams(lp);
     SidebarLayout layout = new SidebarLayout(m);
+    FolderOrder headings = layout.drag(null, SidebarLayout.ORDER, layout.order);
     for (int sec : layout.order) {
       if (!layout.shows(sec)) continue;
+      int start = b.getChildCount();
       if (sec == SidebarLayout.STORAGE) {
         int sMask = layout.storageMask();
         boolean hasSources = (sMask & 2) != 0 && !FolderOrder.sources(m).isEmpty();
         if ((sMask & 1) == 0 && !hasSources && (sMask & 4) == 0) continue;
         m.hint(b, "Storage");
-        if ((sMask & 1) != 0) m.option(b, ic_storage, m.title(m.root), () -> m.openDir(m.root));
-        if ((sMask & 2) != 0) m.providers.shortcuts(b, Providers.Surface.DRAWER);
-        if ((sMask & 4) != 0)
+        FolderOrder storage = new FolderOrder(m, null);
+        if ((sMask & 1) != 0) {
+          m.option(b, ic_storage, m.title(m.root), () -> m.openDir(m.root));
+          storage.add(b.getChildAt(b.getChildCount() - 1), FolderOrder.INTERNAL, null);
+        }
+        if ((sMask & 2) != 0) m.providers.shortcuts(b, Providers.Surface.DRAWER, storage);
+        if ((sMask & 4) != 0) {
           m.option(b, ic_cloud, "Other storage & cloud", m.providers::locations);
+          storage.add(b.getChildAt(b.getChildCount() - 1), FolderOrder.MANAGE, null);
+        }
+        storage.storage(b);
       } else if (sec == SidebarLayout.BOOKMARKS) {
         List<File> bookmarks = layout.starredFolders();
         if (bookmarks.isEmpty()) continue;
         if (layout.bookmarkHeader()) m.hint(b, "Starred folders");
+        else m.gap(b, 1);
+        FolderOrder drag = layout.bookmarks(null);
         for (File f : bookmarks) {
           Shortcut shortcut = Shortcut.bookmark(m, f);
           m.option(b, shortcut.icon(), shortcut.name(), () -> m.openDir(f));
-          shortcut.bind(b.getChildAt(b.getChildCount() - 1), false);
+          drag.add(b.getChildAt(b.getChildCount() - 1), f.getPath(), () -> shortcut.edit(false));
         }
       } else if (sec == SidebarLayout.QUICK) {
         int qMask = layout.quickMask();
         if ((qMask & 127) == 0) continue;
         m.hint(b, "Quick access");
-        for (int i = 0; i < 7; i++) {
-          int n = i;
+        List<Integer> ids = layout.quickOrder();
+        FolderOrder drag = layout.drag(null, SidebarLayout.QUICK_ORDER, ids);
+        for (int n : ids) {
           if ((qMask & (1 << n)) == 0) continue;
           m.option(b, QuickAccess.icon(m, n), QuickAccess.labels[n], () -> QuickAccess.open(m, n));
           if (n > 0 && n < QuickAccess.paths.length) {
             View row = b.getChildAt(b.getChildCount() - 1);
-            row.setOnLongClickListener(
-                v -> {
-                  Shortcut.quick(m, n)
-                      .editIcon(
-                          () -> {
-                            m.homeOptions = 0;
-                            m.side.bind();
-                            if (m.dialog != null && m.dialog.isShowing()) {
-                              m.close();
-                              drawer();
-                            }
-                          });
-                  return true;
-                });
-          }
+            drag.add(row, Integer.toString(n), () -> Shortcut.quick(m, n).editIcon(() -> {
+              m.homeOptions = 0;
+              m.side.bind();
+              if (m.dialog != null && m.dialog.isShowing()) {
+                m.close();
+                drawer();
+              }
+            }));
+          } else drag.last(b, n);
         }
       } else if (sec == SidebarLayout.CATEGORIES) {
         int cMask = layout.categoriesMask();
         if (cMask == 0) continue;
         m.hint(b, "Categories");
-        for (int i = 0; i < m.kinds.length; i++) {
-          int n = i;
-          if ((cMask & (1 << n)) != 0)
-            m.option(
-                b,
-                m.symbols[n],
-                m.kinds[n],
-                () -> {
-                  m.category = n;
-                  m.go(4);
-                });
+        List<Integer> ids = layout.categoryOrder();
+        FolderOrder drag = layout.drag(null, SidebarLayout.CAT_ORDER, ids);
+        for (int n : ids) {
+          if ((cMask & (1 << n)) == 0) continue;
+          m.option(
+              b,
+              m.symbols[n],
+              m.kinds[n],
+              () -> {
+                m.category = n;
+                m.go(4);
+              });
+          drag.last(b, n);
         }
       } else if (sec == SidebarLayout.LIBRARY) {
         int lMask = layout.libraryMask();
@@ -477,6 +485,7 @@ final class Navigator {
         for (int id : lOrder) if ((lMask & (1 << id)) != 0) any = true;
         if (!any) continue;
         m.hint(b, "Library");
+        FolderOrder drag = layout.drag(null, SidebarLayout.LIB_ORDER, lOrder);
         for (int id : lOrder) {
           if ((lMask & (1 << id)) == 0) continue;
           int entryId = id;
@@ -485,6 +494,7 @@ final class Navigator {
               entryId == 1 ? ic_star : SidebarLayout.LIBRARY_ICONS[entryId],
               SidebarLayout.LIBRARY_LABELS[entryId],
               () -> layout.openLibrary(entryId));
+          drag.last(b, id);
         }
       } else if (sec == SidebarLayout.TOOLS) {
         int tMask = layout.toolsMask();
@@ -494,6 +504,7 @@ final class Navigator {
           if (layout.toolAvailable(id) && (tMask & (1 << id)) != 0) any = true;
         if (!any) continue;
         m.hint(b, "Tools");
+        FolderOrder drag = layout.drag(null, SidebarLayout.TOOLS_ORDER, tOrder);
         for (int id : tOrder) {
           if (!layout.toolAvailable(id) || (tMask & (1 << id)) == 0) continue;
           int toolId = id;
@@ -502,6 +513,7 @@ final class Navigator {
               SidebarLayout.TOOLS_ICONS[toolId],
               SidebarLayout.TOOLS_LABELS[toolId],
               () -> layout.openTool(toolId));
+          drag.last(b, id);
         }
       } else if (sec == SidebarLayout.HISTORY) {
         int lim = layout.historyLimit();
@@ -514,8 +526,13 @@ final class Navigator {
         }
         if (visited.isEmpty()) continue;
         m.hint(b, "Visited folders");
-        for (File f : visited) m.option(b, ic_schedule, m.title(f), () -> m.openDir(f));
+        FolderOrder drag = layout.history(null, visited);
+        for (File f : visited) {
+          m.option(b, ic_schedule, m.title(f), () -> m.openDir(f));
+          drag.add(b.getChildAt(b.getChildCount() - 1), f.getPath(), null);
+        }
       }
+      headings.heading(b, start, sec);
     }
   }
 

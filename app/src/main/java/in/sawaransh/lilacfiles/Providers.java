@@ -70,9 +70,12 @@ final class Providers {
   }
 
   void shortcuts(LinearLayout b, Surface surface) {
+    shortcuts(b, surface, new FolderOrder(m, null));
+  }
+
+  void shortcuts(LinearLayout b, Surface surface, FolderOrder order) {
     boolean manage = surface == Surface.MANAGE;
     boolean reorder = manage || surface == Surface.DRAWER;
-    FolderOrder order = new FolderOrder(m, null);
     for (FolderOrder.Source source : FolderOrder.sources(m)) {
       if (source.drive != null) {
         Volumes.Drive drive = source.drive;
@@ -84,7 +87,7 @@ final class Providers {
           row.setContentDescription(shortcut.name());
           order.add(row, source, () -> shortcut.edit(manage));
         }
-        m.gap(b, 6);
+        if (surface != Surface.DRAWER) m.gap(b, 6);
         continue;
       }
       UriPermission grant = source.grant;
@@ -134,7 +137,7 @@ final class Providers {
                         m.toast(m.error(e));
                       }
                     }));
-      m.gap(b, 6);
+      if (surface != Surface.DRAWER) m.gap(b, 6);
     }
   }
 

@@ -30,6 +30,7 @@ public class MusicService extends Service {
   Song song;
   List<File> queue = Collections.emptyList();
   int duration, repeat, pendingStartAt;
+  float rate = 1f;
   private int pendingSeek = -1;
   boolean ready, playing, resume, want, closing;
   final Runnable timeout = this::end;
@@ -128,7 +129,7 @@ public class MusicService extends Service {
       pendingStartAt = startAt;
       File file = new File(path);
       queue = Collections.singletonList(file);
-      load(file);
+      load(new Song(file), intent.getFloatExtra("videoRate", 1f));
     } else if (song == null || intent == null || intent.getAction() == null) end();
     else
       switch (intent.getAction()) {
@@ -152,6 +153,12 @@ public class MusicService extends Service {
   }
 
   void load(Song track) {
+    load(track, 1f);
+  }
+
+  private void load(Song track, float requestedRate) {
+    rate = track.file != null && Disk.fileKind(track.file) == 1
+        && requestedRate >= .5f && requestedRate <= 2f ? requestedRate : 1f;
     File file = track.file;
     cancelLookups();
     if (reading != null) reading.cancel(true);
@@ -369,6 +376,14 @@ public class MusicService extends Service {
     }
     player.setVolume(1, 1);
     player.start();
+    if (rate != 1f) {
+      try {
+        player.setPlaybackParams(player.getPlaybackParams().setSpeed(rate));
+      } catch (RuntimeException unsupported) {
+        rate = 1f;
+        Toast.makeText(this, "Playback speed unavailable", Toast.LENGTH_SHORT).show();
+      }
+    }
     playing = true;
     publish();
   }
@@ -398,7 +413,7 @@ public class MusicService extends Service {
                     ? PlaybackState.STATE_BUFFERING
                     : playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
                 ms,
-                playing ? 1 : 0)
+                playing ? rate : 0f)
             .build());
   }
 

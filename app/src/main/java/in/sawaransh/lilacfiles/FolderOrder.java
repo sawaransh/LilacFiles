@@ -6,8 +6,9 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 
-/** Move connected shortcuts without changing grants, file paths or the open folder. */
+/** Shared long-press drag for shortcuts, sidebar items and whole sections. */
 final class FolderOrder implements View.OnTouchListener, Runnable {
+  static final String INTERNAL = "internal", MANAGE = "manage";
   static final String KEY = "connectedFolderOrder";
 
   static final class Source {
@@ -30,7 +31,7 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
       if (grant.isReadPermission() && DocumentsContract.isTreeUri(grant.getUri()))
         result.add(new Source(null, grant));
     List<String> order = Arrays.asList(m.prefs.getString(KEY, "").split("\n"));
-    boolean legacy = order.stream().noneMatch(key -> key.startsWith("drive:"));
+    boolean legacy = order.stream().noneMatch(key -> key.startsWith("drive:") || key.equals(INTERNAL));
     result.sort(
         Comparator.comparingInt(
             source -> {
@@ -51,6 +52,9 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
   final SidePanel panel;
   final List<View> rows = new ArrayList<>();
   final List<String> keys = new ArrayList<>();
+  java.util.function.Consumer<List<String>> save;
+  boolean sections;
+  final Map<View, List<View>> blocks = new HashMap<>();
   View held;
   ScrollView scroll;
   int from, to, step, gap, initialScroll;
@@ -66,15 +70,77 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
     this.panel = panel;
   }
 
+  // Storage management and the sidebar share one order. Keep hidden rows and
+  // disconnected drives in their slots while moving only the visible entries.
+  private static List<String> storageOrder(Main m) {
+    List<String> all = new ArrayList<>();
+    for (String key : m.prefs.getString(KEY, "").split("\n"))
+      if (!key.isEmpty() && !all.contains(key)) all.add(key);
+    return all;
+  }
+
+  static void resetStorageActions(Main m, android.content.SharedPreferences.Editor edit) {
+    List<String> all = storageOrder(m);
+    all.remove(INTERNAL);
+    all.remove(MANAGE);
+    edit.putString(KEY, String.join("\n", all));
+  }
+
+  private List<String> withStorageActions() {
+    List<String> all = storageOrder(m);
+    if (!all.contains(INTERNAL)) all.add(0, INTERNAL);
+    if (!all.contains(MANAGE)) all.add(MANAGE);
+    for (String key : keys) if (!all.contains(key))
+      all.add(all.get(all.size() - 1).equals(MANAGE) ? all.size() - 1 : all.size(), key);
+    return all;
+  }
+
+  void storage(LinearLayout parent) {
+    if (rows.isEmpty()) return;
+    int start = parent.indexOfChild(rows.get(0)), index = 0;
+    for (String key : withStorageActions()) {
+      int old = keys.indexOf(key);
+      if (old < 0) continue;
+      if (old != index) {
+        keys.add(index, keys.remove(old));
+        View v = rows.remove(old);
+        rows.add(index, v);
+        parent.removeView(v);
+        parent.addView(v, start + index);
+      }
+      index++;
+    }
+  }
+
+  void heading(LinearLayout parent, int start, int section) {
+    if (start >= parent.getChildCount()) return;
+    View header = parent.getChildAt(start);
+    String key = Integer.toString(section);
+    if (header instanceof TextView) add(header, key, null);
+    else {
+      // Headerless bookmarks still travel as an independent section.
+      rows.add(header);
+      keys.add(key);
+    }
+  }
+
+  void last(LinearLayout parent, int id) {
+    add(parent.getChildAt(parent.getChildCount() - 1), Integer.toString(id), null);
+  }
+
   void add(View row, Source source, Runnable editor) {
+    add(row, source.key, editor);
+  }
+
+  void add(View row, String key, Runnable editor) {
     rows.add(row);
-    keys.add(source.key);
+    keys.add(key);
     row.setOnTouchListener(this);
     row.setOnLongClickListener(
         v -> {
           if (held != null) return true;
           if (pressed != v) {
-            editor.run();
+            if (editor != null) editor.run();
             return true;
           }
           edit = editor;
@@ -97,8 +163,19 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
               && m.providers.current.pendingTree != null) m.providers.current.back();
           held = v;
           from = to = rows.indexOf(v);
-          gap = rows.size() > 1 ? rows.get(1).getTop() - rows.get(0).getBottom() : 0;
-          step = v.getHeight() + gap;
+          if (sections) {
+            // Collect at gesture start so recent item drags are reflected in the block.
+            LinearLayout parent = (LinearLayout) v.getParent();
+            for (int i = 0; i < rows.size(); i++) {
+              View header = rows.get(i);
+              int end = i + 1 == rows.size() ? parent.getChildCount() : parent.indexOfChild(rows.get(i + 1));
+              List<View> block = new ArrayList<>();
+              for (int j = parent.indexOfChild(header); j < end; j++) block.add(parent.getChildAt(j));
+              blocks.put(header, block);
+            }
+          }
+          gap = !sections && rows.size() > 1 ? rows.get(1).getTop() - rows.get(0).getBottom() : 0;
+          step = height(v) + gap;
           scroll = null;
           for (ViewParent p = v.getParent(); p != null; p = p.getParent())
             if (p instanceof ScrollView) {
@@ -158,11 +235,13 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
     float delta = finger - down + (scroll == null ? 0 : scroll.getScrollY() - initialScroll);
     // Drive rows include a second line, so use actual bounds for each drop slot.
     int min = rows.get(0).getTop() - held.getTop();
-    int max = rows.get(rows.size() - 1).getBottom() - held.getBottom();
-    held.setTranslationY(Math.max(min, Math.min(max, delta)));
+    View last = rows.get(rows.size() - 1);
+    int max = last.getTop() + height(last) - held.getTop() - height(held);
+    float translation = Math.max(min, Math.min(max, delta));
+    for (View v : block(held)) v.setTranslationY(translation);
     int target = from;
     if (delta > 0) {
-      while (target + 1 < rows.size() && held.getY() + held.getHeight() > center(target + 1))
+      while (target + 1 < rows.size() && held.getY() + height(held) > center(target + 1))
         target++;
     } else {
       while (target > 0 && held.getY() < center(target - 1)) target--;
@@ -172,7 +251,7 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
       for (int i = 0; i < rows.size(); i++) {
         if (i == from) continue;
         int shift = i > from && i <= to ? -step : i < from && i >= to ? step : 0;
-        move(rows.get(i), shift);
+        for (View v : block(rows.get(i))) move(v, shift);
       }
     }
     if (scroll == null) return;
@@ -190,9 +269,19 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
     }
   }
 
+  private List<View> block(View row) {
+    return sections ? blocks.get(row) : Collections.singletonList(row);
+  }
+
+  private int height(View row) {
+    if (!sections) return row.getHeight();
+    List<View> views = blocks.get(row);
+    return views.get(views.size() - 1).getBottom() - row.getTop();
+  }
+
   private float center(int i) {
     View row = rows.get(i);
-    return row.getTop() + row.getHeight() / 2f;
+    return row.getTop() + height(row) / 2f;
   }
 
   void move(View row, float y) {
@@ -222,10 +311,15 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
     edit = null;
     if (changed) {
       keys.add(to, keys.remove(from));
-      m.prefs.edit().putString(KEY, String.join("\n", keys)).apply();
-      m.providers.revision++;
+      if (save != null) save.accept(keys);
+      else {
+        List<String> full = withStorageActions();
+        SidebarLayout.merge(full, keys);
+        m.prefs.edit().putString(KEY, String.join("\n", full)).apply();
+        m.providers.revision++;
+      }
     }
-    if (!changed) for (View v : rows) move(v, 0);
+    if (!changed) for (View r : rows) for (View v : block(r)) move(v, 0);
     if (!commit && !row.isAttachedToWindow()) return;
     final int source = from, dest = to;
     m.ui.post(
@@ -244,16 +338,17 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
             LinearLayout parent = (LinearLayout) row.getParent();
             int start = parent.indexOfChild(rows.get(0));
             int top = rows.get(0).getTop();
-            int stride = parent.indexOfChild(rows.get(1)) - start;
-            for (View v : rows) {
+            int stride = sections ? 1 : parent.indexOfChild(rows.get(1)) - start;
+            for (View r : rows) for (View v : block(r)) {
               v.animate().cancel();
               v.setTranslationY(v.getTop() + v.getTranslationY());
               parent.removeView(v);
             }
             rows.add(dest, rows.remove(source));
-            for (int i = 0; i < rows.size(); i++) {
-              View v = rows.get(i);
-              parent.addView(v, start + i * stride);
+            int slot = start;
+            for (View r : rows) for (View v : block(r)) {
+              parent.addView(v, slot);
+              slot += stride;
               v.setTranslationY(v.getTranslationY() - top);
               top += v.getHeight() + gap;
               move(v, 0);
@@ -269,7 +364,7 @@ final class FolderOrder implements View.OnTouchListener, Runnable {
                   if (panel.connected != null && m.providers.current != null)
                     m.providers.current.configure();
                 }
-                if (changed) m.refreshConnectedRows();
+                if (changed && save == null) m.refreshConnectedRows();
                 if (panel != m.side) m.side.bind();
               },
               Motion.enabled() ? 170 : 0);

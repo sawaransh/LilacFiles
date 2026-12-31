@@ -131,7 +131,43 @@ final class MusicPlayer {
       return;
     }
     requested = false;
+    View source = player != null && m.dialog == player.owner ? player.page : mini;
+    Bitmap snapshot = null;
+    int[] origin = new int[2];
+    if (Motion.enabled() && source != null && source.isShown()
+        && source.getWidth() > 0 && source.getHeight() > 0) {
+      source.getLocationOnScreen(origin);
+      try {
+        float scale = Math.min(1f, 960f / Math.max(source.getWidth(), source.getHeight()));
+        snapshot = Bitmap.createBitmap(Math.max(1, Math.round(source.getWidth() * scale)),
+            Math.max(1, Math.round(source.getHeight() * scale)), Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(snapshot);
+        canvas.scale(scale, scale);
+        source.draw(canvas);
+      } catch (RuntimeException | OutOfMemoryError unavailable) {
+        snapshot = null;
+      }
+    }
+    int width = source == null ? 0 : source.getWidth();
+    int height = source == null ? 0 : source.getHeight();
     m.openBuiltIn(file, null);
+    if (snapshot == null || !(m.dialog instanceof MediaStage)) return;
+    FrameLayout root = ((MediaStage) m.dialog).root;
+    ImageView overlay = new ImageView(m);
+    overlay.setScaleType(ImageView.ScaleType.FIT_XY);
+    overlay.setImageBitmap(snapshot);
+    root.addView(overlay, new FrameLayout.LayoutParams(width, height));
+    root.post(() -> {
+      if (!root.isAttachedToWindow()) return;
+      int[] location = new int[2];
+      root.getLocationOnScreen(location);
+      overlay.setX(origin[0] - location[0]);
+      overlay.setY(origin[1] - location[1]);
+      float target = height < root.getHeight() / 2 ? 1.08f : .96f;
+      overlay.animate().alpha(0).scaleX(target).scaleY(target)
+          .y(overlay.getY() - m.dp(18)).setDuration(245).setInterpolator(Motion.EASE)
+          .withEndAction(() -> root.removeView(overlay)).start();
+    });
   }
 
   void mount() {

@@ -1,0 +1,4 @@
+- Hold and drag sidebar headings to move entire sections, or drag individual items within a section. Your layout stays in place across restarts.
+- Hold a folder without dragging to edit its shortcut.
+- Keep your chosen video speed when switching to background audio and back.
+- Return to video with a smoother transition from the mini-player or full audio player.

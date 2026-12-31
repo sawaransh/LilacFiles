@@ -5608,6 +5608,82 @@ public class RunTest {
   }
 
   @Test
+  public void videoRateSentToBackgroundService() throws Exception {
+    Main m = start();
+    File clip = new File(m.root, "Rate.mp4");
+    Assert.assertTrue(clip.createNewFile());
+    m.open(clip);
+    Movie movie = ((MediaStage) m.dialog).movie;
+    movie.rate = 1.75f;
+    movie.playAsBackgroundAudio();
+    android.content.Intent intent = Shadows.shadowOf(m).getNextStartedService();
+    Assert.assertEquals(1.75f, intent.getFloatExtra("videoRate", 1f), 0f);
+    var owner = Robolectric.buildService(MusicService.class).create();
+    try {
+      MusicService audio = owner.get();
+      audio.onStartCommand(intent, 0, 1);
+      Assert.assertEquals(1.75f, audio.rate, 0f);
+      audio.load(new File(m.root, "Other.mp3"));
+      Assert.assertEquals(1f, audio.rate, 0f);
+    } finally {
+      owner.destroy();
+    }
+  }
+
+  @Test
+  public void sidebarDragDrawer() throws Exception {
+    checkSidebarDrag();
+  }
+
+  @Test
+  @Config(qualifiers = "w892dp-h412dp-land-420dpi", sdk = 37)
+  public void sidebarDragRail() throws Exception {
+    checkSidebarDrag();
+  }
+
+  View sidebarForDrag(Main m) {
+    if (m.side.wide()) m.side.bind();
+    else m.navx.drawer();
+    idle();
+    return m.side.wide() ? m.side.links : m.dialog.getWindow().getDecorView();
+  }
+
+  void checkSidebarDrag() throws Exception {
+    Main m = start();
+    m.prefs.edit().putInt(SidebarLayout.VISIBLE, 63).putBoolean("sideExpanded", true)
+        .putInt(SidebarLayout.QUICK_MASK, 11).putInt(SidebarLayout.CAT_MASK, 7).apply();
+    File alpha = new File(m.root, "Alpha"), beta = new File(m.root, "Beta");
+    Assert.assertTrue(alpha.mkdir());
+    Assert.assertTrue(beta.mkdir());
+    m.star(java.util.List.of(alpha, beta));
+    idle();
+    View sidebar = sidebarForDrag(m);
+    String manage = m.side.wide() ? "Manage storage" : "Other storage & cloud";
+    dragShortcut(action(sidebar, manage), -1, false);
+    dragShortcut(action(sidebar, "Alpha"), 1, false);
+    dragShortcut(action(sidebar, "Import"), 2, false);
+    dragShortcut(action(sidebar, "Images"), 1, false);
+    dragShortcut(action(sidebar, "Toolbox"), 1, false);
+    dragShortcut(action(sidebar, "Recent files"), 1, true);
+    Assert.assertEquals(0, m.page);
+    Assert.assertEquals(java.util.List.of(1, 3, 2, 0, 4, 5, 6), new SidebarLayout(m).quickOrder());
+    Assert.assertEquals(0, (int) new SidebarLayout(m).libraryOrder().get(0));
+    java.util.ArrayList<View> headers = new java.util.ArrayList<>();
+    sidebar.findViewsWithText(headers, "Quick access", View.FIND_VIEWS_WITH_TEXT);
+    dragShortcut(headers.get(0), 5, false);
+    m.close();
+    m = launchAgain();
+    sidebar = sidebarForDrag(m);
+    Assert.assertTrue(action(sidebar, manage).getTop() < action(sidebar, "Internal storage").getTop());
+    Assert.assertTrue(action(sidebar, "Beta").getTop() < action(sidebar, "Alpha").getTop());
+    Assert.assertTrue(action(sidebar, "Camera").getTop() < action(sidebar, "Import").getTop());
+    Assert.assertTrue(action(sidebar, "Videos").getTop() < action(sidebar, "Images").getTop());
+    Assert.assertTrue(action(sidebar, "Images").getTop() < action(sidebar, "Downloads").getTop());
+    Assert.assertTrue(action(sidebar, "Storage cleaner").getTop() < action(sidebar, "Toolbox").getTop());
+    m.close();
+  }
+
+  @Test
   public void backgroundAudioReturnsToSameVideo() throws Exception {
     Main m = start();
     File video = new File(m.root, "Background.mp4");
@@ -5618,6 +5694,7 @@ public class RunTest {
       try {
         s.song = new Song(video);
         s.pendingStartAt = 17890;
+        s.rate = 1.75f;
         s.want = true;
         s.publish();
         idle();
@@ -5633,6 +5710,8 @@ public class RunTest {
         Assert.assertNull(m.music.mini);
         Movie movie = ((MediaStage) m.dialog).movie;
         Assert.assertEquals(17890, movie.savedPosition);
+        Assert.assertEquals(1.75f, movie.rate, 0f);
+        Assert.assertEquals("1.75×", movie.speed.getText().toString());
         Assert.assertTrue(movie.savedPlaying);
         m.close();
         idle();

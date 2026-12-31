@@ -100,6 +100,7 @@ public class Main extends Activity {
   Future<?> loading;
   Dialog dialog;
   int resumeAt;
+  float resumeRate = 1f;
   boolean autoplay = true, paused;
 
   final Organize organize = new Organize(this);
@@ -478,9 +479,11 @@ public class Main extends Activity {
       File media = new File(state.getString("media"));
       if (all && valid(media) && media.isFile()) {
         resumeAt = state.getInt("resumeAt");
+        resumeRate = state.getFloat("videoRate", 1f);
         autoplay = state.getBoolean("autoplay", true);
         open(media);
         resumeAt = 0;
+        resumeRate = 1f;
         autoplay = true;
         if (activeCompare != null && activeCompare.suspendedForViewer && dialog != null) {
           activeCompare.watchViewerUntilReturn(dialog);
@@ -559,6 +562,7 @@ public class Main extends Activity {
         if (stage.videoOptions != null) b.putInt("videoOptions", stage.videoOptions.getScrollY());
         if (!paused) stage.movie.capturePlayback();
         b.putInt("resumeAt", stage.movie.savedPosition);
+        b.putFloat("videoRate", stage.movie.rate);
         b.putBoolean("autoplay", stage.movie.savedPlaying);
       }
     }
@@ -1986,13 +1990,17 @@ public class Main extends Activity {
   }
 
   void saveStarOrder(List<String> ordered) {
+    persistStarOrder(ordered);
+    side.bind();
+    if (page == 2) refresh();
+  }
+
+  void persistStarOrder(List<String> ordered) {
     prefs.edit().putString("starOrder", new JSONArray(ordered).toString()).apply();
     if (page == 0 && homeStars != null) {
       homeStars.removeAllViews();
       new HomeLayout(this).starred(homeStars);
     }
-    side.bind();
-    if (page == 2) refresh();
   }
 
   List<File> binItems() throws IOException {

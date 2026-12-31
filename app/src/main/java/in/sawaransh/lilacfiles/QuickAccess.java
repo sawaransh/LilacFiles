@@ -72,8 +72,11 @@ final class QuickAccess {
       m.gap(box, 10);
     }
     LinearLayout row = null;
+    java.util.List<Integer> order = SidebarLayout.QUICK_MASK.equals(key)
+        ? new SidebarLayout(m).quickOrder()
+        : SidebarLayout.CAT_MASK.equals(key) ? new SidebarLayout(m).categoryOrder() : null;
     for (int i = 0; i < labels.length; i++) {
-      final int id = i, bit = 1 << i;
+      final int id = order == null ? i : order.get(i), bit = 1 << id;
       boolean on = (enabled & bit) != 0;
       if (!on && !customize) continue;
       if (count++ % 2 == 0) {
@@ -112,7 +115,9 @@ final class QuickAccess {
       if (customize) {
         ImageView check = m.put(tile, m.icon(ic_check_circle_fill, m.accent), 18, 18, 0);
         check.setAlpha(on ? 1f : 0f);
-        tile.setStateDescription(on ? "Shown on Home" : "Hidden from Home");
+        String shown = order == null ? "Shown on Home" : "Shown in sidebar";
+        String hidden = order == null ? "Hidden from Home" : "Hidden from sidebar";
+        tile.setStateDescription(on ? shown : hidden);
         m.touch(
             tile,
             on ? m.chip : m.panel,
@@ -124,7 +129,7 @@ final class QuickAccess {
               m.settingsUi.refreshOnClose = true;
               m.side.bind();
               if (m.settingsUi.panel != null) m.settingsUi.panel.bind();
-              tile.setStateDescription(selected ? "Shown on Home" : "Hidden from Home");
+              tile.setStateDescription(selected ? shown : hidden);
               android.graphics.drawable.RippleDrawable ripple =
                   (android.graphics.drawable.RippleDrawable) tile.getBackground();
               ((android.graphics.drawable.GradientDrawable) ripple.getDrawable(0))

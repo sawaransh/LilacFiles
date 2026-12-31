@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.13](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.13) · 2026-12-31
+
+- Hold and drag sidebar headings to move entire sections, or drag individual items within a section. Your layout stays in place across restarts.
+- Hold a folder without dragging to edit its shortcut.
+- Keep your chosen video speed when switching to background audio and back.
+- Return to video with a smoother transition from the mini-player or full audio player.
+
 ## [3.0.12](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.12) · 2026-12-31
 
 - Zoom and swipe through private photos, read PDFs and Office documents, and list ZIP contents in Secure Folder.

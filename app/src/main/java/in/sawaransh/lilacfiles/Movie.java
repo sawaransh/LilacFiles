@@ -45,11 +45,13 @@ final class Movie {
     s = stage;
     m = s.m;
     savedPosition = m.resumeAt;
+    rate = m.resumeRate;
     savedPlaying = m.autoplay;
     MusicService audio = MusicService.current;
     if (audio != null) {
       if (audio.hasVideo() && s.file.equals(audio.song.file)) {
         savedPosition = audio.videoPosition();
+        rate = audio.rate;
         savedPlaying = audio.playing || audio.want || audio.resume;
         // Release the old decoder and media session before opening this file again.
         audio.end();
@@ -96,7 +98,7 @@ final class Movie {
               soundIcon();
               scheduleHide();
             });
-    speed = chip(clock, "1.0×", this::speed);
+    speed = chip(clock, rate + "×", this::speed);
     control(clock, ic_headphones, "Play as background audio", this::playAsBackgroundAudio);
     if (video.supported)
       chip(
@@ -228,6 +230,11 @@ final class Movie {
           if (!tracks.isEmpty()) captions.setVisibility(View.VISIBLE);
           if (savedPosition > 0 || !savedPlaying) seek(Math.max(1, savedPosition), false);
           if (savedPlaying && s.isShowing() && !m.paused) video.start();
+          if (rate != 1f) {
+            float requested = rate;
+            rate = 1f;
+            applySpeed(requested);
+          }
           scheduleHide();
           tick.run();
         });
@@ -387,7 +394,10 @@ final class Movie {
 
   void speed() {
     if (player == null) return;
-    float next = rate == 2 ? .5f : rate + .25f;
+    applySpeed(rate == 2 ? .5f : rate + .25f);
+  }
+
+  private void applySpeed(float next) {
     try {
       boolean playing = video.isPlaying();
       player.setPlaybackParams(player.getPlaybackParams().setSpeed(next));
@@ -396,6 +406,7 @@ final class Movie {
       speed.setText((rate == 1 ? "1" : rate == 2 ? "2" : Float.toString(rate)) + "×");
       scheduleHide();
     } catch (RuntimeException e) {
+      speed.setText(rate + "×");
       s.notifyUser("Speed unavailable");
     }
   }
@@ -570,7 +581,8 @@ final class Movie {
       Intent playIntent =
           new Intent(m, MusicService.class)
               .putExtra("path", target.getPath())
-              .putExtra("startAt", pos);
+              .putExtra("startAt", pos)
+              .putExtra("videoRate", rate);
       m.startForegroundService(playIntent);
       m.close();
       if (wasInPip) {

@@ -37,6 +37,9 @@ final class SidebarLayout {
       VISIBLE = "sideVisible",
       STORAGE_MASK = "sideStorageMask",
       BOOKMARK_HEADER = "sideBookmarkHeader",
+      QUICK_ORDER = "sideQuickOrder",
+      CAT_ORDER = "sideCategoryOrder",
+      HISTORY_ORDER = "sideHistoryOrder",
       QUICK_MASK = "sideQuickMask",
       CAT_MASK = "sideCategories",
       LIB_ORDER = "sideLibraryOrder",
@@ -96,6 +99,56 @@ final class SidebarLayout {
 
   int storageMask() {
     return m.prefs.getInt(STORAGE_MASK, 7);
+  }
+
+  List<Integer> quickOrder() {
+    return parseItemOrder(m.prefs.getString(QUICK_ORDER, ""), 7);
+  }
+
+  List<Integer> categoryOrder() {
+    return parseItemOrder(m.prefs.getString(CAT_ORDER, ""), m.kinds.length);
+  }
+
+  // Replace only visible slots. Hidden items retain their rank when re-enabled.
+  static <T> void merge(List<T> full, List<T> visible) {
+    Set<T> shown = new HashSet<>(visible);
+    int next = 0;
+    for (int i = 0; i < full.size(); i++)
+      if (shown.contains(full.get(i))) full.set(i, visible.get(next++));
+  }
+
+  FolderOrder drag(SidePanel panel, String key, List<Integer> full) {
+    FolderOrder drag = new FolderOrder(m, panel);
+    drag.sections = ORDER.equals(key);
+    drag.save = keys -> {
+      List<Integer> visible = new ArrayList<>();
+      for (String id : keys) visible.add(Integer.parseInt(id));
+      merge(full, visible);
+      m.prefs.edit().putString(key, TextUtils.join(",", full)).apply();
+    };
+    return drag;
+  }
+
+  FolderOrder bookmarks(SidePanel panel) {
+    FolderOrder drag = new FolderOrder(m, panel);
+    drag.save = keys -> {
+      List<String> full = m.orderedStars();
+      merge(full, keys);
+      m.persistStarOrder(full);
+    };
+    return drag;
+  }
+
+  FolderOrder history(SidePanel panel, List<File> visited) {
+    Map<String, Integer> rank = new HashMap<>();
+    try {
+      org.json.JSONArray saved = new org.json.JSONArray(m.prefs.getString(HISTORY_ORDER, "[]"));
+      for (int i = 0; i < saved.length(); i++) rank.put(saved.getString(i), i);
+    } catch (org.json.JSONException ignored) {}
+    visited.sort(Comparator.comparingInt(f -> rank.getOrDefault(f.getPath(), -1)));
+    FolderOrder drag = new FolderOrder(m, panel);
+    drag.save = keys -> m.prefs.edit().putString(HISTORY_ORDER, new org.json.JSONArray(keys).toString()).apply();
+    return drag;
   }
 
   int quickMask() {
@@ -215,7 +268,7 @@ final class SidebarLayout {
   void editor(Preferences ui) {
     m.hint(
         ui.box,
-        "Drag to reorder sections. Tap the eye to show or hide a section, or tap a card to"
+        "Hold and drag headings or items in the sidebar to reorder them. Tap the eye to show or hide a section, or tap a card to"
             + " customize its items and folder icons.");
     LinearLayout list = m.add(ui.box, m.col());
     for (int id : order) {
@@ -300,12 +353,15 @@ final class SidebarLayout {
         "Restore default sidebar",
         3,
         () -> {
-          m.prefs
-              .edit()
-              .remove(ORDER)
+          android.content.SharedPreferences.Editor reset = m.prefs.edit();
+          FolderOrder.resetStorageActions(m, reset);
+          reset.remove(ORDER)
               .remove(VISIBLE)
               .remove(STORAGE_MASK)
               .remove(BOOKMARK_HEADER)
+              .remove(QUICK_ORDER)
+              .remove(CAT_ORDER)
+              .remove(HISTORY_ORDER)
               .remove(QUICK_MASK)
               .remove(CAT_MASK)
               .remove(LIB_ORDER)
@@ -417,11 +473,11 @@ final class SidebarLayout {
         if ((mask & (1 << i)) != 0) icons.add(STORAGE_ICONS[i]);
     } else if (id == QUICK) {
       int mask = quickMask();
-      for (int i = 0; i < 7; i++)
+      for (int i : quickOrder())
         if ((mask & (1 << i)) != 0) icons.add(QuickAccess.icon(m, i));
     } else if (id == CATEGORIES) {
       int mask = categoriesMask();
-      for (int i = 0; i < m.kinds.length; i++)
+      for (int i : categoryOrder())
         if ((mask & (1 << i)) != 0) {
           icons.add(m.symbols[i]);
           catIndices.add(i);
