@@ -224,12 +224,19 @@ final class MediaStudio {
 
   static void convert(Main m, File src, String ext, Bitmap.CompressFormat fmt, int quality) {
     Conversions.export(m, src, ext, dest -> {
-      Bitmap bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(src), (decoder, info, source) -> {
-        long pixels = (long)info.getSize().getWidth() * info.getSize().getHeight();
-        if (pixels > Math.min(24000000L, Runtime.getRuntime().maxMemory()/12))
-          throw new IllegalArgumentException("Image too large. Try Open with.");
-        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-      });
+      Bitmap bmp;
+      try {
+        bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(src), (decoder, info, source) -> {
+          long pixels = (long)info.getSize().getWidth() * info.getSize().getHeight();
+          if (pixels > Math.min(24000000L, Runtime.getRuntime().maxMemory()/12))
+            throw new IllegalArgumentException("Image too large. Try Open with.");
+          decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+        });
+      } catch (IOException | RuntimeException unsupported) {
+        ImageFormats.Decoded dec = ImageFormats.decode(src, 4096);
+        if (dec == null || dec.bitmap == null) throw unsupported;
+        bmp = dec.bitmap;
+      }
       try (OutputStream out = new FileOutputStream(dest)) {
         Disk.check(bmp.compress(fmt, quality, out), "Compression failed");
       } finally {

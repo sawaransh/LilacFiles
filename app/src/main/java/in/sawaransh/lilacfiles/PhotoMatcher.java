@@ -4,14 +4,25 @@ import java.io.*;
 import java.util.*;
 
 /**
- * Platform-neutral, streaming candidate index. Adapters supply bytes or a normalized 9x8 RGB
- * thumbnail.
+ * Platform-neutral, streaming candidate index for exact duplicates and perceptual photo matching.
+ * Combines a 128-bit 2D gradient dHash (horizontal + vertical), 9-band LSH recall, and
+ * exposure-normalized YCbCr structural cross-correlation (NCC) over area-averaged 9x9 thumbnails.
  */
 final class PhotoMatcher<T> {
   interface Fingerprints<T> {
     long prefix(T item) throws IOException;
 
     String full(T item) throws IOException;
+  }
+
+  static final class VisualMatch<T> {
+    final T anchor;
+    final int score; // 85..99 perceptual similarity score
+
+    VisualMatch(T anchor, int score) {
+      this.anchor = anchor;
+      this.score = score;
+    }
   }
 
   // Unique sizes do not touch the disk. Repeated sizes first compare a cheap sample.
@@ -50,71 +61,178 @@ final class PhotoMatcher<T> {
 
   static final class Sample<T> {
     final T first;
-    final int[] colors;
     final float aspect;
-    long hash;
+    final long hashH, hashV;
+    final int meanY, madY;
+    final float normLen;
+    final short[] normY = new short[64];
+    final short[] cb = new short[64];
+    final short[] cr = new short[64];
+    final int coarseSignature;
 
-    Sample(T item, int[] rgb, float ratio) {
+    Sample(T item, int[] rgb9x9, float ratio) {
       first = item;
-      colors = rgb.clone();
       aspect = ratio;
 
-      for (int i = 0; i < 72; i++)
-        if (i % 9 != 8) hash = (hash << 1) | (luma(colors[i]) > luma(colors[i + 1]) ? 1 : 0);
-    }
-
-    int red(int c) {
-      return (c >>> 16) & 255;
-    }
-
-    int green(int c) {
-      return (c >>> 8) & 255;
-    }
-
-    int blue(int c) {
-      return c & 255;
-    }
-
-    int luma(int c) {
-      return red(c) * 3 + green(c) * 6 + blue(c);
-    }
-
-    boolean matches(Sample<T> other) {
-      if (Math.abs(aspect / other.aspect - 1) > .06 || Long.bitCount(hash ^ other.hash) > 4)
-        return false;
-      int diff = 0;
-      for (int i = 0; i < 72; i++) {
-        int a = colors[i], b = other.colors[i];
-        diff +=
-            Math.abs(red(a) - red(b)) + Math.abs(green(a) - green(b)) + Math.abs(blue(a) - blue(b));
-        if (diff > 72 * 3 * 16) return false;
+      int[] luma9x9 = new int[81];
+      for (int i = 0; i < 81; i++) {
+        int c = rgb9x9[i];
+        int r = (c >>> 16) & 255, g = (c >>> 8) & 255, b = c & 255;
+        luma9x9[i] = (77 * r + 150 * g + 29 * b) >> 8;
       }
-      return true;
+
+      long hh = 0L, hv = 0L;
+      int sumY = 0;
+      int[] y64 = new int[64];
+      for (int row = 0; row < 8; row++) {
+        int base = row * 9;
+        for (int col = 0; col < 8; col++) {
+          int idx64 = (row << 3) | col;
+          int c00 = luma9x9[base + col];
+          int c01 = luma9x9[base + col + 1];
+          int c10 = luma9x9[base + 9 + col];
+          hh = (hh << 1) | (c00 > c01 ? 1L : 0L);
+          hv = (hv << 1) | (c00 > c10 ? 1L : 0L);
+
+          // 2x2 cell average gives smooth 8x8 interior block colors
+          int c11 = luma9x9[base + 9 + col + 1];
+          int yVal = (c00 + c01 + c10 + c11 + 2) >> 2;
+          y64[idx64] = yVal;
+          sumY += yVal;
+
+          int px = rgb9x9[base + col];
+          int r = (px >>> 16) & 255, g = (px >>> 8) & 255, b = px & 255;
+          cb[idx64] = (short) (((-43 * r - 85 * g + 128 * b) >> 8) + 128);
+          cr[idx64] = (short) (((128 * r - 107 * g - 21 * b) >> 8) + 128);
+        }
+      }
+      hashH = hh;
+      hashV = hv;
+      meanY = (sumY + 32) >> 6;
+
+      int madSum = 0;
+      long sqSum = 0;
+      int[] quad = new int[4];
+      for (int i = 0; i < 64; i++) {
+        int d = y64[i] - meanY;
+        normY[i] = (short) d;
+        madSum += Math.abs(d);
+        sqSum += (long) d * d;
+        int q = ((i >> 5) << 1) | ((i & 7) >> 2);
+        quad[q] += y64[i];
+      }
+      madY = (madSum + 32) >> 6;
+      normLen = (float) Math.sqrt(Math.max(1L, sqSum));
+
+      int qMask = 0;
+      int qAvg = sumY >> 2;
+      for (int q = 0; q < 4; q++) {
+        int diff = (quad[q] - qAvg) >> 4; // coarse signed quadrant offset
+        qMask = (qMask << 3) | (Math.max(0, Math.min(7, diff + 4)) & 7);
+      }
+      int aspectBucket = ratio < 0.85f ? 0 : ratio > 1.18f ? 2 : 1;
+      coarseSignature = (aspectBucket << 12) | qMask;
     }
 
-    // Four or fewer changed bits leave at least one of five bands intact.
     int band(int b) {
-      return (b << 13) | (int) ((hash >>> (13 * b)) & 8191);
+      if (b < 4) {
+        return (b << 16) | (int) ((hashH >>> (16 * b)) & 0xFFFFL);
+      }
+      if (b < 8) {
+        int s = b - 4;
+        return (b << 16) | (int) ((hashV >>> (16 * s)) & 0xFFFFL);
+      }
+      return (8 << 16) | (coarseSignature & 0xFFFF);
+    }
+
+    /** Returns perceptual similarity percentage (85..99), or -1 if not a reliable match. */
+    int similarityScore(Sample<T> other) {
+      float ratioDiff = Math.max(aspect / other.aspect, other.aspect / aspect);
+      if (ratioDiff > 1.075f) return -1;
+
+      int ham = Long.bitCount(hashH ^ other.hashH) + Long.bitCount(hashV ^ other.hashV);
+      if (ham > 26) return -1;
+
+      int meanDiff = Math.abs(meanY - other.meanY);
+      if (meanDiff > 44) return -1;
+
+      int lumaSad = 0, chromaSad = 0;
+      long dot = 0;
+      for (int i = 0; i < 64; i++) {
+        int nyA = normY[i], nyB = other.normY[i];
+        lumaSad += Math.abs(nyA - nyB);
+        dot += (long) nyA * nyB;
+        chromaSad += Math.abs(cb[i] - other.cb[i]) + Math.abs(cr[i] - other.cr[i]);
+      }
+      float avgLumaSad = lumaSad / 64f;
+      float avgChromaSad = chromaSad / 64f;
+      if (avgChromaSad > 18.5f || avgLumaSad > 15.5f) return -1;
+
+      int minDetail = Math.min(madY, other.madY);
+      if (minDetail < 9) {
+        // Low-contrast / flat scene (dark night sky, blank page): require very strict match
+        if (meanDiff > 10 || ham > 10 || avgChromaSad > 7.5f || avgLumaSad > 5.5f) return -1;
+        int flatScore = 99 - Math.round(ham * 0.6f + avgChromaSad * 0.8f);
+        return Math.max(88, Math.min(99, flatScore));
+      }
+
+      float ncc = dot / (normLen * other.normLen);
+      if (ncc < 0.875f) return -1;
+      // Tighter gate when Hamming distance is near upper bound
+      if (ham > 20 && (ncc < 0.92f || avgChromaSad > 11f)) return -1;
+
+      float structSim = (1f - ham / 128f) * 0.35f + ncc * 0.45f + (1f - avgChromaSad / 40f) * 0.20f;
+      int pct = Math.round(structSim * 100f);
+      return Math.max(86, Math.min(99, pct));
     }
   }
 
   final Map<Integer, List<Sample<T>>> buckets = new HashMap<>();
 
   T visuallySimilar(T item, int[] rgb, float ratio) throws IOException {
-    if (rgb.length != 72 || ratio <= 0 || !Float.isFinite(ratio))
+    VisualMatch<T> m = matchVisually(item, rgb, ratio);
+    return m == null ? null : m.anchor;
+  }
+
+  VisualMatch<T> matchVisually(T item, int[] rgb, float ratio) throws IOException {
+    if ((rgb.length != 81 && rgb.length != 72) || ratio <= 0 || !Float.isFinite(ratio))
       throw new IllegalArgumentException();
-    Sample<T> sample = new Sample<>(item, rgb, ratio);
-    for (int b = 0; b < 5; b++) {
+    int[] grid = rgb.length == 81 ? rgb : expand9x8To9x9(rgb);
+    Sample<T> sample = new Sample<>(item, grid, ratio);
+
+    Set<Sample<T>> checked = null;
+    Sample<T> bestAnchor = null;
+    int bestScore = -1;
+
+    for (int b = 0; b < 9; b++) {
       List<Sample<T>> bucket = buckets.get(sample.band(b));
-      if (bucket != null)
-        for (Sample<T> anchor : bucket) {
-          if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-          if (sample.matches(anchor)) return anchor.first;
+      if (bucket == null) continue;
+      if (checked == null) checked = new HashSet<>();
+      for (Sample<T> anchor : bucket) {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+        if (!checked.add(anchor)) continue;
+        int score = sample.similarityScore(anchor);
+        if (score > bestScore) {
+          bestScore = score;
+          bestAnchor = anchor;
         }
+      }
     }
 
-    for (int b = 0; b < 5; b++)
+    if (bestAnchor != null) {
+      return new VisualMatch<>(bestAnchor.first, bestScore);
+    }
+
+    for (int b = 0; b < 9; b++) {
       buckets.computeIfAbsent(sample.band(b), x -> new ArrayList<>()).add(sample);
+    }
     return null;
+  }
+
+  private static int[] expand9x8To9x9(int[] rgb72) {
+    int[] out = new int[81];
+    System.arraycopy(rgb72, 0, out, 0, 72);
+    System.arraycopy(rgb72, 63, out, 72, 9);
+    return out;
   }
 }

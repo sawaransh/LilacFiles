@@ -161,7 +161,7 @@ final class Tools {
           ic_add_to_home,
           m.getString(R.string.add_to_home_screen),
           () -> HomeShortcuts.pin(m, files));
-    m.option(l, ic_content_copy, "Copy path", () -> copyPaths(files));
+    m.option(l, ic_copy_path, "Copy path", () -> copyPaths(files));
     if (Modules.installed(m, Modules.PDF)) {
       boolean allImages = true, allPdfs = true;
       for (File f : files) {
@@ -223,70 +223,7 @@ final class Tools {
   }
 
   void insights() {
-    if (!m.all) {
-      m.accessInfo();
-      return;
-    }
-    m.homeIndex.request(m);
-    LinearLayout b = m.sheet("Storage cleaner");
-    m.hint(b, "Review files before moving them to the Bin. Categories can overlap.");
-    m.option(b, ic_difference, "Exact duplicates", () ->
-        Folders.choose(m, m.root, "Scan folder for duplicates", "Scan folder",
-            folder -> new Duplicates(m, false, folder).open()));
-    m.option(b, ic_photo_library, "Duplicate photos", () -> Duplicates.photos(m, m.root));
-    m.option(b, ic_image_fill, "Similar photos", () -> new Duplicates(m, true, m.root).open());
-    m.hint(b, "Internal storage");
-    for (int n = 1; n < SearchIndex.labels.length; n++) {
-      int filter = n;
-      LinearLayout row = m.add(b, m.row());
-      m.pad(row, 14, 12);
-      m.put(
-          row,
-          m.icon(new int[] {0, ic_storage, ic_download, ic_android, ic_article_fill}[n], m.accent),
-          26,
-          26,
-          0);
-      m.gap(row, 14);
-      LinearLayout text = m.put(row, m.col(), 0, Main.WRAP, 1);
-      m.add(text, m.one(SearchIndex.labels[n], 16, m.fg, true));
-      m.add(text, m.label(SearchIndex.descriptions[n], 13, m.sub, false));
-      TextView amount = m.put(row, m.label("…", 13, m.accent, true), Main.WRAP, Main.WRAP, 0);
-      Dialog owner = m.dialog;
-      amount.post(
-          new Runnable() {
-            public void run() {
-              if (m.dialog != owner || m.isDestroyed()) return;
-              HomeIndex.Result data = m.homeIndex.searchable;
-              if (data == null) {
-                amount.postDelayed(this, 250);
-                return;
-              }
-              amount.setText(
-                  data.index.counts[filter]
-                      + " files"
-                      + (filter == 4 ? "" : "\n" + m.size(data.index.totals[filter]))
-                      + (data.limited ? "*" : ""));
-            }
-          });
-      row.setContentDescription(SearchIndex.labels[n]);
-      m.touch(
-          row,
-          m.panel,
-          20,
-          () -> {
-            m.close();
-            preset = filter;
-            days = 0;
-            types = 0;
-            minBytes = 0;
-            recursive = true;
-            m.prev = m.page;
-            m.query = "";
-            m.go(5);
-          });
-      m.gap(b, 5);
-    }
-    m.hint(b, "Long press to select files. * Partial results on very large storage volumes.");
+    new StorageAnalyzer(m).open();
   }
 
   void duplicates() {

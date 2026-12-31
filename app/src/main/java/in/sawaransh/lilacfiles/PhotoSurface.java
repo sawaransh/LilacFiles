@@ -177,6 +177,19 @@ final class PhotoSurface extends ImageView {
               });
       return p;
     } catch (Exception | OutOfMemoryError e) {
+      try {
+        ImageFormats.Decoded ext = ImageFormats.decode(f, 3072);
+        if (ext != null && ext.bitmap != null) {
+          Picture p = new Picture();
+          p.opened = Files.readAttributes(f.toPath(), BasicFileAttributes.class);
+          p.image = new BitmapDrawable(m.getResources(), ext.bitmap);
+          p.width = ext.origWidth > 0 ? ext.origWidth : ext.bitmap.getWidth();
+          p.height = ext.origHeight > 0 ? ext.origHeight : ext.bitmap.getHeight();
+          p.type = ext.formatLabel;
+          return p;
+        }
+      } catch (Exception | OutOfMemoryError ignored) {
+      }
       return null;
     }
   }

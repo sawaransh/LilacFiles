@@ -33,7 +33,7 @@ public final class AttachmentPlayer extends Main {
     if (Disk.fileKind(label) == 2) return "audio/*";
     if (DocumentActivity.textFile(label)) return "text/plain";
     if (type != null && !type.equals("*/*") && type.endsWith("/*")) return type;
-    byte[] buf = new byte[32];
+    byte[] buf = new byte[128];
     int count = stream == null ? 0 : stream.read(buf);
     if (count > 0) {
       String magic = new String(buf, 0, count, java.nio.charset.StandardCharsets.ISO_8859_1);
@@ -44,7 +44,13 @@ public final class AttachmentPlayer extends Main {
           || count > 1 && buf[0] == -1 && (buf[1] & 224) == 224 && buf[1] != -40) return "audio/*";
       if (magic.startsWith("%PDF-")) return "application/pdf";
       if (magic.startsWith("LILACENC1")) return "application/x-lilac-encrypted";
+      if (magic.startsWith("{\\rtf")) return "application/rtf";
+      if (LegacyOffice.isOle2(buf, count)) return "application/msword";
       if (magic.startsWith("PK\003\004")) return "application/zip";
+      if (magic.startsWith("8BPS")
+          || magic.startsWith("II*\0")
+          || magic.startsWith("MM\0*")
+          || magic.startsWith("FUJIFILM")) return "image/*";
       if (magic.startsWith("ftyp", 4)) {
         if (magic.startsWith("heic", 8)
             || magic.startsWith("mif1", 8)
@@ -54,7 +60,12 @@ public final class AttachmentPlayer extends Main {
       if (magic.startsWith("RIFF") && magic.contains("WEBP")
           || magic.startsWith("GIF8")
           || magic.startsWith("PNG", 1)
+          || magic.startsWith("BM")
+          || count >= 4 && buf[0] == 0 && buf[1] == 0 && (buf[2] == 1 || buf[2] == 2) && buf[3] == 0
           || count > 1 && buf[0] == -1 && buf[1] == -40) return "image/*";
+      String trimmed = magic.trim().toLowerCase(Locale.ROOT);
+      if (trimmed.startsWith("<svg") || (trimmed.startsWith("<?xml") && trimmed.contains("<svg")))
+        return "image/svg+xml";
     }
     return "application/octet-stream";
   }

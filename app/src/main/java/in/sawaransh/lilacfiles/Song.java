@@ -60,6 +60,12 @@ final class Song {
       genre = tag(reader, MediaMetadataRetriever.METADATA_KEY_GENRE, "");
       byte[] picture = reader.getEmbeddedPicture();
       if (picture != null) cover = AudioTags.decode(picture);
+      if (cover == null
+          && reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != null) {
+        cover =
+            reader.getScaledFrameAtTime(
+                -1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 320);
+      }
     } catch (IOException | RuntimeException ignored) {
     }
 

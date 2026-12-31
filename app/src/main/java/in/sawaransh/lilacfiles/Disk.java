@@ -19,12 +19,12 @@ final class Disk {
 
   static {
     String[] groups = {
-      "jpg jpeg heic heif png webp gif avif bmp dng",
-      "mp4 mov webm mkv avi 3gp m4v",
-      "mp3 wav flac opus ogg aac m4a mid",
-      "pdf doc docx ppt pptx xls xlsx md csv rtf txt odt ods odp epub json xml html",
-      "zip jar tar rar gz tgz 7z bz2 xz cbz",
-      "apk"
+      "jpg jpeg jpe jfif heic heif png webp gif avif bmp ico cur tif tiff dng cr2 nef arw orf rw2 pef srw raf psd ppm pgm pbm",
+      "mp4 mov webm mkv avi 3gp m4v ogv",
+      "mp3 wav flac opus ogg oga aac m4a mid midi",
+      "pdf doc dot docx docm dotx dotm ppt pps pot pptx pptm ppsx ppsm potx potm xls xlt xlsx xlsm xltx xltm md mdx markdown csv tsv rtf txt odt ott ods ots odp otp epub json jsonc xml html htm xhtml svg svgz vcf ics pem crt cer der",
+      "zip jar tar rar gz tgz 7z bz2 tbz2 xz txz zst cbz lzip",
+      "apk apks apkm xapk"
     };
     for (int i = 0; i < groups.length; i++)
       for (String extension : groups[i].split(" ")) KINDS.put(extension, i);

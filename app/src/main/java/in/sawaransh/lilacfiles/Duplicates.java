@@ -33,20 +33,22 @@ final class Duplicates extends BaseAdapter {
   int movedCount;
   long movedBytes;
   boolean choosingRule, exactPhotos, largestFirst;
+  int photoFilter = 0; // 0 = All matches, 1 = Exact copies, 2 = Visual similar
+  LinearLayout filterChipsRow;
   Background.Task scanTask;
 
   static void photos(Main m, File base) {
     Duplicates ui = new Duplicates(m, true, base);
-    ui.exactPhotos = true;
+    ui.photoFilter = 1;
     ui.open();
   }
 
   String photoTitle() {
-    return exactPhotos ? "Duplicate photos" : "Similar photos";
+    return "Similar & duplicate photos";
   }
 
   String[] rules() {
-    return exactPhotos ? new String[] {"Camera first", "Newest", "Oldest"} : keepRules;
+    return new String[] {"Most pixels", "Camera first", "Newest", "Oldest", "Largest file"};
   }
 
   void stopScan() {
@@ -199,6 +201,10 @@ final class Duplicates extends BaseAdapter {
     m.pad(activity, 0, 6);
     activity.setVisibility(similar ? View.VISIBLE : View.GONE);
     controls = m.add(top, m.col());
+    if (similar) {
+      filterChipsRow = m.add(controls, m.row());
+      m.gap(controls, 8);
+    }
     search = m.put(controls, new EditText(m), MATCH, 48, 0);
     search.setSingleLine();
     search.setHint("Search by name or folder");
@@ -267,29 +273,29 @@ final class Duplicates extends BaseAdapter {
   }
 
   void chooseScope() {
-    if (!similar) {
-      start();
-      return;
-    }
+    File driveRoot = m.volumes.rootFor(scope);
+    if (driveRoot == null) driveRoot = m.root;
+    PhotoFolders.Scope initialScope =
+        folders != null
+            ? new PhotoFolders.Scope(folders)
+            : new PhotoFolders.Scope(driveRoot, scope);
     picker =
         new PhotoFolders(
             m,
-            folders == null ? new PhotoFolders.Scope(scope) : new PhotoFolders.Scope(folders),
+            initialScope,
             this::back,
             () -> {
               if (!m.valid(picker.scope.base) || !picker.scope.base.isDirectory()) {
                 m.toast("Folder unavailable");
                 return;
               }
-              if (exactPhotos != picker.exact) rule = 0;
-              exactPhotos = picker.exact;
-              title.setText(photoTitle());
+              title.setText(similar ? photoTitle() : "Duplicate files");
               folders = picker.scope;
               location.setText(folders.description(m));
               hidePicker();
               start();
             },
-            exactPhotos);
+            similar);
     layout.setVisibility(View.GONE);
     overlay.addView(picker.panel, new FrameLayout.LayoutParams(MATCH, MATCH));
     Motion.enter(picker.panel, 0, m.dp(12));
@@ -516,7 +522,40 @@ final class Duplicates extends BaseAdapter {
       for (Group group : ordered) savings.put(group, potential(group));
       ordered.sort(Comparator.<Group>comparingLong(savings::get).reversed());
     }
+    if (similar && filterChipsRow != null) {
+      int exactGroups = 0, visualGroups = 0;
+      for (Group g : result.groups) {
+        if (g.exactExtraCount() > 0) exactGroups++;
+        if (g.visualExtraCount() > 0) visualGroups++;
+      }
+      filterChipsRow.removeAllViews();
+      String[] chipLabels = {
+        "All (" + result.groups.size() + ")",
+        "Exact copies (" + exactGroups + ")",
+        "Similar (" + visualGroups + ")"
+      };
+      for (int c = 0; c < chipLabels.length; c++) {
+        final int mode = c;
+        boolean on = photoFilter == mode;
+        if (c > 0) m.gap(filterChipsRow, 6);
+        LinearLayout chip =
+            m.pill(
+                0,
+                chipLabels[c],
+                on ? m.accent : m.panel,
+                on ? m.onAccent : m.fg,
+                () -> {
+                  photoFilter = mode;
+                  rebuild(true);
+                });
+        m.put(filterChipsRow, chip, 0, WRAP, 1);
+      }
+    }
     for (Group group : ordered) {
+      if (similar && !review) {
+        if (photoFilter == 1 && group.exactExtraCount() == 0) continue;
+        if (photoFilter == 2 && group.visualExtraCount() == 0) continue;
+      }
       boolean match = !review && query.isEmpty();
       if (!match)
         for (Copy c : group.files)
@@ -529,7 +568,7 @@ final class Duplicates extends BaseAdapter {
       if (!match) continue;
       visible.add(group);
       rows.add(group);
-      if (exactPhotos) {
+      if (similar) {
         Copy best = preferred(group);
         if (review) {
           for (Copy c : group.files) if (!chosen.contains(c)) rows.add(c);
@@ -579,25 +618,28 @@ final class Duplicates extends BaseAdapter {
   Set<String> protectedPaths = Collections.emptySet();
 
   Copy preferred(Group g) {
-    if (exactPhotos) for (Copy c : g.files) if (protectedPaths.contains(c.file.getPath())) return c;
-    if (exactPhotos && rule == 0) {
+    if (similar) {
+      for (Copy c : g.files) if (protectedPaths.contains(c.file.getPath())) return c;
+    }
+    if (similar && rule == 1) {
       return Collections.max(
           g.files,
           Comparator.<Copy>comparingInt(
                   c -> c.file.getPath().toLowerCase(Locale.ROOT).contains("/dcim/camera/") ? 1 : 0)
+              .thenComparingLong(c -> c.pixels)
               .thenComparingLong(c -> -c.time)
               .thenComparing(c -> c.file.getPath()));
     }
     Comparator<Copy> byTime = Comparator.comparingLong(c -> c.time);
     Comparator<Copy> rank;
     switch (rule) {
-      case 1:
+      case 2:
         rank = byTime;
         break;
-      case 2:
+      case 3:
         rank = byTime.reversed();
         break;
-      case 3:
+      case 4:
         rank = Comparator.comparingLong(c -> c.size);
         break;
       default:
@@ -644,15 +686,52 @@ final class Duplicates extends BaseAdapter {
     if (chosen.isEmpty()) m.toast("No extras to mark in these groups");
   }
 
+  void selectExactPhotosOnly() {
+    if (review || moving) return;
+    if (m.ui.hasCallbacks(filter)) {
+      m.ui.removeCallbacks(filter);
+      rebuild(false);
+    }
+    Set<String> stars = m.stars();
+    int marked = 0;
+    for (Group group : visible) {
+      if (manual.contains(group)) continue;
+      Copy keep = preferred(group);
+      Set<String> keptHashes = new HashSet<>();
+      if (keep.hash != null) keptHashes.add(keep.hash);
+      for (Copy c : group.files) {
+        if (c == keep || stars.contains(c.file.getPath())) {
+          chosen.remove(c);
+          if (c.hash != null) keptHashes.add(c.hash);
+        } else if (c.hash != null && !keptHashes.add(c.hash)) {
+          chosen.add(c);
+          marked++;
+        } else {
+          chosen.remove(c);
+        }
+      }
+    }
+    refreshMarks();
+    if (marked == 0) m.toast("No exact duplicate copies in these groups");
+    else m.toast("Marked " + marked + (marked == 1 ? " exact copy" : " exact copies"));
+  }
+
   void photoTools() {
+    boolean anyExact = false;
+    for (Group g : visible) {
+      if (g.exactExtraCount() > 0) {
+        anyExact = true;
+        break;
+      }
+    }
     LinearLayout row = m.add(footer, m.row());
     TextView ruleButton =
-        m.put(row, m.one("Keep · " + rules()[rule] + " ▾", 14, m.onChip, true), 0, 48, 1.2f);
+        m.put(row, m.one("Keep · " + rules()[rule] + " ▾", 13, m.onChip, true), 0, 46, 1.15f);
     ruleButton.setGravity(Gravity.CENTER);
     m.touch(
         ruleButton,
         m.chip,
-        24,
+        23,
         () -> {
           PopupMenu menu = new PopupMenu(m, ruleButton);
           for (int i = 0; i < rules().length; i++)
@@ -674,8 +753,17 @@ final class Duplicates extends BaseAdapter {
               });
           menu.show();
         });
-    m.gap(row, 8);
-    m.put(row, m.pill(0, "Mark extras", m.raised, m.fg, this::selectPhotos), 0, WRAP, 1);
+    if (anyExact) {
+      m.gap(row, 6);
+      m.put(
+          row,
+          m.pill(0, "Mark exact", m.raised, m.accent, this::selectExactPhotosOnly),
+          0,
+          WRAP,
+          0.95f);
+    }
+    m.gap(row, 6);
+    m.put(row, m.pill(0, "Mark extras", m.raised, m.fg, this::selectPhotos), 0, WRAP, 0.95f);
   }
 
   void outcome(boolean show) {
@@ -891,8 +979,13 @@ final class Duplicates extends BaseAdapter {
           break;
         }
       if (keep == null) return;
-      for (Copy c : g.files)
-        if (chosen.contains(c)) guards.put(c.file, new Guard(keep, c, similar && !exactPhotos));
+      for (Copy c : g.files) {
+        if (chosen.contains(c)) {
+          boolean exactSame =
+              keep.hash != null && keep.hash.equals(c.hash);
+          guards.put(c.file, new Guard(keep, c, similar && !exactSame));
+        }
+      }
     }
     if (guards.isEmpty()) return;
     if (similar) {
@@ -927,21 +1020,33 @@ final class Duplicates extends BaseAdapter {
       Group g = (Group) rows.get(i);
       LinearLayout row = m.row();
       m.pad(row, 6, 10);
-      m.put(
-          row,
-          m.one(
-              similar
-                  ? g.files.size()
-                      + (exactPhotos ? " identical" : " similar")
-                      + " · "
-                      + m.size(potential(g))
-                  : g.files.size() + " copies · " + m.size(g.files.get(0).size) + " each",
-              14,
-              m.sub,
-              true),
-          0,
-          WRAP,
-          1);
+      String groupTitle;
+      if (similar) {
+        int ex = g.exactExtraCount();
+        int vis = g.visualExtraCount();
+        if (ex > 0 && vis == 0) {
+          groupTitle = g.files.size() + " identical copies · " + m.size(potential(g));
+        } else if (ex > 0) {
+          groupTitle =
+              g.files.size()
+                  + " photos ("
+                  + ex
+                  + " exact, "
+                  + vis
+                  + " similar) · "
+                  + m.size(potential(g));
+        } else {
+          groupTitle =
+              g.files.size()
+                  + " similar · "
+                  + g.bestVisualSimilarity()
+                  + "% match · "
+                  + m.size(potential(g));
+        }
+      } else {
+        groupTitle = g.files.size() + " copies · " + m.size(g.files.get(0).size) + " each";
+      }
+      m.put(row, m.one(groupTitle, 14, m.sub, true), 0, WRAP, 1);
       if (!review && similar) {
         boolean hasMarks = !Collections.disjoint(chosen, g.files);
         m.put(
@@ -1005,10 +1110,18 @@ final class Duplicates extends BaseAdapter {
     m.gap(row, 12);
     LinearLayout info = m.put(row, m.col(), 0, WRAP, 1);
     TextView name = m.add(info, m.label(c.file.getName(), 15, m.fg, true));
-    if (exactPhotos) {
-      name.setMaxLines(1);
-      name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-    } else if (similar) {
+    Copy bestKeep = similar && g != null ? preferred(g) : null;
+    boolean isExactDup = similar && g != null && g.isExactDuplicateOfOther(c, bestKeep);
+    String relationTag = "";
+    if (similar && c != bestKeep) {
+      relationTag =
+          isExactDup
+              ? "  ·  Exact copy"
+              : "  ·  " + Math.min(99, c.similarity) + "% similar";
+    } else if (similar && c == bestKeep && !selected) {
+      relationTag = "  ·  Suggested keep";
+    }
+    if (similar) {
       name.setMaxLines(2);
       name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
       m.gap(info, 4);
@@ -1018,9 +1131,10 @@ final class Duplicates extends BaseAdapter {
               m.size(c.size)
                   + (c.pixels > 0
                       ? " · " + String.format(Locale.getDefault(), "%.1f MP", c.pixels / 1000000d)
-                      : ""),
+                      : "")
+                  + relationTag,
               13,
-              m.accent,
+              isExactDup || c == bestKeep ? m.accent : m.fg,
               true));
     }
     TextView folder = m.add(info, m.label(relative(c.file.getParentFile()), 13, m.sub, false));

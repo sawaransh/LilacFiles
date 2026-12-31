@@ -72,6 +72,11 @@ final class PreviewFrame extends FrameLayout {
       try (InputStream input = new FileInputStream(file)) {
         bitmap = BitmapFactory.decodeStream(input, null, opts);
       }
+      if (bitmap == null) {
+        ImageFormats.Decoded fallbackDec =
+            ImageFormats.decode(file, Math.max(256, Math.max(target.getWidth(), target.getHeight()) * 2));
+        if (fallbackDec != null) bitmap = fallbackDec.bitmap;
+      }
       if (bitmap == null) throw failed;
       return bitmap;
     }

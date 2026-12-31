@@ -25,18 +25,40 @@ final class Builtins {
   }
 
   boolean open(File f, ImageView source) {
+    return openAs(f, Disk.ext(f), source);
+  }
+
+  boolean canOpenExtension(String ext, File f) {
+    if (ext == null || ext.isEmpty()) return false;
+    String x = ext.toLowerCase(Locale.ROOT);
+    if (x.matches(
+        "pdf|lzip|epub|cbz|md|markdown|mdx|svg|svgz|vcf|ics|pem|crt|cer|der|obj|stl"
+            + "|zip|jar|tar|ttf|otf|db|sqlite|sqlite3|db3|gz|tgz|apk|apks|apkm|xapk")) return true;
+    if (x.matches(OfficeLayout.EXT_REGEX)) return true;
+    File probe = new File("sample." + x);
+    int k = Disk.fileKind(probe);
+    if (k >= 0 && k <= 2) return true;
+    return DocumentActivity.textFile(probe) && (f == null || f.length() <= DocumentActivity.LIMIT);
+  }
+
+  boolean openAs(File f, String ext, ImageView source) {
     try {
       Disk.safe(f);
       Disk.check(m.valid(f) && f.isFile(), "File unavailable");
-      String x = Disk.ext(f);
+      String x = ext == null ? "" : ext.toLowerCase(Locale.ROOT);
       if (x.equals("pdf")) preview(f, 0);
-      else if (EncryptedArchive.isEncrypted(f)) extractEncrypted(f);
+      else if (x.equals("lzip") || EncryptedArchive.isEncrypted(f)) extractEncrypted(f);
       else if (x.equals("epub")) ExtraViewers.showEpub(m, f);
       else if (x.equals("cbz")) ExtraViewers.showComic(m, f);
-      else if (x.matches("md|markdown")) ExtraViewers.showMarkdown(m, f);
+      else if (x.matches("md|markdown|mdx")) ExtraViewers.showMarkdown(m, f);
+      else if (x.matches("svg|svgz")) ExtraViewers.showSvg(m, f);
+      else if (x.equals("vcf")) ExtraViewers.showVcard(m, f);
+      else if (x.equals("ics")) ExtraViewers.showCalendar(m, f);
+      else if (x.matches("pem|crt|cer|der")) ExtraViewers.showCertificate(m, f);
       else if (x.matches("obj|stl")) ExtraViewers.show3dModel(m, f);
+      else if (x.matches("apks|apkm|xapk")) SplitApkInstaller.show(m, f);
       else if (x.matches("zip|jar")) archive(f, "");
-      else if (TarArchive.isTar(f)) tarArchive(f);
+      else if (x.equals("tar") || TarArchive.isTar(f)) tarArchive(f);
       else if (x.matches("ttf|otf")) font(f);
       else if (x.matches("db|sqlite|sqlite3|db3")) new Tables(m).browse(f, null, 0);
       else if (x.matches("gz|tgz"))
@@ -46,11 +68,21 @@ final class Builtins {
             "Decompress",
             () -> gzip(f, true));
       else if (x.equals("apk")) m.installApk(f);
-      else if (Disk.kind(f) == 0 || Disk.kind(f) == 1) {
-        if (Disk.kind(f) == 1 && MusicService.current != null) MusicService.current.pause();
-        new MediaStage(m, f, source).launch();
-      } else if (Disk.kind(f) == 2) m.music.open(f);
-      else return false;
+      else if (x.matches(OfficeLayout.EXT_REGEX)) Documents.text(m, f);
+      else {
+        int kind = Disk.fileKind(new File("sample." + x));
+        if (kind == 0 || kind == 1) {
+          if (kind == 1 && MusicService.current != null) MusicService.current.pause();
+          new MediaStage(m, f, source).launch();
+        } else if (kind == 2) {
+          m.music.open(f);
+        } else if (DocumentActivity.textFile(new File("sample." + x))
+            && f.length() <= DocumentActivity.LIMIT) {
+          m.edit(f, false);
+        } else {
+          return false;
+        }
+      }
     } catch (Exception e) {
       m.toast(m.error(e));
     }

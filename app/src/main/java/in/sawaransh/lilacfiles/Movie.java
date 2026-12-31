@@ -3,6 +3,7 @@ package in.sawaransh.lilacfiles;
 import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
+import android.content.Intent;
 import android.graphics.*;
 import android.media.*;
 import android.view.*;
@@ -46,6 +47,9 @@ final class Movie {
     savedPosition = m.resumeAt;
     savedPlaying = m.autoplay;
     video = new PipVideo(m);
+    video.onBackgroundAudio = this::playAsBackgroundAudio;
+    video.onNextVideo = this::playNextVideo;
+    video.hasNextVideo = findAdjacentVideo(1) != null;
     s.root.addView(video, 0, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
     hide =
         () -> {
@@ -84,6 +88,7 @@ final class Movie {
               scheduleHide();
             });
     speed = chip(clock, "1.0×", this::speed);
+    control(clock, ic_headphones, "Play as background audio", this::playAsBackgroundAudio);
     if (video.supported)
       chip(
           clock,
@@ -179,7 +184,14 @@ final class Movie {
         p -> {
           if (dead) return;
           player = p;
-          video.prepared(p.getVideoWidth(), p.getVideoHeight());
+          video.hasNextVideo = findAdjacentVideo(1) != null;
+          video.preparedFromFile(s.file, p.getVideoWidth(), p.getVideoHeight());
+          p.setOnVideoSizeChangedListener(
+              (mp, vw, vh) -> {
+                if (!dead && player == mp && vw > 0 && vh > 0) {
+                  video.preparedFromFile(s.file, vw, vh);
+                }
+              });
           setRepeat(m.prefs.getBoolean("videoRepeat", false));
           p.setOnSeekCompleteListener(
               mp -> {
@@ -477,6 +489,88 @@ final class Movie {
     s.root.removeCallbacks(hide);
     int delay = m.prefs.getInt("videoHide", 3500);
     if (!dead && s.visible && s.menu == null && delay > 0) s.root.postDelayed(hide, delay);
+  }
+
+  private List<File> collectVideoQueue() {
+    List<File> ordered = new ArrayList<>();
+    if (m.listView != null) {
+      for (int i = 0; i < m.listView.getCount(); i++) {
+        Object item = m.listView.getItemAtPosition(i);
+        if (item instanceof File) {
+          File f = (File) item;
+          if (f.isFile() && Disk.fileKind(f) == 1) ordered.add(f);
+        }
+      }
+      if (ordered.contains(s.file)) return ordered;
+      ordered.clear();
+    }
+    File parent = s.file == null ? null : s.file.getParentFile();
+    if (parent != null) {
+      try {
+        for (File f : Disk.list(parent)) {
+          if ((m.hidden || !f.isHidden()) && f.isFile() && Disk.fileKind(f) == 1) {
+            ordered.add(f);
+          }
+        }
+        ordered.sort(Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+      } catch (Exception ignored) {
+      }
+    }
+    return ordered;
+  }
+
+  private File findAdjacentVideo(int step) {
+    List<File> queue = collectVideoQueue();
+    if (queue.size() <= 1) return null;
+    int idx = queue.indexOf(s.file);
+    if (idx < 0) return null;
+    int nextIdx = (idx + step + queue.size()) % queue.size();
+    return queue.get(nextIdx);
+  }
+
+  void playNextVideo() {
+    if (dead) return;
+    File next = findAdjacentVideo(1);
+    if (next == null || next.equals(s.file)) return;
+    s.file = next;
+    s.title.setText(next.getName());
+    s.updateHeart();
+    savedPosition = 0;
+    savedPlaying = true;
+    pendingSeek = -1;
+    seekingUntil = 0;
+    tracks.clear();
+    track = -1;
+    captions.setVisibility(View.GONE);
+    player = null;
+    video.hasNextVideo = findAdjacentVideo(1) != null;
+    video.setVideoPath(next.getPath());
+    video.start();
+    if (!m.isInPictureInPictureMode()) {
+      s.notifyUser(next.getName());
+    }
+  }
+
+  void playAsBackgroundAudio() {
+    if (dead || s.file == null) return;
+    boolean wasInPip = m.isInPictureInPictureMode();
+    int pos = Math.max(0, video.getCurrentPosition());
+    File target = s.file;
+    try {
+      m.close();
+      Intent playIntent =
+          new Intent(m, MusicService.class)
+              .putExtra("path", target.getPath())
+              .putExtra("startAt", pos);
+      m.startForegroundService(playIntent);
+      if (wasInPip) {
+        m.moveTaskToBack(true);
+      } else {
+        m.toast("Playing audio in background");
+      }
+    } catch (RuntimeException e) {
+      m.toast("Couldn’t start background audio");
+    }
   }
 
   void release() {

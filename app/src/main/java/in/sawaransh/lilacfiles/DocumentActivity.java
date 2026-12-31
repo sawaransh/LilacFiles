@@ -45,9 +45,15 @@ public final class DocumentActivity extends Activity {
   }
 
   static boolean textFile(File f) {
+    String name = f.getName().toLowerCase(Locale.ROOT);
+    if (name.matches("makefile|dockerfile|rakefile|gradlew|\\.(bashrc|zshrc|profile|gitignore|gitattributes|editorconfig|npmrc)")
+        || name.startsWith(".env")) return true;
     return Disk.ext(f)
         .matches(
-            "txt|md|markdown|json|csv|tsv|xml|log|html|htm|css|js|jsx|kt|kts|py|java|cpp|yaml|yml|ini|toml|gradle|c|h|sh|sql|ts|tsx|srt|vtt|properties|lrc|conf|rs|go|rb|php|svg");
+            "txt|text|md|mdx|markdown|json|jsonc|csv|tsv|xml|log|nfo|html|htm|xhtml|css|scss|sass|less"
+                + "|js|jsx|mjs|cjs|kt|kts|py|pyw|java|cpp|cc|cxx|c|h|hpp|cs|yaml|yml|ini|toml|gradle"
+                + "|sh|bash|zsh|fish|ps1|bat|cmd|sql|ts|tsx|srt|vtt|properties|lrc|conf|cfg|config|env|plist"
+                + "|rs|go|rb|php|swift|dart|lua|pl|r|scala|vue|svelte|groovy|asm|tex|bib|svg");
   }
 
   int dp(int n) {
@@ -164,21 +170,50 @@ public final class DocumentActivity extends Activity {
     if (file != null && intent.getBooleanExtra("preview", false)) {
       type = Reader.mime(file);
       preview = new AttachmentView(this);
+      if (textFile(file) && file.length() <= LIMIT) {
+        button(header, ic_edit, "Edit source", this::switchToEditor);
+      }
       button(header, ic_open_in_new, "Open with", this::openWith);
       preview.details();
       return;
     }
     if (uri != null) {
       button(header, ic_download, "Save a copy", this::export);
-      if (!type.startsWith("text/")
-          && !type.matches("application/(json|xml|javascript|x-yaml)")
-          && !textFile(new File(name))) {
-        preview = new AttachmentView(this);
-        preview.open();
-        return;
+      String ext = Disk.ext(new File(name));
+      boolean visualFirst =
+          OfficeLayout.supports(new File(name))
+              || OfficeLayout.supportsMime(type)
+              || ext.matches("svg|svgz|md|markdown")
+              || "image/svg+xml".equals(type);
+      if (!visualFirst || intent.getBooleanExtra("forceEdit", false)) {
+        if (intent.getBooleanExtra("forceEdit", false)
+            || type.startsWith("text/")
+            || type.matches("application/(json|xml|javascript|x-yaml)")
+            || textFile(new File(name))) {
+          setupEditor();
+          return;
+        }
       }
+      if (visualFirst && textFile(new File(name))) {
+        button(header, ic_edit, "Edit copy", this::switchToEditor);
+      }
+      preview = new AttachmentView(this);
+      preview.open();
+      return;
     }
     setupEditor();
+  }
+
+  void switchToEditor() {
+    if (preview != null) {
+      preview.close();
+      preview = null;
+    }
+    Intent next = new Intent(getIntent());
+    next.putExtra("preview", false);
+    next.putExtra("forceEdit", true);
+    startActivity(next);
+    finish();
   }
 
   void openWith() {

@@ -33,7 +33,29 @@ final class FileIcons {
     if (name.startsWith(".env.") || name.indexOf('.') < 0) return ic_tune;
     switch (Disk.ext(file)) {
       case "apk":
+      case "apks":
+      case "apkm":
+      case "xapk":
         return ic_android;
+      case "svg":
+      case "svgz":
+      case "ico":
+      case "cur":
+      case "tif":
+      case "tiff":
+      case "psd":
+      case "cr2":
+      case "nef":
+      case "arw":
+      case "orf":
+      case "rw2":
+      case "raf":
+        return ic_image_fill;
+      case "pem":
+      case "crt":
+      case "cer":
+      case "der":
+        return ic_enhanced_encryption;
       case "txt":
       case "text":
       case "log":
@@ -95,16 +117,37 @@ final class FileIcons {
       case "pdf":
         return ic_picture_as_pdf_fill;
       case "doc":
+      case "dot":
       case "docx":
+      case "docm":
+      case "dotx":
+      case "dotm":
       case "odt":
+      case "ott":
       case "rtf":
       case "ppt":
+      case "pps":
+      case "pot":
       case "pptx":
+      case "pptm":
+      case "ppsx":
+      case "ppsm":
+      case "potx":
+      case "potm":
       case "xls":
+      case "xlt":
       case "xlsx":
+      case "xlsm":
+      case "xltx":
+      case "xltm":
       case "ods":
+      case "ots":
       case "odp":
+      case "otp":
       case "csv":
+      case "tsv":
+      case "vcf":
+      case "ics":
       case "epub":
         return ic_description_fill;
       case "conf":

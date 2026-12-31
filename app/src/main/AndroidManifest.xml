@@ -124,6 +124,10 @@
     <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation"/>
     <data android:mimeType="application/vnd.ms-excel"/>
     <data android:mimeType="application/vnd.ms-powerpoint"/>
+    <data android:mimeType="application/vnd.ms-word.document.macroEnabled.12"/>
+    <data android:mimeType="application/vnd.ms-excel.sheet.macroEnabled.12"/>
+    <data android:mimeType="application/vnd.ms-powerpoint.presentation.macroEnabled.12"/>
+    <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.slideshow"/>
    </intent-filter>
    <intent-filter>
     <action android:name="android.intent.action.SEND"/>
@@ -142,6 +146,10 @@
     <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation"/>
     <data android:mimeType="application/vnd.ms-excel"/>
     <data android:mimeType="application/vnd.ms-powerpoint"/>
+    <data android:mimeType="application/vnd.ms-word.document.macroEnabled.12"/>
+    <data android:mimeType="application/vnd.ms-excel.sheet.macroEnabled.12"/>
+    <data android:mimeType="application/vnd.ms-powerpoint.presentation.macroEnabled.12"/>
+    <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.slideshow"/>
    </intent-filter>
   </activity>
   <service android:name=".Background" android:foregroundServiceType="dataSync" android:exported="false"/>
@@ -158,6 +166,7 @@
   </service>
   <service android:name=".MusicService" android:foregroundServiceType="mediaPlayback" android:exported="false"/>
   <service android:name=".BinCleanup" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+  <receiver android:name=".SplitInstallReceiver" android:exported="false"/>
   <provider android:name=".Reader" android:authorities="in.sawaransh.lilacfiles.read" android:exported="false" android:grantUriPermissions="true"/>
   <provider android:name=".LilacDocumentsProvider" android:authorities="in.sawaransh.lilacfiles.documents" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
    <intent-filter>

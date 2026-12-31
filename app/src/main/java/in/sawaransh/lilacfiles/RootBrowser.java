@@ -506,7 +506,7 @@ final class RootBrowser extends BaseAdapter {
                                           ? "Copied to " + m.title(dest)
                                           : "Failed to copy " + entry.name));
                         })));
-    m.option(box, ic_content_copy, "Copy path", () -> m.tools.clip(entry.path));
+    m.option(box, ic_copy_path, "Copy path", () -> m.tools.clip(entry.path));
     m.option(
         box,
         ic_delete_forever,

@@ -29,7 +29,7 @@ public class MusicService extends Service {
   AudioAttributes attributes;
   Song song;
   List<File> queue = Collections.emptyList();
-  int duration, repeat;
+  int duration, repeat, pendingStartAt;
   boolean ready, playing, resume, want, closing;
   final Runnable timeout = this::end;
   final BroadcastReceiver unplug =
@@ -112,16 +112,19 @@ public class MusicService extends Service {
 
   public int onStartCommand(Intent intent, int flags, int id) {
     String path = intent == null ? null : intent.getStringExtra("path");
+    int startAt = intent == null ? 0 : Math.max(0, intent.getIntExtra("startAt", 0));
     if (intent != null
         && intent.getData() != null
         && "content".equals(intent.getData().getScheme())) {
       closing = false;
       current = this;
+      pendingStartAt = startAt;
       queue = Collections.emptyList();
       load(new Song(intent.getData()));
     } else if (path != null) {
       closing = false;
       current = this;
+      pendingStartAt = startAt;
       File file = new File(path);
       queue = Collections.singletonList(file);
       load(file);
@@ -162,11 +165,12 @@ public class MusicService extends Service {
       if (track.uri == null) {
         Disk.safe(file);
         File root = Environment.getExternalStorageDirectory().getCanonicalFile();
+        int kind = Disk.fileKind(file);
         Disk.check(
             file.isFile()
                 && Volumes.allowed(
                     Volumes.rootFor(root, Volumes.discover(this).keySet(), file), file)
-                && Disk.fileKind(file) == 2,
+                && (kind == 2 || kind == 1),
             "Audio unavailable");
       }
       MediaPlayer p = player = new MediaPlayer();
@@ -177,6 +181,10 @@ public class MusicService extends Service {
             if (player != mp || closing) return;
             duration = Math.max(0, p.getDuration());
             ready = true;
+            if (pendingStartAt > 0 && pendingStartAt < duration) {
+              p.seekTo(pendingStartAt);
+            }
+            pendingStartAt = 0;
             if (song.loaded) lookup();
             if (want) play();
             else publish();
@@ -227,11 +235,12 @@ public class MusicService extends Service {
               List<File> files = new ArrayList<>();
               File folder = info.file.getParentFile();
               boolean hidden = getSharedPreferences("lilac", 0).getBoolean("hidden", false);
+              int targetKind = Disk.fileKind(info.file) == 1 ? 1 : 2;
               try {
                 for (File f : Disk.list(folder)) {
                   if (Thread.currentThread().isInterrupted()) return;
                   if ((hidden || !f.isHidden())
-                      && Disk.fileKind(f) == 2
+                      && Disk.fileKind(f) == targetKind
                       && f.isFile()
                       && !java.nio.file.Files.isSymbolicLink(f.toPath())) files.add(f);
                 }

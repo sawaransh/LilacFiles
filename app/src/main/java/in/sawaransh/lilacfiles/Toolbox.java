@@ -91,9 +91,9 @@ final class Toolbox {
     }
     if (matches(
         q,
-        "Storage cleaner",
-        "clean space disk large files exact duplicates similar photos images"))
-      tools.add(new CoreTool(ic_storage, "Storage cleaner", m.tools::insights));
+        "Storage analyzer",
+        "Storage cleaner clean space disk large files exact duplicates similar photos images folder usage"))
+      tools.add(new CoreTool(ic_storage, "Storage analyzer", m.tools::insights));
     if (matches(q, "File tags", "labels categories bookmarks"))
       tools.add(new CoreTool(ic_tag_outline, "File tags", m.organize::library));
     if (matches(q, "Cloud & storage providers", "usb sd card backup restore google drive"))

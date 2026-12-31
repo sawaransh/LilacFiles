@@ -115,12 +115,356 @@ final class ExtraViewers {
       WebView web = new WebView(m);
       web.getSettings().setJavaScriptEnabled(false);
       web.getSettings().setAllowFileAccess(false);
+      web.getSettings().setSupportZoom(true);
+      web.getSettings().setBuiltInZoomControls(true);
+      web.getSettings().setDisplayZoomControls(false);
       web.setBackgroundColor(m.bg);
       web.loadDataWithBaseURL(null, markdownToHtml(md, m.dark), "text/html", "utf-8", null);
       ws.content.addView(web, new LinearLayout.LayoutParams(MATCH, 0, 1));
     } catch (Exception e) {
       m.toast(m.error(e));
     }
+  }
+
+  static String svgToHtml(String rawSvg, boolean dark) {
+    return svgToHtml(rawSvg, dark ? 0 : 1);
+  }
+
+  static String svgToHtml(String rawSvg, int backdropMode) {
+    // Defense-in-depth sanitization alongside WebView JavaScript disabled + strict CSP
+    String clean =
+        rawSvg
+            .replaceAll("(?is)<script\\b[^>]*>.*?</script>", "")
+            .replaceAll("(?is)<foreignObject\\b[^>]*>.*?</foreignObject>", "")
+            .replaceAll("(?i)\\bon[a-z]+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)", "");
+    String bgCss;
+    if (backdropMode == 2) {
+      bgCss =
+          "background-color:#222028;background-image:linear-gradient(45deg,#2e2b36 25%,transparent 25%),"
+              + "linear-gradient(-45deg,#2e2b36 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#2e2b36 75%),"
+              + "linear-gradient(-45deg,transparent 75%,#2e2b36 75%);background-size:20px 20px;"
+              + "background-position:0 0,0 10px,10px -10px,-10px 0;";
+    } else if (backdropMode == 1) {
+      bgCss = "background:#faf8fc;";
+    } else {
+      bgCss = "background:#17141d;";
+    }
+    return "<!doctype html><html><head><meta charset='utf-8'>"
+        + "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">"
+        + "<meta name='viewport' content='width=device-width,initial-scale=1,minimum-scale=0.25,maximum-scale=8,user-scalable=yes'>"
+        + "<style>html,body{margin:0;padding:0;width:100%;min-height:100vh;"
+        + bgCss
+        + "display:flex;align-items:center;justify-content:center;box-sizing:border-box}"
+        + ".wrap{padding:20px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:100%;min-height:100vh}"
+        + "svg{max-width:100%;max-height:88vh;width:auto;height:auto;display:block}</style></head>"
+        + "<body><div class='wrap'>"
+        + clean
+        + "</div></body></html>";
+  }
+
+  static void showSvg(Main m, File f) {
+    try {
+      boolean gz = Disk.ext(f).equals("svgz");
+      byte[] bytes;
+      try (InputStream raw = new FileInputStream(f);
+          InputStream in = gz ? new GZIPInputStream(raw) : raw) {
+        bytes = DocumentActivity.read(in);
+      }
+      String svg = new String(bytes, StandardCharsets.UTF_8);
+      WorkspaceScreen ws = new WorkspaceScreen(m, f.getName(), null);
+      WebView web = new WebView(m);
+      web.getSettings().setJavaScriptEnabled(false);
+      web.getSettings().setAllowFileAccess(false);
+      web.getSettings().setAllowContentAccess(false);
+      web.getSettings().setBlockNetworkLoads(true);
+      web.getSettings().setSupportZoom(true);
+      web.getSettings().setBuiltInZoomControls(true);
+      web.getSettings().setDisplayZoomControls(false);
+      web.getSettings().setUseWideViewPort(true);
+      web.getSettings().setLoadWithOverviewMode(true);
+      web.setBackgroundColor(m.bg);
+      int[] backdrop = {2}; // Start with subtle checkerboard so dark & white SVGs both pop
+      ws.addHeaderAction(
+          ic_contrast,
+          "Switch background",
+          () -> {
+            backdrop[0] = (backdrop[0] + 1) % 3;
+            web.loadDataWithBaseURL(null, svgToHtml(svg, backdrop[0]), "text/html", "utf-8", null);
+          });
+      if (!gz && f.length() <= DocumentActivity.LIMIT) {
+        ws.addHeaderAction(
+            ic_edit,
+            "Edit XML",
+            () -> {
+              ws.close();
+              m.edit(f, false);
+            });
+      }
+      ws.addHeaderAction(ic_open_in_new, "Open with", () -> m.external(f, false));
+      web.loadDataWithBaseURL(null, svgToHtml(svg, backdrop[0]), "text/html", "utf-8", null);
+      ws.content.addView(web, new LinearLayout.LayoutParams(MATCH, 0, 1));
+    } catch (Exception e) {
+      m.toast(m.error(e));
+    }
+  }
+
+  static void showVcard(Main m, File f) {
+    try {
+      String raw = new String(DocumentActivity.readLocal(f), StandardCharsets.UTF_8);
+      List<Map<String, List<String>>> cards = parseIcsOrVcfBlocks(raw, "VCARD");
+      Disk.check(!cards.isEmpty(), "No contacts found in vCard");
+      WorkspaceScreen ws = new WorkspaceScreen(m, f.getName(), null);
+      ws.addHeaderAction(ic_open_in_new, "Import / Open with", () -> m.external(f, false));
+      ScrollView sc = m.put(ws.content, new ScrollView(m), MATCH, 0, 1);
+      LinearLayout body = m.col();
+      body.setPadding(m.dp(16), m.dp(12), m.dp(16), m.dp(24));
+      sc.addView(body);
+      m.add(
+          body,
+          m.one(
+              cards.size() + (cards.size() == 1 ? " contact" : " contacts"),
+              13,
+              m.sub,
+              true));
+      m.gap(body, 10);
+      int shown = 0;
+      for (Map<String, List<String>> card : cards) {
+        if (++shown > 200) {
+          m.hint(body, "Showing first 200 of " + cards.size() + " contacts.");
+          break;
+        }
+        LinearLayout box = m.add(body, m.col());
+        box.setBackground(m.shape(m.panel, 22));
+        m.pad(box, 16, 14);
+        String fn = firstVal(card, "FN");
+        if (fn.isEmpty()) fn = firstVal(card, "N").replace(';', ' ').trim();
+        if (fn.isEmpty()) fn = "Unnamed Contact";
+        m.add(box, m.label(fn, 17, m.fg, true));
+        String org = firstVal(card, "ORG").replace(';', ' ').trim();
+        String role = firstVal(card, "TITLE");
+        if (!org.isEmpty() || !role.isEmpty()) {
+          m.gap(box, 2);
+          m.add(
+              box,
+              m.label(
+                  org.isEmpty() ? role : (role.isEmpty() ? org : role + " · " + org),
+                  13,
+                  m.accent,
+                  false));
+        }
+        addFieldRows(m, box, "Phone", card.get("TEL"));
+        addFieldRows(m, box, "Email", card.get("EMAIL"));
+        addFieldRows(m, box, "Address", card.get("ADR"));
+        addFieldRows(m, box, "Website", card.get("URL"));
+        addFieldRows(m, box, "Note", card.get("NOTE"));
+        m.gap(body, 10);
+      }
+    } catch (Exception e) {
+      m.toast(m.error(e));
+    }
+  }
+
+  static void showCalendar(Main m, File f) {
+    try {
+      String raw = new String(DocumentActivity.readLocal(f), StandardCharsets.UTF_8);
+      List<Map<String, List<String>>> events = parseIcsOrVcfBlocks(raw, "VEVENT");
+      Disk.check(!events.isEmpty(), "No calendar events found");
+      WorkspaceScreen ws = new WorkspaceScreen(m, f.getName(), null);
+      ws.addHeaderAction(ic_open_in_new, "Add to Calendar / Open with", () -> m.external(f, false));
+      ScrollView sc = m.put(ws.content, new ScrollView(m), MATCH, 0, 1);
+      LinearLayout body = m.col();
+      body.setPadding(m.dp(16), m.dp(12), m.dp(16), m.dp(24));
+      sc.addView(body);
+      m.add(
+          body,
+          m.one(
+              events.size() + (events.size() == 1 ? " calendar event" : " calendar events"),
+              13,
+              m.sub,
+              true));
+      m.gap(body, 10);
+      int shown = 0;
+      for (Map<String, List<String>> ev : events) {
+        if (++shown > 200) break;
+        LinearLayout box = m.add(body, m.col());
+        box.setBackground(m.shape(m.panel, 22));
+        m.pad(box, 16, 14);
+        String summary = firstVal(ev, "SUMMARY");
+        m.add(box, m.label(summary.isEmpty() ? "Untitled Event" : summary, 17, m.fg, true));
+        String start = formatIcsDate(firstVal(ev, "DTSTART"));
+        String end = formatIcsDate(firstVal(ev, "DTEND"));
+        if (!start.isEmpty()) {
+          m.gap(box, 4);
+          m.add(
+              box,
+              m.label(end.isEmpty() ? start : (start + "  →  " + end), 13, m.accent, true));
+        }
+        addFieldRows(m, box, "Location", ev.get("LOCATION"));
+        addFieldRows(m, box, "Organizer", ev.get("ORGANIZER"));
+        addFieldRows(m, box, "Details", ev.get("DESCRIPTION"));
+        m.gap(body, 10);
+      }
+    } catch (Exception e) {
+      m.toast(m.error(e));
+    }
+  }
+
+  static void showCertificate(Main m, File f) {
+    try (InputStream in = new FileInputStream(f)) {
+      java.security.cert.CertificateFactory cf =
+          java.security.cert.CertificateFactory.getInstance("X.509");
+      Collection<? extends java.security.cert.Certificate> certs = cf.generateCertificates(in);
+      Disk.check(!certs.isEmpty(), "No X.509 certificates found");
+      WorkspaceScreen ws = new WorkspaceScreen(m, f.getName(), null);
+      if (f.length() <= DocumentActivity.LIMIT) {
+        ws.addHeaderAction(
+            ic_code,
+            "View raw file",
+            () -> {
+              ws.close();
+              m.edit(f, false);
+            });
+      }
+      ws.addHeaderAction(ic_open_in_new, "Open with", () -> m.external(f, false));
+      ScrollView sc = m.put(ws.content, new ScrollView(m), MATCH, 0, 1);
+      LinearLayout body = m.col();
+      body.setPadding(m.dp(16), m.dp(12), m.dp(16), m.dp(24));
+      sc.addView(body);
+      int idx = 0;
+      for (java.security.cert.Certificate cert : certs) {
+        idx++;
+        LinearLayout box = m.add(body, m.col());
+        box.setBackground(m.shape(m.panel, 22));
+        m.pad(box, 16, 14);
+        if (cert instanceof java.security.cert.X509Certificate) {
+          java.security.cert.X509Certificate x = (java.security.cert.X509Certificate) cert;
+          boolean validNow = true;
+          try {
+            x.checkValidity();
+          } catch (Exception expired) {
+            validNow = false;
+          }
+          m.add(
+              box,
+              m.label(
+                  "Certificate " + idx + (validNow ? "  ·  Valid" : "  ·  Expired / Not yet valid"),
+                  16,
+                  validNow ? m.accent : m.fg,
+                  true));
+          addKvRow(m, box, "Subject", x.getSubjectX500Principal().getName());
+          addKvRow(m, box, "Issuer", x.getIssuerX500Principal().getName());
+          addKvRow(m, box, "Valid from", String.valueOf(x.getNotBefore()));
+          addKvRow(m, box, "Valid until", String.valueOf(x.getNotAfter()));
+          addKvRow(m, box, "Serial number", x.getSerialNumber().toString(16).toUpperCase(Locale.ROOT));
+          addKvRow(m, box, "Signature", x.getSigAlgName());
+          addKvRow(m, box, "Public key", x.getPublicKey().getAlgorithm());
+          java.security.MessageDigest sha256 =
+              java.security.MessageDigest.getInstance("SHA-256");
+          byte[] digest = sha256.digest(x.getEncoded());
+          StringBuilder fp = new StringBuilder();
+          for (int i = 0; i < digest.length; i++) {
+            if (i > 0) fp.append(':');
+            fp.append(String.format(Locale.ROOT, "%02X", digest[i]));
+          }
+          addKvRow(m, box, "SHA-256", fp.toString());
+        } else {
+          m.add(box, m.label(cert.getType(), 15, m.fg, true));
+        }
+        m.gap(body, 12);
+      }
+    } catch (Exception e) {
+      // Some .pem files hold SSH/private keys rather than X.509 certificates; fall back to inspector/editor
+      if (f.length() <= DocumentActivity.LIMIT && FileTypeDetector.isLikelyText(f)) {
+        m.edit(f, false);
+      } else {
+        UniversalInspector.show(m, f);
+      }
+    }
+  }
+
+  private static void addFieldRows(Main m, LinearLayout box, String label, List<String> vals) {
+    if (vals == null || vals.isEmpty()) return;
+    for (String v : vals) {
+      String clean = v.replace("\\n", "\n").replace("\\,", ",").replace(';', ' ').trim();
+      if (!clean.isEmpty()) addKvRow(m, box, label, clean);
+    }
+  }
+
+  private static void addKvRow(Main m, LinearLayout box, String key, String val) {
+    if (val == null || val.isEmpty()) return;
+    m.gap(box, 8);
+    m.add(box, m.one(key, 11, m.sub, true));
+    TextView tv = m.add(box, m.label(val, 14, m.fg, false));
+    tv.setTextIsSelectable(true);
+  }
+
+  private static String firstVal(Map<String, List<String>> map, String key) {
+    List<String> list = map.get(key);
+    return list == null || list.isEmpty() ? "" : list.get(0).trim();
+  }
+
+  private static String formatIcsDate(String raw) {
+    if (raw == null || raw.length() < 8) return raw == null ? "" : raw;
+    String s = raw.trim();
+    if (s.length() >= 8 && s.substring(0, 8).matches("\\d{8}")) {
+      String date = s.substring(0, 4) + "-" + s.substring(4, 6) + "-" + s.substring(6, 8);
+      if (s.length() >= 13 && s.charAt(8) == 'T' && s.substring(9, 13).matches("\\d{4}")) {
+        return date + " " + s.substring(9, 11) + ":" + s.substring(11, 13) + (s.endsWith("Z") ? " UTC" : "");
+      }
+      return date;
+    }
+    return s;
+  }
+
+  private static List<Map<String, List<String>>> parseIcsOrVcfBlocks(String raw, String blockTag) {
+    String unfolded = raw.replace("\r\n", "\n").replaceAll("\n[ \t]", "");
+    // Also merge Quoted-Printable soft line breaks (=\n)
+    unfolded = unfolded.replace("=\n", "");
+    List<Map<String, List<String>>> out = new ArrayList<>();
+    Map<String, List<String>> cur = null;
+    String begin = "BEGIN:" + blockTag;
+    String end = "END:" + blockTag;
+    for (String line : unfolded.split("\n")) {
+      String t = line.trim();
+      if (t.equalsIgnoreCase(begin)) {
+        cur = new LinkedHashMap<>();
+      } else if (t.equalsIgnoreCase(end)) {
+        if (cur != null) out.add(cur);
+        cur = null;
+      } else if (cur != null) {
+        int colon = t.indexOf(':');
+        if (colon <= 0) continue;
+        String left = t.substring(0, colon);
+        String value = t.substring(colon + 1);
+        String[] parts = left.split(";");
+        String prop = parts[0].toUpperCase(Locale.ROOT);
+        if (left.toUpperCase(Locale.ROOT).contains("ENCODING=QUOTED-PRINTABLE")) {
+          value = decodeQuotedPrintable(value);
+        }
+        if (prop.equals("ORGANIZER") && value.toLowerCase(Locale.ROOT).startsWith("mailto:")) {
+          value = value.substring(7);
+        }
+        cur.computeIfAbsent(prop, k -> new ArrayList<>()).add(value);
+      }
+    }
+    return out;
+  }
+
+  private static String decodeQuotedPrintable(String s) {
+    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '=' && i + 2 < s.length()) {
+        try {
+          bos.write(Integer.parseInt(s.substring(i + 1, i + 3), 16));
+          i += 2;
+          continue;
+        } catch (NumberFormatException ignored) {
+        }
+      }
+      bos.write((byte) c);
+    }
+    return new String(bos.toByteArray(), StandardCharsets.UTF_8);
   }
 
   static void showEpub(Main m, File f) {
@@ -147,6 +491,9 @@ final class ExtraViewers {
                   WebView web = new WebView(m);
                   web.getSettings().setJavaScriptEnabled(false);
                   web.getSettings().setAllowFileAccess(false);
+                  web.getSettings().setSupportZoom(true);
+                  web.getSettings().setBuiltInZoomControls(true);
+                  web.getSettings().setDisplayZoomControls(false);
                   web.setBackgroundColor(m.bg);
                   ws.content.addView(web, new LinearLayout.LayoutParams(MATCH, 0, 1));
 
@@ -282,7 +629,7 @@ final class ExtraViewers {
     }
 
     WorkspaceScreen ws = new WorkspaceScreen(m, f.getName(), null);
-    ImageView iv = new ImageView(m);
+    Builtins.Zoom iv = m.viewers.new Zoom();
     iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
     iv.setBackgroundColor(m.amoled() || m.dark ? Color.BLACK : m.bg);
     ws.content.addView(iv, new LinearLayout.LayoutParams(MATCH, 0, 1));
@@ -307,7 +654,10 @@ final class ExtraViewers {
                     Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
                     m.ui.post(
                         () -> {
-                          if (m.dialog == ws.dialog && cur[0] == i) iv.setImageBitmap(bmp);
+                          if (m.dialog == ws.dialog && cur[0] == i) {
+                            iv.reset();
+                            iv.setImageBitmap(bmp);
+                          }
                         });
                   }
                 } catch (Exception ignored) {
@@ -315,13 +665,20 @@ final class ExtraViewers {
               });
         };
 
-    iv.setOnClickListener(
-        v -> {
+    iv.prev =
+        () -> {
+          if (cur[0] > 0) {
+            cur[0]--;
+            loadPage.run();
+          }
+        };
+    iv.next =
+        () -> {
           if (cur[0] + 1 < pages.size()) {
             cur[0]++;
             loadPage.run();
           }
-        });
+        };
 
     m.put(
         bar,

@@ -5586,7 +5586,7 @@ public class RunTest {
     Assert.assertTrue(xls.createNewFile());
     m.open(xls);
     waitFor(m, "Change default");
-    Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Lilac Office"));
+    Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Lilac Office"));
     m.close();
     File sheet = new File(m.root, "Budget.xlsx");
     java.nio.file.Files.writeString(sheet.toPath(), "spreadsheet");

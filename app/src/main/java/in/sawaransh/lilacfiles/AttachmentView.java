@@ -3,6 +3,7 @@ package in.sawaransh.lilacfiles;
 import static in.sawaransh.lilacfiles.DocumentActivity.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
+import android.content.Intent;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.graphics.pdf.PdfRenderer;
@@ -32,12 +33,33 @@ final class AttachmentView {
       FrameLayout frame = a.add(a.root, new FrameLayout(a), MATCH, 0, 1);
       frame.setBackgroundColor(Color.BLACK);
       video = new PipVideo(a);
+      video.onBackgroundAudio =
+          () -> {
+            int pos = Math.max(0, video.getCurrentPosition());
+            video.clearPip();
+            video.stopPlayback();
+            try {
+              Intent play =
+                  new Intent(a, MusicService.class)
+                      .setData(a.uri)
+                      .putExtra("startAt", pos)
+                      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+              a.startForegroundService(play);
+              a.finish();
+            } catch (RuntimeException e) {
+              Toast.makeText(a, "Couldn’t start background audio", Toast.LENGTH_SHORT).show();
+            }
+          };
       frame.addView(video, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
       controls = new MediaController(a);
       video.setMediaController(controls);
       video.setOnPreparedListener(
           p -> {
-            video.prepared(p.getVideoWidth(), p.getVideoHeight());
+            video.preparedFromUri(a.uri, p.getVideoWidth(), p.getVideoHeight());
+            p.setOnVideoSizeChangedListener(
+                (mp, vw, vh) -> {
+                  if (vw > 0 && vh > 0) video.preparedFromUri(a.uri, vw, vh);
+                });
             video.post(video::refresh); // VideoView applies its pending start after this listener.
           });
       video.setOnCompletionListener(p -> video.refresh());
@@ -62,8 +84,15 @@ final class AttachmentView {
       openEncrypted();
       return;
     }
+    String lowerExt = Disk.ext(new File(a.name));
+    if (lowerExt.matches("svg|svgz")
+        || "image/svg+xml".equals(a.type)
+        || lowerExt.matches("md|markdown")) {
+      openWebPreview(lowerExt);
+      return;
+    }
     boolean document = a.type.equals("application/pdf");
-    if (!document && !a.type.startsWith("image/")) {
+    if (!document && !a.type.startsWith("image/") && !ImageFormats.supportsExt(lowerExt)) {
       details();
       return;
     }
@@ -112,17 +141,31 @@ final class AttachmentView {
               }
               a.post(() -> showPage(0));
             } else {
-              Drawable d =
-                  ImageDecoder.decodeDrawable(
-                      ImageDecoder.createSource(a.getContentResolver(), a.uri),
-                      (decoder, info, src) -> {
-                        int span = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
-                        decoder.setTargetSampleSize(Math.max(1, (int) Math.ceil(span / 3072d)));
-                      });
+              Drawable d = null;
+              try {
+                d =
+                    ImageDecoder.decodeDrawable(
+                        ImageDecoder.createSource(a.getContentResolver(), a.uri),
+                        (decoder, info, src) -> {
+                          int span = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                          decoder.setTargetSampleSize(Math.max(1, (int) Math.ceil(span / 3072d)));
+                        });
+              } catch (Exception | OutOfMemoryError primaryErr) {
+                try (InputStream in = a.getContentResolver().openInputStream(a.uri)) {
+                  if (in != null) {
+                    ImageFormats.Decoded extDec = ImageFormats.decode(in, 2560);
+                    if (extDec != null && extDec.bitmap != null) {
+                      d = new BitmapDrawable(a.getResources(), extDec.bitmap);
+                    }
+                  }
+                }
+                if (d == null) throw primaryErr;
+              }
+              final Drawable result = d;
               a.post(
                   () -> {
-                    image.setImageDrawable(d);
-                    if (d instanceof Animatable) ((Animatable) d).start();
+                    image.setImageDrawable(result);
+                    if (result instanceof Animatable) ((Animatable) result).start();
                   });
             }
           } catch (Exception | OutOfMemoryError e) {
@@ -340,10 +383,49 @@ final class AttachmentView {
     change.accept(0);
   }
 
+  private android.webkit.WebView richWeb;
+
+  private void openWebPreview(String ext) {
+    if (a.uri != null && a.header.getChildCount() <= 4)
+      a.button(a.header, ic_open_in_new, "Open with", a::openWith);
+    richWeb = a.add(a.root, new android.webkit.WebView(a), MATCH, 0, 1);
+    android.webkit.WebSettings s = richWeb.getSettings();
+    s.setJavaScriptEnabled(false);
+    s.setAllowFileAccess(false);
+    s.setAllowContentAccess(false);
+    s.setBlockNetworkLoads(true);
+    s.setSupportZoom(true);
+    s.setBuiltInZoomControls(true);
+    s.setDisplayZoomControls(false);
+    s.setUseWideViewPort(true);
+    s.setLoadWithOverviewMode(ext.startsWith("svg"));
+    richWeb.setBackgroundColor(a.bg);
+    boolean dark = Color.luminance(a.bg) < 0.45f;
+    a.io.execute(
+        () -> {
+          try (InputStream rawIn =
+              a.uri == null
+                  ? new FileInputStream(a.file)
+                  : a.getContentResolver().openInputStream(a.uri)) {
+            Disk.check(rawIn != null, "File unavailable");
+            InputStream in = ext.equals("svgz") ? new GZIPInputStream(rawIn) : rawIn;
+            byte[] bytes = DocumentActivity.read(in);
+            String text = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
+            String html =
+                ext.startsWith("svg")
+                    ? ExtraViewers.svgToHtml(text, dark)
+                    : ExtraViewers.markdownToHtml(text, dark);
+            a.post(() -> richWeb.loadDataWithBaseURL(null, html, "text/html", "utf-8", null));
+          } catch (Exception e) {
+            a.post(this::error);
+          }
+        });
+  }
+
   void details() {
     if (a.uri != null && a.header.getChildCount() == 3)
       a.button(a.header, ic_open_in_new, "Open with", a::openWith);
-    if (OfficeLayout.supports(new File(a.name)) || a.type.contains("openxmlformats")) {
+    if (OfficeLayout.supports(new File(a.name)) || OfficeLayout.supportsMime(a.type)) {
       office = new OfficeViewer(a);
       office.open();
       return;
@@ -420,6 +502,11 @@ final class AttachmentView {
 
   void close() {
     if (office != null) office.close();
+    if (richWeb != null) {
+      a.root.removeView(richWeb);
+      richWeb.destroy();
+      richWeb = null;
+    }
     if (video != null) {
       video.clearPip();
       video.stopPlayback();

@@ -1,0 +1,3 @@
+• Seamless Office gestures & broad format support (#81): full-screen pinch-zoom, 2D sticky-header sheets, slide swipe & tabs, legacy .doc/.xls/.ppt, ODF, RTF, CSV/TSV, SVG, TIFF/RAW/PSD/ICO, split-APK bundles & Universal File Inspector
+• Storage Analyzer revamp (#54) with folder usage, cleanup cards & upgraded perceptual similar-photo engine
+• Video PiP background-audio & next-video controls, true PiP aspect ratio & distinct Copy path icon

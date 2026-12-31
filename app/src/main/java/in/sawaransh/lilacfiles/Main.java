@@ -3002,7 +3002,7 @@ public class Main extends Activity {
         ic_add_to_home,
         getString(R.string.add_to_home_screen),
         () -> HomeShortcuts.pin(this, target));
-    option(items, ic_content_copy, "Copy path", () -> tools.copyPath(target));
+    option(items, ic_copy_path, "Copy path", () -> tools.copyPath(target));
     option(items, ic_info, "Details", () -> showFileDetails(target));
     optionRow(
         items,
@@ -3472,7 +3472,7 @@ public class Main extends Activity {
           navx::dualToggle);
       option(l, ic_history, "Folder history", tools::history);
       option(l, ic_open_in_new, "Other storage & cloud", providers::locations);
-      option(l, ic_content_copy, "Copy path", () -> tools.copyPath(dir));
+      option(l, ic_copy_path, "Copy path", () -> tools.copyPath(dir));
     }
 
     if (page == 2 && stars().size() > 1)
@@ -3625,7 +3625,7 @@ public class Main extends Activity {
     if (f.isDirectory() && stars().contains(f.getPath()))
       option(l, ic_edit, "Edit shortcut", () -> Shortcut.bookmark(this, f).edit(false));
     option(l, ic_lock_fill, "Move to Secure", () -> secure.move(one));
-    option(l, ic_content_copy, "Copy path", () -> tools.copyPath(f));
+    option(l, ic_copy_path, "Copy path", () -> tools.copyPath(f));
 
     hint(l, "Tools & archive");
     if (!f.isDirectory()) {
@@ -3638,6 +3638,7 @@ public class Main extends Activity {
       if (Disk.kind(f) == 1 && Modules.installed(this, Modules.MEDIA)) {
         option(l, ic_edit, "Edit video", () -> VideoEditor.open(this, f));
       }
+      option(l, ic_manage_search, "Inspect format", () -> UniversalInspector.show(this, f));
       option(l, ic_code, "Hex viewer", () -> viewers.hex(f, 0));
       option(l, ic_fingerprint, "Checksums", () -> tools.hash(f));
       if (Disk.ext(f).equals("zip"))
@@ -4806,7 +4807,8 @@ public class Main extends Activity {
                     new ComponentName[] {new ComponentName(this, AttachmentPlayer.class)}));
       }
     } catch (ActivityNotFoundException e) {
-      toast("No app found to open this file");
+      if (!share) UniversalInspector.show(this, f);
+      else toast("No app found to share this file");
     } catch (Exception e) {
       toast(error(e));
     }
@@ -4834,8 +4836,22 @@ public class Main extends Activity {
       Documents.text(this, f);
       return;
     }
-    if (DocumentActivity.textFile(f) && f.length() <= DocumentActivity.LIMIT) edit(f, false);
-    else external(f, false);
+    if (DocumentActivity.textFile(f) && f.length() <= DocumentActivity.LIMIT) {
+      edit(f, false);
+      return;
+    }
+    // Universal magic-byte & container detection for unknown, misnamed, or extensionless files
+    try {
+      FileTypeDetector.Result det = FileTypeDetector.detect(f);
+      if (!det.extension.isEmpty() && viewers.canOpenExtension(det.extension, f)) {
+        if (!det.extensionMatches || Disk.ext(f).isEmpty()) {
+          toast("Opening as " + det.label);
+        }
+        if (viewers.openAs(f, det.extension, source)) return;
+      }
+    } catch (Exception ignored) {
+    }
+    UniversalInspector.show(this, f);
   }
 
   void edit(File f, boolean fresh) {

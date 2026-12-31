@@ -35,11 +35,14 @@ final class Viewers {
   };
 
   static int type(File f) {
+    String ext = Disk.ext(f);
+    if (ext.matches("svg|svgz|vcf|ics|pem|crt|cer|der")) return -1;
     int k = Disk.fileKind(f);
     if (k >= 0 && k <= 2) return k;
-    if (Disk.ext(f).equals("pdf")) return 3;
+    if (ext.equals("pdf")) return 3;
+    if (Documents.office.containsKey(ext)) return 5;
     if (DocumentActivity.textFile(f)) return 4;
-    return Documents.office.containsKey(Disk.ext(f)) ? 5 : -1;
+    return -1;
   }
 
   static String key(int type) {
@@ -132,7 +135,7 @@ final class Viewers {
     if (id == 5)
       m.hint(
           ui.box,
-          "Automatic opens DOCX, XLSX and PPTX in Lilac Office. Other formats use an installed app when available.");
+          "Automatic opens Word, Excel, PowerPoint, OpenDocument, RTF and CSV/TSV in Lilac Office.");
     ui.group("Open directly with");
     Map<String, String> packages = new LinkedHashMap<>();
     for (String ext : samples[id]) {

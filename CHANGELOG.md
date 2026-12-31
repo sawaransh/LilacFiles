@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.0.10](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.10) · 2026-12-31
+
+### Seamless Office gestures, universal format detection & broad format support (#81), Storage Analyzer revamp (#54), and PiP upgrades
+
+- **Seamless Office gestures & layout engine:** Removed letterboxed `WebView` clipping on presentations so `PPTX`/`PPT`/`ODP` slides zoom smoothly across the full screen in portrait and landscape, added single-finger horizontal slide swipe when unzoomed, upgraded spreadsheets (`XLSX`/`XLS`/`ODS`/`CSV`/`TSV`) with natural cell sizing, native 2D scroll + pinch-zoom (`0.2x`–`6x`), sticky row & column headers, a **Fit / 100%** toggle, a scrollable **1-tap Sheet / Slide pill bar**, **Find in document**, and recursive `<grpSp>` group-shape rendering.
+- **Broad zero-dependency format support (#81):** Added pure-Java OLE2 Compound File rendering for legacy **`.doc`**, **`.xls`** (BIFF8 multi-sheet), and **`.ppt`**, visual HTML rendering for OpenDocument (**`.odt`/`.ods`/`.odp`**), OOXML macro/template/slideshow variants, **`.rtf`**, interactive **`.csv`/`.tsv`** tables (with 1-tap raw text edit), **SVG/SVGZ** zoomable preview with backdrop switcher, **ICO/CUR, TIFF, Camera RAW previews (`.dng`, `.cr2`, `.nef`, `.arw`, `.orf`, `.rw2`, `.raf`), `.psd`, and Netpbm**, **`.apks`/`.apkm`/`.xapk` split-APK bundle installation**, and **vCard (`.vcf`), iCalendar (`.ics`), and X.509 certificate** viewers.
+- **Universal File Detection & Inspector (#81):** Deep magic-byte, ZIP central-directory, and OLE2 stream sniffing automatically routes misnamed, `.bin`, or extensionless files to the right built-in viewer, backed by a **Universal File Inspector** workspace with header inspection, 1-tap extension repair, readable strings preview, hex viewer, and checksums.
+- **Storage Analyzer & perceptual similar-photo engine (#54):** Full-screen **Storage Analyzer** workspace with *Overview & cleanup* and *Folder usage* tabs, multi-volume switcher, cleanup cards, redesigned scan-scope folder selector, integrated exact + similar photo grouping, and upgraded `64×64 → 9×9` 128-bit 2D gradient dHash + exposure-normalized YCbCr NCC matching.
+- **Video PiP & UI polish:** Added **Background audio** (`MusicService` handoff) and **Next video** actions directly in Picture-in-Picture, preserved true portrait/landscape video aspect ratios in PiP, and introduced a dedicated chain-link **Copy path** icon across all menus.
+
 ## [3.0.9](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.9) · 2026-12-30
 
 ### Sidebar customization (#98), portrait & landscape grid columns (#91), and file picker thumbnails (#95)

@@ -12,6 +12,8 @@ final class DuplicateScan {
     final long size, time;
     String hash;
     long pixels;
+    boolean exactCopy;
+    int similarity = 100;
 
     Copy(File f, BasicFileAttributes a) {
       file = f;
@@ -32,7 +34,6 @@ final class DuplicateScan {
 
   static final class Guard {
     final Copy keep, remove;
-
     final boolean visual;
 
     Guard(Copy keep, Copy remove) {
@@ -69,6 +70,50 @@ final class DuplicateScan {
     long savings() {
       return files.get(0).size * (files.size() - 1);
     }
+
+    int exactExtraCount() {
+      Set<String> seen = new HashSet<>();
+      int exact = 0;
+      for (Copy c : files) {
+        if (c.hash != null && !seen.add(c.hash)) exact++;
+      }
+      return exact;
+    }
+
+    int visualExtraCount() {
+      return Math.max(0, (files.size() - 1) - exactExtraCount());
+    }
+
+    boolean isExactDuplicateOfOther(Copy target, Copy preferredKeep) {
+      if (target.hash == null) return false;
+      if (preferredKeep != null && preferredKeep != target && target.hash.equals(preferredKeep.hash)) {
+        return true;
+      }
+      for (Copy c : files) {
+        if (c != target && target.hash.equals(c.hash)) {
+          // If target isn't the preferred keep, and shares a hash with any kept/earlier copy
+          if (c == preferredKeep) return true;
+        }
+      }
+      // Check if another copy earlier in the group shares the exact same hash
+      for (Copy c : files) {
+        if (c == target) break;
+        if (target.hash.equals(c.hash)) return true;
+      }
+      return false;
+    }
+
+    int bestVisualSimilarity() {
+      int minSim = 99;
+      boolean found = false;
+      for (Copy c : files) {
+        if (c.similarity < 100) {
+          minSim = Math.min(minSim, c.similarity);
+          found = true;
+        }
+      }
+      return found ? minSim : 100;
+    }
   }
 
   // Publish only verified pairs. The worker never mutates lists owned by the UI.
@@ -95,8 +140,11 @@ final class DuplicateScan {
       group = new Group(files);
       clusters.put(match.anchor, group);
     }
-    group.files.add(match.next);
-    if (group.files.size() == 2) groups.add(group);
+    if (!group.files.contains(match.next)) {
+      group.files.add(match.next);
+    }
+    clusters.put(match.next, group);
+    if (group.files.size() == 2 && !groups.contains(group)) groups.add(group);
   }
 
   void flush() {
@@ -149,12 +197,16 @@ final class DuplicateScan {
             if (a.isRegularFile() && a.size() > 0 && (hidden || !f.isHidden())) {
               if (similar) {
                 if (Disk.fileKind(f) != 0) return FileVisitResult.CONTINUE;
-                report(
-                    status,
-                    (exactPhotos ? "Checking copies · " : "Comparing photos · ") + (++count));
+                report(status, "Analyzing photos · " + (++count));
                 try {
                   Copy next = new Copy(f, a);
-                  Copy anchor = exactPhotos ? photos.identical(next) : photos.add(next);
+                  // Always check byte-exact identity first (fast size -> CRC -> SHA-256),
+                  // then fall back to perceptual 2D-dHash + YCbCr correlation so exact duplicates
+                  // and similar shots are unified into one structured group.
+                  Copy anchor = photos.identical(next);
+                  if (anchor == null && !exactPhotos) {
+                    anchor = photos.add(next);
+                  }
                   if (anchor != null) {
                     if (!SimilarPhotos.fingerprint(anchor) || !SimilarPhotos.fingerprint(next))
                       skipped++;

@@ -12,20 +12,44 @@ final class Documents {
   static final Map<String, String> office =
       Map.ofEntries(
           Map.entry("doc", "application/msword"),
+          Map.entry("dot", "application/msword"),
           Map.entry(
               "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+          Map.entry("docm", "application/vnd.ms-word.document.macroEnabled.12"),
+          Map.entry(
+              "dotx", "application/vnd.openxmlformats-officedocument.wordprocessingml.template"),
+          Map.entry("dotm", "application/vnd.ms-word.template.macroEnabled.12"),
           Map.entry("xls", "application/vnd.ms-excel"),
+          Map.entry("xlt", "application/vnd.ms-excel"),
           Map.entry("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+          Map.entry("xlsm", "application/vnd.ms-excel.sheet.macroEnabled.12"),
+          Map.entry(
+              "xltx", "application/vnd.openxmlformats-officedocument.spreadsheetml.template"),
+          Map.entry("xltm", "application/vnd.ms-excel.template.macroEnabled.12"),
           Map.entry("ppt", "application/vnd.ms-powerpoint"),
+          Map.entry("pps", "application/vnd.ms-powerpoint"),
+          Map.entry("pot", "application/vnd.ms-powerpoint"),
           Map.entry(
               "pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+          Map.entry("pptm", "application/vnd.ms-powerpoint.presentation.macroEnabled.12"),
+          Map.entry(
+              "ppsx", "application/vnd.openxmlformats-officedocument.presentationml.slideshow"),
+          Map.entry("ppsm", "application/vnd.ms-powerpoint.slideshow.macroEnabled.12"),
+          Map.entry(
+              "potx", "application/vnd.openxmlformats-officedocument.presentationml.template"),
+          Map.entry("potm", "application/vnd.ms-powerpoint.template.macroEnabled.12"),
           Map.entry("odt", "application/vnd.oasis.opendocument.text"),
+          Map.entry("ott", "application/vnd.oasis.opendocument.text-template"),
           Map.entry("ods", "application/vnd.oasis.opendocument.spreadsheet"),
+          Map.entry("ots", "application/vnd.oasis.opendocument.spreadsheet-template"),
           Map.entry("odp", "application/vnd.oasis.opendocument.presentation"),
-          Map.entry("rtf", "application/rtf"));
+          Map.entry("otp", "application/vnd.oasis.opendocument.presentation-template"),
+          Map.entry("rtf", "application/rtf"),
+          Map.entry("csv", "text/csv"),
+          Map.entry("tsv", "text/tab-separated-values"));
 
   static boolean preview(File f) {
-    return Disk.ext(f).matches("docx|xlsx|pptx|odt|ods|odp");
+    return OfficeLayout.supports(f);
   }
 
   static String type(String name, String declared) {
