@@ -1,0 +1,4 @@
+- Return to video from the mini-player, the full audio player or the original file. Playback continues from the audio position.
+- Even spacing between brush colors in the photo and video editors.
+- Smoother tab changes, sorting and detail transitions in App Manager.
+- Storage Analyzer animates usage bars, keeps your position when going back and refreshes in place.

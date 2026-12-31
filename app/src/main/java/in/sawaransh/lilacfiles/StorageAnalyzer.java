@@ -3,6 +3,7 @@ package in.sawaransh.lilacfiles;
 import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
+import android.animation.ValueAnimator;
 import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
@@ -49,7 +50,18 @@ final class StorageAnalyzer {
   Future<?> loadingTask;
   int ticket;
 
-  LinearLayout tabHolder;
+  WorkspaceTabs tabs;
+  ProgressBar progress;
+  Future<?> calculation;
+  int revision;
+  ValueAnimator fill;
+  float fractionShown = 1f;
+  final List<View> bars = new ArrayList<>();
+  final Map<File, Integer> offsets = new HashMap<>();
+  int overviewY;
+  File displayedFolder;
+  boolean hasContent;
+  final List<LinearLayout> drives = new ArrayList<>();
   ScrollView scroll;
   LinearLayout body;
 
@@ -65,7 +77,10 @@ final class StorageAnalyzer {
       return;
     }
     screen = new WorkspaceScreen(m, "Storage analyzer", this::handleBack);
-    screen.onDismissed = this::cancelLoad;
+    screen.onDismissed = () -> {
+      cancelLoad();
+      if (fill != null) fill.cancel();
+    };
     screen.addHeaderAction(ic_refresh, "Refresh analysis", () -> reload(true));
 
     LinearLayout top = m.add(screen.content, m.col());
@@ -78,6 +93,7 @@ final class StorageAnalyzer {
       LinearLayout volRow = m.row();
       volScroll.addView(volRow);
       for (int i = 0; i < roots.size(); i++) {
+        int index = i;
         File r = roots.get(i);
         boolean active = r.equals(volumeRoot);
         Volumes.Drive d = m.volumes.mounted.get(r);
@@ -88,13 +104,9 @@ final class StorageAnalyzer {
                 label,
                 active ? m.accent : m.panel,
                 active ? m.onAccent : m.fg,
-                () -> {
-                  if (!r.equals(volumeRoot)) {
-                    volumeRoot = r;
-                    folderCursor = r;
-                    open();
-                  }
-                });
+                () -> selectVolume(r, index));
+        chip.setSelected(active);
+        drives.add(chip);
         m.put(volRow, chip, WRAP, WRAP, 0);
         if (i + 1 < roots.size()) m.gap(volRow, 8);
       }
@@ -102,8 +114,17 @@ final class StorageAnalyzer {
       m.gap(top, 8);
     }
 
-    tabHolder = m.add(top, m.col());
-    rebuildTabs();
+    tabs = m.add(top, new WorkspaceTabs(m, new String[] {"Overview & cleanup", "Folder usage"},
+        activeTab, idx -> {
+          int direction = Integer.compare(idx, activeTab);
+          activeTab = idx;
+          renderBody(direction);
+        }));
+    progress = m.put(screen.content,
+        new ProgressBar(m, null, android.R.attr.progressBarStyleHorizontal), MATCH, 4, 0);
+    progress.setIndeterminate(true);
+    progress.setIndeterminateTintList(ColorStateList.valueOf(m.accent));
+    progress.setVisibility(View.INVISIBLE);
 
     scroll = m.put(screen.content, new ScrollView(m), MATCH, 0, 1);
     scroll.setVerticalScrollBarEnabled(false);
@@ -116,40 +137,48 @@ final class StorageAnalyzer {
     reload(false);
   }
 
+  private void selectVolume(File root, int index) {
+    if (root.equals(volumeRoot)) return;
+    volumeRoot = folderCursor = root;
+    data = null;
+    offsets.clear();
+    overviewY = 0;
+    hasContent = false;
+    for (int j = 0; j < drives.size(); j++) {
+      LinearLayout item = drives.get(j);
+      boolean selected = j == index;
+      if (item.isSelected() == selected) continue;
+      item.setSelected(selected);
+      GradientDrawable pill = (GradientDrawable) ((RippleDrawable) item.getBackground()).getDrawable(0);
+      pill.setColor(selected ? m.accent : m.panel);
+      int ink = selected ? m.onAccent : m.fg;
+      ((ImageView) item.getChildAt(0)).setColorFilter(ink);
+      ((TextView) item.getChildAt(item.getChildCount() - 1)).setTextColor(ink);
+      Motion.fade(item);
+    }
+    reload(false);
+  }
+
   private void handleBack() {
     if (activeTab == 1 && folderCursor != null && !folderCursor.equals(volumeRoot)) {
       File parent = folderCursor.getParentFile();
       if (parent != null && parent.toPath().startsWith(volumeRoot.toPath())) {
         folderCursor = parent;
-        renderBody();
+        renderBody(-1);
         return;
       }
     }
     if (activeTab == 1) {
-      activeTab = 0;
-      rebuildTabs();
-      renderBody();
+      tabs.select(0);
       return;
     }
     screen.close();
   }
 
-  private void rebuildTabs() {
-    tabHolder.removeAllViews();
-    screen.segmentedTabs(
-        tabHolder,
-        new String[] {"Overview & cleanup", "Folder usage"},
-        activeTab,
-        idx -> {
-          activeTab = idx;
-          rebuildTabs();
-          scroll.scrollTo(0, 0);
-          renderBody();
-        });
-  }
-
   private void cancelLoad() {
     ticket++;
+    revision++;
+    if (calculation != null) calculation.cancel(true);
     if (loadingTask != null) {
       loadingTask.cancel(true);
       loadingTask = null;
@@ -159,27 +188,32 @@ final class StorageAnalyzer {
   private void reload(boolean forceFresh) {
     cancelLoad();
     int id = ++ticket;
+    progress.setVisibility(hasContent ? View.VISIBLE : View.INVISIBLE);
     if (volumeRoot.equals(m.root)) {
       if (forceFresh) m.homeIndex.invalidate();
       m.homeIndex.request(m);
       HomeIndex.Result ready = m.homeIndex.searchable;
       if (!forceFresh && ready != null) {
         data = ready;
-        renderBody();
+        renderBody(0);
         return;
       }
     }
 
-    body.removeAllViews();
-    LinearLayout loadingBox = m.add(body, m.col());
-    loadingBox.setGravity(Gravity.CENTER);
-    m.pad(loadingBox, 16, 48);
-    ProgressBar spinner = m.put(loadingBox, new ProgressBar(m), 38, 38, 0);
-    spinner.setIndeterminateTintList(ColorStateList.valueOf(m.accent));
-    m.gap(loadingBox, 14);
-    m.add(loadingBox, m.one("Analyzing " + m.title(volumeRoot) + "…", 15, m.fg, true));
-    m.gap(loadingBox, 4);
-    m.add(loadingBox, m.one("Scanning file sizes, categories, and folders", 13, m.sub, false));
+    if (!hasContent) {
+      scroll.scrollTo(0, 0);
+      body.removeAllViews();
+      LinearLayout loadingBox = m.add(body, m.col());
+      loadingBox.setGravity(Gravity.CENTER);
+      m.pad(loadingBox, 16, 48);
+      ProgressBar spinner = m.put(loadingBox, new ProgressBar(m), 38, 38, 0);
+      spinner.setIndeterminateTintList(ColorStateList.valueOf(m.accent));
+      m.gap(loadingBox, 14);
+      m.add(loadingBox, m.one("Analyzing " + m.title(volumeRoot) + "…", 15, m.fg, true));
+      m.gap(loadingBox, 4);
+      m.add(loadingBox, m.one("Scanning file sizes, categories, and folders", 13, m.sub, false));
+      screen.reveal(body, 0);
+    }
 
     if (volumeRoot.equals(m.root)) {
       pollHomeIndex(id);
@@ -194,7 +228,7 @@ final class StorageAnalyzer {
                     () -> {
                       if (id != ticket || screen == null || m.dialog != screen.dialog) return;
                       data = res;
-                      renderBody();
+                      renderBody(0);
                     });
               });
     }
@@ -205,7 +239,7 @@ final class StorageAnalyzer {
     HomeIndex.Result ready = m.homeIndex.searchable;
     if (ready != null) {
       data = ready;
-      renderBody();
+      renderBody(0);
       return;
     }
     m.ui.postDelayed(() -> pollHomeIndex(id), 200);
@@ -215,23 +249,80 @@ final class StorageAnalyzer {
     return m.dark ? CATEGORY_COLORS_DARK : CATEGORY_COLORS_LIGHT;
   }
 
-  private void renderBody() {
-    body.removeAllViews();
-    if (data == null) {
-      m.hint(body, "Storage unavailable.");
-      return;
-    }
-    if (activeTab == 1) {
-      renderFoldersTab();
-    } else {
-      renderOverviewTab();
-    }
-    if (Motion.enabled()) Motion.fade(body);
+  private void renderBody(int direction) {
+    if (data == null) return; // The pending scan renders the latest tab on completion.
+    if (calculation != null) calculation.cancel(true);
+    int request = ++revision;
+    HomeIndex.Result snapshot = data;
+    File root = volumeRoot;
+    File folder = activeTab == 1 ? folderCursor : null;
+    boolean internal = root.equals(m.root);
+    calculation = m.images.submit(() -> {
+      List<FolderStat> stats = computeFolderStats(snapshot, root, folder == null ? root : folder);
+      if (Thread.currentThread().isInterrupted()) return;
+      long total = 0, free = 0, bytes = 0;
+      int count = 0;
+      if (folder == null) {
+        total = Math.max(1L, root.getTotalSpace());
+        free = Math.max(0L, root.getUsableSpace());
+        if (internal) {
+          try {
+            List<File> files = m.binItems();
+            count = files.size();
+            for (File file : files) {
+              if (Thread.currentThread().isInterrupted()) return;
+              bytes += file.length();
+            }
+          } catch (java.io.IOException | SecurityException ignored) {
+            // Independent of the category breakdown.
+          }
+        }
+      }
+      long totalSpace = total, freeSpace = free, binBytes = bytes;
+      int binCount = count;
+      m.ui.post(() -> {
+        if (revision != request || m.dialog != screen.dialog || m.isDestroyed()) return;
+        if (hasContent) {
+          if (displayedFolder == null) overviewY = scroll.getScrollY();
+          else offsets.put(displayedFolder, scroll.getScrollY());
+        }
+        displayedFolder = folder;
+        hasContent = true;
+        progress.setVisibility(View.INVISIBLE);
+        if (fill != null) fill.cancel();
+        bars.clear();
+        body.removeAllViews();
+        if (folder == null) renderOverviewTab(stats, totalSpace, freeSpace, binCount, binBytes);
+        else renderFoldersTab(stats);
+        int y = folder == null ? overviewY : offsets.getOrDefault(folder, 0);
+        body.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+          public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+            v.removeOnLayoutChangeListener(this);
+            if (revision == request) scroll.scrollTo(0, y);
+          }
+        });
+        screen.reveal(body, direction);
+        animateBars();
+      });
+    });
   }
 
-  private void renderOverviewTab() {
-    long totalSpace = Math.max(1L, volumeRoot.getTotalSpace());
-    long freeSpace = Math.max(0L, volumeRoot.getUsableSpace());
+  private void animateBars() {
+    fractionShown = 1f;
+    if (!Motion.enabled() || bars.isEmpty()) return;
+    fractionShown = 0f;
+    fill = ValueAnimator.ofFloat(0f, 1f);
+    fill.setDuration(380);
+    fill.setInterpolator(Motion.EASE);
+    fill.addUpdateListener(a -> {
+      fractionShown = (float) a.getAnimatedValue();
+      for (View bar : bars) bar.invalidate();
+    });
+    fill.start();
+  }
+
+  private void renderOverviewTab(List<FolderStat> topFolders, long totalSpace, long freeSpace,
+      int binCount, long binBytes) {
     long usedSpace = Math.max(0L, totalSpace - freeSpace);
     int usedPct = (int) Math.min(100, Math.round(usedSpace * 100.0 / totalSpace));
 
@@ -262,7 +353,7 @@ final class StorageAnalyzer {
     long indexedBytes = 0;
     for (long b : data.bytes) indexedBytes += b;
     long systemOther = Math.max(0L, usedSpace - indexedBytes);
-    m.put(hero, new BreakdownBar(data.bytes, systemOther, freeSpace), MATCH, 16, 0);
+    bars.add(m.put(hero, new BreakdownBar(data.bytes, systemOther, freeSpace), MATCH, 16, 0));
 
     m.gap(hero, 14);
     int[] colors = palette();
@@ -316,15 +407,8 @@ final class StorageAnalyzer {
         });
 
     if (volumeRoot.equals(m.root)) {
-      List<File> binFiles = Collections.emptyList();
-      try {
-        binFiles = m.binItems();
-      } catch (java.io.IOException ignored) {
-      }
-      long binBytes = 0;
-      for (File bf : binFiles) binBytes += bf.length();
       int[] filterIcons = {0, ic_storage, ic_download, ic_android, ic_article_fill};
-      int totalCards = (SearchIndex.labels.length - 1) + (binFiles.isEmpty() ? 0 : 1);
+      int totalCards = (SearchIndex.labels.length - 1) + (binCount == 0 ? 0 : 1);
       int drawn = 0;
       for (int n = 1; n < SearchIndex.labels.length; n++) {
         final int filter = n;
@@ -354,13 +438,13 @@ final class StorageAnalyzer {
               m.go(5);
             });
       }
-      if (!binFiles.isEmpty()) {
+      if (binCount > 0) {
         m.gap(body, 4);
         cleanupCard(
             ic_delete,
             "Recycle Bin",
             "Permanently empty items waiting in the Bin to reclaim space",
-            binFiles.size() + " items · " + m.size(binBytes),
+            binCount + " items · " + m.size(binBytes),
             2,
             () -> {
               screen.close();
@@ -370,7 +454,6 @@ final class StorageAnalyzer {
     }
 
     // 3. Top Folders Preview
-    List<FolderStat> topFolders = computeFolderStats(volumeRoot);
     if (!topFolders.isEmpty()) {
       LinearLayout head = m.add(body, m.row());
       head.setGravity(Gravity.CENTER_VERTICAL);
@@ -384,10 +467,7 @@ final class StorageAnalyzer {
               m.accent,
               () -> {
                 folderCursor = volumeRoot;
-                activeTab = 1;
-                rebuildTabs();
-                scroll.scrollTo(0, 0);
-                renderBody();
+                tabs.select(1);
               });
       m.put(head, allBtn, WRAP, WRAP, 0);
 
@@ -402,10 +482,7 @@ final class StorageAnalyzer {
             pos,
             () -> {
               folderCursor = fs.folder;
-              activeTab = 1;
-              rebuildTabs();
-              scroll.scrollTo(0, 0);
-              renderBody();
+              tabs.select(1);
             });
         if (i + 1 < limit) m.gap(body, 4);
       }
@@ -417,7 +494,7 @@ final class StorageAnalyzer {
     }
   }
 
-  private void renderFoldersTab() {
+  private void renderFoldersTab(List<FolderStat> stats) {
     if (folderCursor == null || !folderCursor.toPath().startsWith(volumeRoot.toPath())) {
       folderCursor = volumeRoot;
     }
@@ -431,12 +508,10 @@ final class StorageAnalyzer {
         volumeRoot,
         (target, sign) -> {
           folderCursor = target;
-          scroll.scrollTo(0, 0);
-          renderBody();
+          renderBody(-1);
         });
     if (crumbWrap.getChildCount() > 0) m.gap(body, 8);
 
-    List<FolderStat> stats = computeFolderStats(folderCursor);
     long dirTotal = 0;
     int dirFiles = 0;
     for (FolderStat s : stats) {
@@ -498,8 +573,7 @@ final class StorageAnalyzer {
           () -> {
             if (fs.isDirectory) {
               folderCursor = fs.folder;
-              scroll.scrollTo(0, 0);
-              renderBody();
+              renderBody(1);
             } else {
               screen.close();
               m.open(fs.folder);
@@ -526,6 +600,7 @@ final class StorageAnalyzer {
             m.sub,
             false));
     if (volumeRoot.equals(m.root) && kind < 6) {
+      Motion.press(cell, .97f);
       m.touch(
           cell,
           m.raised,
@@ -582,6 +657,7 @@ final class StorageAnalyzer {
     row.setForeground(
         new RippleDrawable(
             ColorStateList.valueOf(m.dark ? 0x26ffffff : 0x16000000), null, bg));
+    Motion.press(row, .98f);
     row.setOnClickListener(v -> onClick.run());
   }
 
@@ -616,7 +692,7 @@ final class StorageAnalyzer {
 
     m.gap(card, 7);
     float ratio = Math.max(0.02f, Math.min(1f, fs.bytes / (float) maxBytes));
-    m.put(card, new UsageBar(ratio), MATCH, 6, 0);
+    bars.add(m.put(card, new UsageBar(ratio), MATCH, 6, 0));
 
     if (fs.isDirectory) {
       m.gap(card, 4);
@@ -628,6 +704,7 @@ final class StorageAnalyzer {
               m.sub,
               false));
     }
+    Motion.press(card, .98f);
     card.setOnClickListener(v -> onClick.run());
   }
 
@@ -662,7 +739,7 @@ final class StorageAnalyzer {
     }
   }
 
-  private List<FolderStat> computeFolderStats(File parent) {
+  private static List<FolderStat> computeFolderStats(HomeIndex.Result data, File volumeRoot, File parent) {
     if (data == null) return Collections.emptyList();
     String prefix =
         volumeRoot.equals(parent)
@@ -670,6 +747,7 @@ final class StorageAnalyzer {
             : parent.getPath().substring(volumeRoot.getPath().length() + 1) + "/";
     Map<String, FolderStat> buckets = new HashMap<>();
     for (SearchIndex.Item item : data.index.items) {
+      if (Thread.currentThread().isInterrupted()) return Collections.emptyList();
       if (item.kind < 0) continue; // Only aggregate file sizes
       if (!item.path.startsWith(prefix)) continue;
       int slash = item.path.indexOf('/', prefix.length());
@@ -729,6 +807,7 @@ final class StorageAnalyzer {
 
       paint.setColor(m.raised);
       canvas.drawRect(rect, paint);
+      canvas.clipRect(0, 0, w * fractionShown, h);
 
       int[] colors = palette();
       float x = 0f;
@@ -767,7 +846,7 @@ final class StorageAnalyzer {
       rect.set(0, 0, w, h);
       paint.setColor(m.raised);
       canvas.drawRoundRect(rect, r, r, paint);
-      rect.set(0, 0, Math.max(h, w * fraction), h);
+      rect.set(0, 0, Math.max(h, w * fraction) * fractionShown, h);
       paint.setColor(m.accent);
       canvas.drawRoundRect(rect, r, r, paint);
     }

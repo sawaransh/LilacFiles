@@ -180,6 +180,21 @@ final class WorkspaceScreen {
     return input;
   }
 
+  // Use the same short, interruptible transition for forward, back and result changes.
+  void reveal(View view, int direction) {
+    view.animate().cancel();
+    if (!Motion.enabled()) {
+      view.setTranslationX(0);
+      view.setAlpha(1);
+      return;
+    }
+    int sign = root.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1;
+    view.setTranslationX(sign * direction * m.dp(22));
+    view.setAlpha(direction == 0 ? .72f : .35f);
+    view.animate().translationX(0).alpha(1).setDuration(direction == 0 ? 150 : 220)
+        .setInterpolator(Motion.EASE).start();
+  }
+
   LinearLayout segmentedTabs(
       LinearLayout parent, String[] labels, int active, java.util.function.IntConsumer onSelect) {
     LinearLayout bar = m.add(parent, m.row());

@@ -52,6 +52,8 @@ final class AppManager extends BaseAdapter {
   int filterMode = 0; // 0 = User, 1 = System, 2 = All
   boolean sortBySize = false;
   boolean loaded = false;
+  boolean lastEmpty;
+  int resultsVersion;
   AppEntry activeDetail;
   int savedPos, savedTop;
 
@@ -72,7 +74,7 @@ final class AppManager extends BaseAdapter {
               sortBySize = !sortBySize;
               sortBtn.setColorFilter(sortBySize ? m.accent : m.fg);
               m.toast(sortBySize ? "Sorted by largest APK" : "Sorted by name");
-              applyFilter();
+              sortRows();
             });
     sortBtn.setColorFilter(sortBySize ? m.accent : m.fg);
     sortBtn.setTooltipText("Toggle sort by name or size");
@@ -86,8 +88,7 @@ final class AppManager extends BaseAdapter {
       activeDetail = null;
       screen.setTitle("App Manager");
       screen.actions.setVisibility(View.VISIBLE);
-      detailPage.setVisibility(View.GONE);
-      listPage.setVisibility(View.VISIBLE);
+      showPage(listPage, detailPage, -1);
       if (listView != null) listView.setSelectionFromTop(savedPos, savedTop);
       return;
     }
@@ -96,8 +97,9 @@ final class AppManager extends BaseAdapter {
 
   private void buildListPage() {
     screen.content.removeAllViews();
-    listPage = m.put(screen.content, m.col(), MATCH, 0, 1);
-    detailPage = m.put(screen.content, m.col(), MATCH, 0, 1);
+    FrameLayout pages = m.put(screen.content, new FrameLayout(m), MATCH, 0, 1);
+    pages.addView(listPage = m.col(), MATCH, MATCH);
+    pages.addView(detailPage = m.col(), MATCH, MATCH);
     detailPage.setVisibility(View.GONE);
 
     LinearLayout controls = m.add(listPage, m.col());
@@ -107,11 +109,15 @@ final class AppManager extends BaseAdapter {
         "Search installed apps…",
         q -> {
           query = q.trim().toLowerCase(Locale.ROOT);
-          applyFilter();
+          applyFilter(0, false);
         });
     m.gap(controls, 10);
-    LinearLayout tabHolder = m.add(controls, m.col());
-    rebuildTabs(tabHolder);
+    m.add(controls, new WorkspaceTabs(m, new String[] {"Installed", "System", "All apps"},
+        filterMode, idx -> {
+          int direction = Integer.compare(idx, filterMode);
+          filterMode = idx;
+          applyFilter(direction, true);
+        }));
     m.gap(controls, 10);
     countLabel = m.add(controls, m.one("Loading applications…", 13, m.sub, true));
     m.pad(countLabel, 6, 4);
@@ -139,17 +145,20 @@ final class AppManager extends BaseAdapter {
     listView.setAdapter(this);
   }
 
-  private void rebuildTabs(LinearLayout holder) {
-    holder.removeAllViews();
-    screen.segmentedTabs(
-        holder,
-        new String[] {"Installed", "System", "All apps"},
-        filterMode,
-        idx -> {
-          filterMode = idx;
-          rebuildTabs(holder);
-          applyFilter();
-        });
+  private void showPage(View incoming, View outgoing, int direction) {
+    outgoing.animate().cancel();
+    incoming.bringToFront();
+    incoming.setVisibility(View.VISIBLE);
+    incoming.setClickable(true);
+    screen.reveal(incoming, direction);
+    screen.reveal(screen.titleView, direction);
+    if (!Motion.enabled()) outgoing.setVisibility(View.GONE);
+    else {
+      int sign = screen.root.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1 : 1;
+      outgoing.animate().alpha(0f).translationX(-direction * sign * m.dp(16))
+          .setDuration(135).setInterpolator(Motion.EASE)
+          .withEndAction(() -> outgoing.setVisibility(View.GONE)).start();
+    }
   }
 
   private void loadApps() {
@@ -179,8 +188,41 @@ final class AppManager extends BaseAdapter {
         });
   }
 
+  private void sortRows() {
+    if (!Motion.enabled() || listView.getChildCount() == 0) {
+      applyFilter();
+      return;
+    }
+    Map<String, Float> positions = new HashMap<>();
+    for (int i = 0; i < listView.getChildCount(); i++) {
+      View row = listView.getChildAt(i);
+      positions.put(((RowHolder) row.getTag()).pkg, row.getY());
+    }
+    applyFilter(0, false);
+    screen.reveal(countLabel, 0);
+    int version = resultsVersion;
+    listView.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+      public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+        v.removeOnLayoutChangeListener(this);
+        if (version != resultsVersion || activeDetail != null || !Motion.enabled()) return;
+        for (int i = 0; i < listView.getChildCount(); i++) {
+          View row = listView.getChildAt(i);
+          Float old = positions.get(((RowHolder) row.getTag()).pkg);
+          row.setTranslationY(old == null ? m.dp(12) : old - row.getTop());
+          row.setAlpha(old == null ? .35f : 1f);
+          row.animate().translationY(0).alpha(1).setDuration(235).setInterpolator(Motion.EASE).start();
+        }
+      }
+    });
+  }
+
   private void applyFilter() {
+    applyFilter(0, true);
+  }
+
+  private void applyFilter(int direction, boolean animateResults) {
     if (!loaded) return;
+    resultsVersion++;
     visible.clear();
     for (AppEntry e : allApps) {
       if (filterMode == 0 && e.system) continue;
@@ -206,6 +248,13 @@ final class AppManager extends BaseAdapter {
     emptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
     listView.setVisibility(empty ? View.GONE : View.VISIBLE);
     notifyDataSetChanged();
+    listView.setSelection(0);
+    // Don't flash the whole list on every keystroke.
+    if (animateResults || lastEmpty != empty) {
+      screen.reveal(empty ? emptyState : listView, direction);
+      screen.reveal(countLabel, 0);
+    }
+    lastEmpty = empty;
   }
 
   @Override
@@ -259,6 +308,11 @@ final class AppManager extends BaseAdapter {
     }
 
     AppEntry entry = getItem(position);
+    row.animate().cancel();
+    row.setTranslationY(0);
+    row.setAlpha(1f);
+    h.icon.animate().cancel();
+    h.icon.setAlpha(1f);
     h.pkg = entry.pkg;
     h.title.setText(entry.label);
     h.sub.setText(
@@ -288,6 +342,7 @@ final class AppManager extends BaseAdapter {
                       target.icon.clearColorFilter();
                       target.icon.setPadding(0, 0, 0, 0);
                       target.icon.setImageDrawable(d);
+                      Motion.fade(target.icon);
                     }
                   });
             } catch (Exception ignored) {
@@ -334,9 +389,8 @@ final class AppManager extends BaseAdapter {
     activeDetail = entry;
     screen.setTitle(entry.label);
     screen.actions.setVisibility(View.GONE);
-    listPage.setVisibility(View.GONE);
+    m.hideKeyboard();
     detailPage.removeAllViews();
-    detailPage.setVisibility(View.VISIBLE);
 
     ScrollView sc = m.put(detailPage, new ScrollView(m), MATCH, 0, 1);
     sc.setVerticalScrollBarEnabled(false);
@@ -478,7 +532,7 @@ final class AppManager extends BaseAdapter {
                 "… and " + (pi.requestedPermissions.length - cap) + " more", 13, m.accent, true));
       }
     }
-    Motion.fade(body);
+    showPage(detailPage, listPage, 1);
   }
 
   private void extract(ApplicationInfo ai, String label, String version) {

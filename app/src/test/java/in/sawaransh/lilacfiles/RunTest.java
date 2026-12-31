@@ -4904,7 +4904,8 @@ public class RunTest {
     java.nio.file.Files.write(new File(m.root, "ignore.txt").toPath(), data);
     Duplicates.photos(m, m.root);
     Duplicates ui = m.comparing;
-    Assert.assertTrue(ui.picker.exact);
+    Assert.assertEquals(1, ui.photoFilter);
+    ui.rule = 1; // Camera first, independent of filesystem timestamps.
     ui.picker.scan.performClick();
     ui.job.get(5, TimeUnit.SECONDS);
     idle();
@@ -5121,6 +5122,79 @@ public class RunTest {
   }
 
   @Test
+  public void moduleMotionStorageNavigationAndRefresh() throws Exception {
+    Main m = start();
+    File dir = new File(m.root, "Recordings");
+    Assert.assertTrue(dir.mkdir());
+    java.nio.file.Files.writeString(new File(dir, "clip.txt").toPath(), "example");
+    m.homeIndex.invalidate();
+    m.homeIndex.request(m);
+    m.homeIndex.worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    StorageAnalyzer storage = new StorageAnalyzer(m);
+    storage.open();
+    waitFor(m, "Explore all ▸");
+    View usage = action(storage.screen.content, "Folder usage");
+    action(storage.body, "Explore all ▸").performClick();
+    storage.calculation.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertTrue(usage.isSelected());
+    Assert.assertSame(usage, action(storage.screen.content, "Folder usage"));
+    View folder = null;
+    for (int i = 0; i < storage.body.getChildCount(); i++) {
+      View child = storage.body.getChildAt(i);
+      if (child.isClickable()) folder = child;
+    }
+    Assert.assertNotNull(folder);
+    folder.performClick();
+    storage.calculation.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertEquals(dir, storage.folderCursor);
+    storage.screen.handleBack();
+    storage.screen.handleBack();
+    storage.calculation.get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertFalse(usage.isSelected());
+    Assert.assertNotNull(action(storage.body, "Explore all ▸"));
+    View hero = storage.body.getChildAt(0);
+    action(storage.screen.root, "Refresh analysis").performClick();
+    Assert.assertSame(hero, storage.body.getChildAt(0));
+    Assert.assertEquals(View.VISIBLE, storage.progress.getVisibility());
+    m.close();
+    idle();
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
+  public void moduleMotionAppFiltersAndRapidBack() throws Exception {
+    Main m = start();
+    AppManager apps = new AppManager(m);
+    apps.loaded = true;
+    apps.allApps.add(new AppManager.AppEntry(m.getApplicationInfo(), "Example", 100, false, 0));
+    apps.open(false);
+    idle();
+    View system = action(apps.listPage, "System");
+    system.performClick();
+    Assert.assertEquals(View.VISIBLE, apps.emptyState.getVisibility());
+    action(apps.listPage, "All apps").performClick();
+    action(apps.listPage, "Installed").performClick();
+    idle();
+    Assert.assertSame(system, action(apps.listPage, "System"));
+    Assert.assertEquals(1, apps.getCount());
+    apps.sortBtn.performClick();
+    Assert.assertTrue(apps.sortBySize);
+    apps.getView(0, null, apps.listView).performClick();
+    apps.screen.handleBack();
+    idle();
+    Assert.assertNull(apps.activeDetail);
+    Assert.assertEquals(View.VISIBLE, apps.listPage.getVisibility());
+    Assert.assertEquals(View.GONE, apps.detailPage.getVisibility());
+    Assert.assertEquals(1f, apps.listPage.getAlpha(), .001f);
+    Assert.assertEquals(0f, apps.listPage.getTranslationX(), .001f);
+    m.close();
+  }
+
+  @Test
   public void browseSessionToolbox() throws Exception {
     Main m = start();
     m.go(7);
@@ -5128,7 +5202,7 @@ public class RunTest {
     Assert.assertNull(action(m.frame, "Duplicate finder"));
     Assert.assertNull(action(m.frame, "Similar photos"));
     Assert.assertNull(action(m.frame, "Manage & audit"));
-    Assert.assertNotNull(action(m.frame, "Storage cleaner"));
+    Assert.assertNotNull(action(m.frame, "Storage analyzer"));
     View network = action(m.frame, "Network & sharing");
     Assert.assertTrue(network.getHeight() >= m.dp(88));
     network.performClick();
@@ -5464,6 +5538,41 @@ public class RunTest {
   }
 
   @Test
+  public void backgroundAudioReturnsToSameVideo() throws Exception {
+    Main m = start();
+    File video = new File(m.root, "Background.mp4");
+    Assert.assertTrue(video.createNewFile());
+    for (int mode = 0; mode < 3; mode++) {
+      var controller = Robolectric.buildService(MusicService.class).create();
+      MusicService s = controller.get();
+      try {
+        s.song = new Song(video);
+        s.pendingStartAt = 17890;
+        s.want = true;
+        s.publish();
+        idle();
+        View mini = action(m.music.mini, "Return to video");
+        Assert.assertNotNull(mini);
+        if (mode == 0) mini.performClick();
+        else if (mode == 1) {
+          m.music.expand();
+          action(m.music.player.page, "Return to video").performClick();
+        } else m.open(video);
+        idle();
+        Assert.assertNull(MusicService.current);
+        Assert.assertNull(m.music.mini);
+        Movie movie = ((MediaStage) m.dialog).movie;
+        Assert.assertEquals(17890, movie.savedPosition);
+        Assert.assertTrue(movie.savedPlaying);
+        m.close();
+        idle();
+      } finally {
+        controller.destroy();
+      }
+    }
+  }
+
+  @Test
   public void rotationPreservesVideoBeforeSurfaceLoss() throws Exception {
     Main m = start();
     File clip = new File(m.root, "Rotation.mp4");
@@ -5524,7 +5633,7 @@ public class RunTest {
     m = controller.get();
     Assert.assertFalse(VideoSettings.enabled(m, "videoSeek"));
     m.settings();
-    click(m, "Default apps");
+    click(m, "Behaviour");
     click(m, "Enable gestures");
     Assert.assertFalse(VideoSettings.brightness(m, true));
     Assert.assertTrue(VideoSettings.brightness(m, false));
@@ -6355,6 +6464,11 @@ public class RunTest {
     idle();
     PickerPanel picker = (PickerPanel) org.robolectric.shadows.ShadowDialog.getLatestDialog();
     Assert.assertTrue(action(picker.box, "Orange").isSelected());
+    View first = (View) action(picker.box, "Orange").getParent();
+    View middle = (View) action(picker.box, "Red").getParent();
+    View last = (View) action(picker.box, "Blue").getParent();
+    Assert.assertTrue(middle.getTop() > first.getBottom());
+    Assert.assertEquals(middle.getTop() - first.getBottom(), last.getTop() - middle.getBottom());
     action(picker.box, "Pink").performClick();
     idle();
     Assert.assertFalse(picker.isShowing());

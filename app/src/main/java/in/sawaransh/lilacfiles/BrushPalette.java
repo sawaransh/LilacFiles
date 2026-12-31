@@ -27,9 +27,9 @@ final class BrushPalette {
   static void show(Main m, int current, IntConsumer select) {
     PickerPanel picker = new PickerPanel(m, "Brush color");
     for (int i = 0; i < COLORS.length; i += 3) {
+      if (i > 0) m.gap(picker.box, 8);
       LinearLayout row = m.add(picker.box, m.row());
       row.setGravity(Gravity.CENTER);
-      if (i > 0) m.gap(picker.box, 8);
       for (int j = i; j < i + 3; j++) {
         if (j > i) m.gap(row, 8);
         int color = COLORS[j];

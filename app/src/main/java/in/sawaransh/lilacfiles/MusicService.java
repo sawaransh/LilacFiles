@@ -30,6 +30,7 @@ public class MusicService extends Service {
   Song song;
   List<File> queue = Collections.emptyList();
   int duration, repeat, pendingStartAt;
+  private int pendingSeek = -1;
   boolean ready, playing, resume, want, closing;
   final Runnable timeout = this::end;
   final BroadcastReceiver unplug =
@@ -157,6 +158,7 @@ public class MusicService extends Service {
     if (player != null) player.release();
     player = null;
     ready = playing = resume = false;
+    pendingSeek = -1;
     want = true;
     duration = 0;
     song = track;
@@ -176,13 +178,16 @@ public class MusicService extends Service {
       MediaPlayer p = player = new MediaPlayer();
       p.setAudioAttributes(attributes);
       p.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+      p.setOnSeekCompleteListener(mp -> {
+        if (player == mp) pendingSeek = -1;
+      });
       p.setOnPreparedListener(
           mp -> {
             if (player != mp || closing) return;
             duration = Math.max(0, p.getDuration());
             ready = true;
             if (pendingStartAt > 0 && pendingStartAt < duration) {
-              p.seekTo(pendingStartAt);
+              seek(pendingStartAt);
             }
             pendingStartAt = 0;
             if (song.loaded) lookup();
@@ -322,6 +327,15 @@ public class MusicService extends Service {
     load(queue.get(Math.floorMod(queue.indexOf(song.file) + step, queue.size())));
   }
 
+  boolean hasVideo() {
+    return !closing && song != null && song.file != null && Disk.fileKind(song.file) == 1;
+  }
+
+  int videoPosition() {
+    if (!ready) return pendingStartAt;
+    return pendingSeek >= 0 ? pendingSeek : position();
+  }
+
   int position() {
     try {
       return ready ? Math.max(0, player.getCurrentPosition()) : 0;
@@ -333,6 +347,7 @@ public class MusicService extends Service {
   void seek(int ms) {
     if (!ready || closing) return;
     int target = Math.max(0, Math.min(duration, ms));
+    pendingSeek = target;
     player.seekTo(target, MediaPlayer.SEEK_CLOSEST);
     state(target);
   }

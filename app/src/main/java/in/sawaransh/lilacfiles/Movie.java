@@ -46,6 +46,15 @@ final class Movie {
     m = s.m;
     savedPosition = m.resumeAt;
     savedPlaying = m.autoplay;
+    MusicService audio = MusicService.current;
+    if (audio != null) {
+      if (audio.hasVideo() && s.file.equals(audio.song.file)) {
+        savedPosition = audio.videoPosition();
+        savedPlaying = audio.playing || audio.want || audio.resume;
+        // Release the old decoder and media session before opening this file again.
+        audio.end();
+      } else audio.pause();
+    }
     video = new PipVideo(m);
     video.onBackgroundAudio = this::playAsBackgroundAudio;
     video.onNextVideo = this::playNextVideo;
@@ -554,15 +563,16 @@ final class Movie {
   void playAsBackgroundAudio() {
     if (dead || s.file == null) return;
     boolean wasInPip = m.isInPictureInPictureMode();
-    int pos = Math.max(0, video.getCurrentPosition());
+    capturePlayback();
+    int pos = savedPosition;
     File target = s.file;
     try {
-      m.close();
       Intent playIntent =
           new Intent(m, MusicService.class)
               .putExtra("path", target.getPath())
               .putExtra("startAt", pos);
       m.startForegroundService(playIntent);
+      m.close();
       if (wasInPip) {
         m.moveTaskToBack(true);
       } else {

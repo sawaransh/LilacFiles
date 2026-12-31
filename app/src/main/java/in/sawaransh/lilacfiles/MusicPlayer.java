@@ -21,7 +21,7 @@ final class MusicPlayer {
   boolean requested, showLyrics;
   LinearLayout mini;
   TextView miniTitle, miniArtist;
-  ImageView miniCover, miniPlay;
+  ImageView miniCover, miniPlay, miniNext;
   Player player;
   SongEditor editor;
 
@@ -123,6 +123,17 @@ final class MusicPlayer {
     player.update();
   }
 
+  private void returnToVideo(MusicService service) {
+    if (service != MusicService.current || !service.hasVideo()) return;
+    File file = service.song.file;
+    if (!m.valid(file) || !file.isFile()) {
+      m.toast("Video unavailable");
+      return;
+    }
+    requested = false;
+    m.openBuiltIn(file, null);
+  }
+
   void mount() {
     mini = null;
     MusicService s = MusicService.current;
@@ -142,13 +153,20 @@ final class MusicPlayer {
     miniTitle = m.add(text, m.one("", 15, m.fg, true));
     miniArtist = m.add(text, m.one("", 12, m.sub, false));
     miniPlay = m.button(mini, ic_play_arrow, "Play", s::toggle);
-    m.button(mini, ic_skip_next, "Next track", () -> s.skip(1));
+    miniNext = m.button(mini, ic_skip_next, "Next track", () -> {
+      if (s.hasVideo()) returnToVideo(s);
+      else s.skip(1);
+    });
     m.button(mini, ic_close, "Stop playback", s::end);
     bindMini(s);
     Motion.enter(mini, 0, m.dp(4));
   }
 
   void bindMini(MusicService s) {
+    boolean video = s.hasVideo();
+    miniNext.setImageResource(video ? ic_movie_fill : ic_skip_next);
+    miniNext.setContentDescription(video ? "Return to video" : "Next track");
+    miniNext.setTooltipText(miniNext.getContentDescription());
     miniTitle.setText(s.song.title);
     miniArtist.setText(s.song.subtitle());
     if (s.song.cover != null) {
@@ -201,7 +219,7 @@ final class MusicPlayer {
     final Dialog owner;
     final LinearLayout page, controls, header;
     final FrameLayout stage;
-    final ImageView cover, play, repeat, cloud;
+    final ImageView cover, play, repeat, cloud, videoButton;
     final TextView title, artist, time, end, tab, caption, empty;
     final LyricList lines;
     final PlaybackArt.Wave seek;
@@ -239,6 +257,8 @@ final class MusicPlayer {
       m.tonalButton(header, ic_keyboard_arrow_down, "Minimize", this::minimize, false);
       caption = m.put(header, m.one("Now playing", 15, m.fg, true), 0, WRAP, 1);
       caption.setGravity(Gravity.CENTER);
+      videoButton = m.tonalButton(header, ic_movie_fill, "Return to video",
+          () -> returnToVideo(s), false);
       m.tonalButton(header, ic_more_horiz, "Player options", this::options, false);
       boolean wide =
           m.getResources().getConfiguration().orientation
@@ -629,6 +649,7 @@ final class MusicPlayer {
 
     void update() {
       Song track = s.song;
+      videoButton.setVisibility(s.hasVideo() ? View.VISIBLE : View.GONE);
       if (last != track || lastArt != track.cover) {
         int previous = accent;
         last = track;

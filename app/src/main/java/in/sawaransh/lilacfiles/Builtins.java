@@ -72,7 +72,6 @@ final class Builtins {
       else {
         int kind = Disk.fileKind(new File("sample." + x));
         if (kind == 0 || kind == 1) {
-          if (kind == 1 && MusicService.current != null) MusicService.current.pause();
           new MediaStage(m, f, source).launch();
         } else if (kind == 2) {
           m.music.open(f);

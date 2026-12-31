@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.11](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.11) · 2026-12-31
+
+- Return to video from the mini-player, the full audio player or the original file. Playback continues from the audio position.
+- Even spacing between brush colors in the photo and video editors.
+- Smoother tab changes, sorting and detail transitions in App Manager.
+- Storage Analyzer animates usage bars, keeps your position when going back and refreshes in place.
+
 ## [3.0.10](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.10) · 2026-12-31
 
 ### Seamless Office gestures, universal format detection & broad format support (#81), Storage Analyzer revamp (#54), and PiP upgrades
