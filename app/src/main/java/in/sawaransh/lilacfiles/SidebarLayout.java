@@ -43,9 +43,7 @@ final class SidebarLayout {
       LIB_MASK = "sideLibraryMask",
       TOOLS_ORDER = "sideToolsOrder",
       TOOLS_MASK = "sideToolsMask",
-      HISTORY_LIMIT = "sideHistoryLimit",
-      SHOW_HOME = "sideShowHome",
-      SHOW_SETTINGS = "sideShowSettings";
+      HISTORY_LIMIT = "sideHistoryLimit";
 
   // Storage items
   static final String[] STORAGE_LABELS = {
@@ -70,7 +68,7 @@ final class SidebarLayout {
     ic_toolbox, ic_storage, ic_wifi, ic_compare_arrows, ic_android, ic_tag_outline
   };
 
-  static final int DEFAULT_VISIBLE = 63; // Storage, Starred folders, Quick access, Categories, Library, Tools
+  static final int DEFAULT_VISIBLE = (1 << STORAGE) | (1 << BOOKMARKS) | (1 << QUICK) | (1 << LIBRARY) | (1 << TOOLS);
 
   final Main m;
   final List<Integer> order = new ArrayList<>();
@@ -90,14 +88,6 @@ final class SidebarLayout {
 
   boolean shows(int id) {
     return (visible & (1 << id)) != 0;
-  }
-
-  boolean showHome() {
-    return m.prefs.getBoolean(SHOW_HOME, true);
-  }
-
-  boolean showSettings() {
-    return m.prefs.getBoolean(SHOW_SETTINGS, true);
   }
 
   boolean bookmarkHeader() {
@@ -287,10 +277,7 @@ final class SidebarLayout {
       m.touch(content, 0, 12, () -> ui.show(subPageForSection(id)));
     }
 
-    ui.group("Pinned items & display");
-    sidebarSwitch(ui, SHOW_HOME, "Show Home at top", true);
-    sidebarSwitch(ui, SHOW_SETTINGS, "Show Settings at bottom", true);
-    m.hint(ui.box, "Settings is independent of Tools so hiding Tools never locks out Settings.");
+    ui.group("Display");
     boolean defaultExpanded = m.getResources().getConfiguration().screenWidthDp >= 720;
     sidebarSwitch(
         ui,
@@ -326,8 +313,6 @@ final class SidebarLayout {
               .remove(TOOLS_ORDER)
               .remove(TOOLS_MASK)
               .remove(HISTORY_LIMIT)
-              .remove(SHOW_HOME)
-              .remove(SHOW_SETTINGS)
               .apply();
           syncLive(ui);
           ui.show(27);
@@ -568,8 +553,7 @@ final class SidebarLayout {
     if (id == TOOLS) {
       m.hint(
           ui.box,
-          "Drag handles to reorder Tools, or hide individual tools. Settings stays separate so"
-              + " you can hide Tools cleanly.");
+          "Drag handles to reorder Tools, or hide individual tools.");
       reorderableItemList(
           ui,
           page,

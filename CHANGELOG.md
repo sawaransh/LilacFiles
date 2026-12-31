@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.12](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.12) · 2026-12-31
+
+- Zoom and swipe through private photos, read PDFs and Office documents, and list ZIP contents in Secure Folder.
+- Restore new imports to their original locations. For older items, use Move to folder.
+- Scroll continuously through PDFs, even while zoomed in.
+- Pinch a file grid to resize it, then release to settle the columns.
+- Open Settings from the sidebar header. Categories are hidden by default.
+
 ## [3.0.11](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.11) · 2026-12-31
 
 - Return to video from the mini-player, the full audio player or the original file. Playback continues from the audio position.

@@ -170,14 +170,6 @@ final class SidePanel {
     m.pad(bar, 10, 4);
     String action = expanded() ? "Collapse side panel" : "Expand side panel";
     if (expanded()) {
-      m.gap(bar, 6);
-      m.put(
-          bar,
-          m.icon(m.page == 0 && connected == null && !settings ? ic_folder_open : mark, m.accent),
-          28,
-          28,
-          0);
-      m.gap(bar, 9);
       TextView name =
           m.put(
               bar,
@@ -192,15 +184,15 @@ final class SidePanel {
       name.setAutoSizeTextTypeUniformWithConfiguration(12, 17, 1, 2);
     }
     m.button(bar, expanded() ? ic_right_panel_open : ic_left_panel_open, action, this::toggle);
+    LinearLayout gear = expanded() ? bar : m.add(rail, m.row());
+    if (!expanded()) gear.setGravity(Gravity.CENTER);
+    m.button(gear, ic_settings, "Settings", settings ? m.settingsUi::back : m::settings);
     scroll = m.put(rail, new ScrollView(m), MATCH, 0, 1);
     links = m.col();
     m.pad(links, 10, 2);
     scroll.addView(links);
     boolean local = !settings && connected == null && editing == null;
     SidebarLayout layout = new SidebarLayout(m);
-    if (layout.showHome()) {
-      item(ic_home_fill, "Home", local && m.page == 0, () -> m.go(0));
-    }
     for (int sec : layout.order) {
       if (!layout.shows(sec)) continue;
       if (sec == SidebarLayout.STORAGE) {
@@ -365,14 +357,6 @@ final class SidePanel {
           m.navx.drop(row, f);
         }
       }
-    }
-    if (layout.showSettings()) {
-      if (links.getChildCount() > 0) {
-        m.gap(links, 6);
-        m.put(links, new View(m), MATCH, 1, 0).setBackgroundColor(m.line);
-        m.gap(links, 6);
-      }
-      item(ic_settings, "Settings", settings, settings ? m.settingsUi::back : m::settings);
     }
     ScrollView currentScroll = scroll;
     currentScroll.post(() -> currentScroll.scrollTo(0, y));

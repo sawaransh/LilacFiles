@@ -16,7 +16,7 @@ import java.util.*;
 
 final class Secure {
   final Main m;
-  boolean unlocked;
+  volatile boolean unlocked;
 
   Secure(Main m) {
     this.m = m;
@@ -199,7 +199,7 @@ final class Secure {
     }
     String count = items.size() == 1 ? "1 item" : items.size() + " items";
     m.confirm("Move " + count + " to Secure?",
-        "Originals will leave shared storage. Unlock Secure to copy them back out before uninstalling Lilac or clearing app data.",
+        "Originals will leave shared storage. Unlock Secure to restore them before uninstalling Lilac or clearing app data.",
         "Move", () -> m.transfer("Moving to Secure", () -> {
           moveItems(items);
           return "Moved " + count + " to Secure";
@@ -221,9 +221,14 @@ final class Secure {
       for (File f : items) {
         Disk.checkpoint(0);
         File target = Disk.unique(base, f.getName());
+        // Persist before deleting any source. The private top-level name can differ
+        // from the public name when two imports have the same filename.
+        Disk.check(origins().edit().putString(target.getName(), f.getAbsolutePath()).commit(),
+            "Could not save the original location");
         try {
           Disk.moveAcrossDrives(f, target);
         } finally {
+          if (!target.exists()) forgetOrigin(target);
           if (target.exists()) media.add(f, target);
           if (!f.exists()) removed.add(f);
         }
@@ -257,6 +262,62 @@ final class Secure {
     }
   }
 
+  // Separate from user preferences so locations never enter settings exports.
+  SharedPreferences origins() {
+    return m.getSharedPreferences("secure-origins", Context.MODE_PRIVATE);
+  }
+
+  void forgetOrigin(File item) {
+    if (folder().equals(item.getParentFile())) origins().edit().remove(item.getName()).apply();
+  }
+
+  File original(File item) {
+    if (!unlocked || m.page != 6 || !privateEntry(item)) return null;
+    java.nio.file.Path path = folder().toPath().relativize(item.toPath());
+    String source = origins().getString(path.getName(0).toString(), null);
+    if (source == null) return null;
+    File result = new File(source);
+    for (int i = 1; i < path.getNameCount(); i++) result = new File(result, path.getName(i).toString());
+    return result;
+  }
+
+  private void confirmRestore(File item, File original) {
+    if (!unlocked || m.page != 6 || !privateEntry(item)) return;
+    m.confirm("Restore to original location?",
+        original.getPath() + "\n\nThis item will leave Secure. Existing files will be kept.",
+        "Restore", () -> {
+          if (!original.equals(original(item))) return;
+          moveOut(item, original, true);
+        });
+    m.dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  }
+
+  private void moveOut(File item, File destination, boolean restore) {
+    if (!unlocked || m.page != 6 || !privateEntry(item)) return;
+    remember();
+    m.transfer(restore ? "Restoring from Secure" : "Moving from Secure", () -> {
+      File target = export(item, destination, restore);
+      return (restore ? "Restored " : "Moved ") + target.getName();
+    }, null);
+  }
+
+  File export(File item, File destination, boolean restore) throws IOException {
+    File parent = destination.getParentFile();
+    Disk.check(unlocked && m.page == 6 && privateEntry(item), "Unlock Secure first");
+    Disk.check(m.all && parent != null && m.valid(parent) && m.valid(destination),
+        "Storage unavailable. Reconnect the drive or choose another folder.");
+    Disk.safe(parent);
+    Disk.check(parent.isDirectory() || (restore && parent.mkdirs()), "Folder unavailable");
+    File target = Disk.unique(parent, destination.getName());
+    Disk.check(m.valid(target), "Destination unavailable");
+    Disk.moveAcrossDrives(item, target);
+    forgetOrigin(item);
+    MediaUpdates media = new MediaUpdates();
+    media.add(null, target);
+    media.publish(m);
+    return target;
+  }
+
   void actions(File f) {
     if (!unlocked || !privateEntry(f)) return;
     LinearLayout sheet = m.sheet(f.getName());
@@ -266,6 +327,12 @@ final class Secure {
       if (canPreview(f))
         m.option(sheet, ic_visibility, "View privately", () -> new SecurePreview(m, f).open());
     }
+    File source = original(f);
+    if (source != null)
+      m.option(sheet, ic_history, "Restore to original location", () -> confirmRestore(f, source));
+    m.option(sheet, ic_drive_file_move, "Move to folder…", () ->
+        Folders.choose(m, "Move out of Secure", "Move here",
+            dest -> moveOut(f, new File(dest, f.getName()), false)));
     m.option(sheet, ic_content_copy, "Copy to folder…", () ->
         Folders.choose(m, "Copy out of Secure", "Copy here", dest -> {
           if (!unlocked || !privateEntry(f) || !m.valid(dest)) return;
@@ -286,7 +353,9 @@ final class Secure {
   }
 
   private boolean canPreview(File file) {
-    return Disk.fileKind(file) <= 2 || DocumentActivity.textFile(file);
+    return Disk.fileKind(file) <= 2 || DocumentActivity.textFile(file)
+        || Disk.ext(file).equals("pdf") || OfficeLayout.supports(file)
+        || Disk.ext(file).matches("zip|jar|cbz|apk");
   }
 
   void open(File file) {

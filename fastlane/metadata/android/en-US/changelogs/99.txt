@@ -1,0 +1,5 @@
+- Zoom and swipe through private photos, read PDFs and Office documents, and list ZIP contents in Secure Folder.
+- Restore new imports to their original locations. For older items, use Move to folder.
+- Scroll continuously through PDFs, even while zoomed in.
+- Pinch a file grid to resize it, then release to settle the columns.
+- Open Settings from the sidebar header. Categories are hidden by default.

@@ -407,26 +407,7 @@ final class Navigator {
     lp.topMargin = 0;
 
     ((View) b.getParent()).setLayoutParams(lp);
-    if (b.getChildCount() > 0 && b.getChildAt(0) instanceof LinearLayout) {
-      LinearLayout head = (LinearLayout) b.getChildAt(0);
-      ImageView tune =
-          m.button(
-              head,
-              ic_tune,
-              "Customize sidebar",
-              () -> {
-                m.close();
-                m.settings();
-                m.settingsUi.show(27);
-              });
-      head.removeView(tune);
-      head.addView(tune, Math.max(0, head.getChildCount() - 1));
-    }
-
     SidebarLayout layout = new SidebarLayout(m);
-    if (layout.showHome()) {
-      m.option(b, ic_home, "Home", () -> m.go(0));
-    }
     for (int sec : layout.order) {
       if (!layout.shows(sec)) continue;
       if (sec == SidebarLayout.STORAGE) {
@@ -535,10 +516,6 @@ final class Navigator {
         m.hint(b, "Visited folders");
         for (File f : visited) m.option(b, ic_schedule, m.title(f), () -> m.openDir(f));
       }
-    }
-    if (layout.showSettings()) {
-      m.gap(b, 4);
-      m.option(b, ic_settings, "Settings", m::settings);
     }
   }
 

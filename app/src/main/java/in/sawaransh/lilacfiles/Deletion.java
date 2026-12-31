@@ -15,7 +15,7 @@ final class Deletion implements Runnable {
     return base == null ? root : base;
   }
 
-  final SharedPreferences prefs;
+  final SharedPreferences prefs, origins;
   final List<File> items;
   final boolean permanent, privateCopy;
   Map<File, DuplicateScan.Guard> guards = Collections.emptyMap();
@@ -36,6 +36,7 @@ final class Deletion implements Runnable {
     drives = new HashSet<>(m.volumes.mounted.keySet());
     bin = privateCopy ? m.secure.folder() : m.bin(root);
     prefs = m.prefs;
+    origins = privateCopy ? m.secure.origins() : null;
     items = new ArrayList<>(selection);
     this.permanent = permanent;
   }
@@ -107,6 +108,7 @@ final class Deletion implements Runnable {
                   !bin.equals(file) && Disk.inside(bin, file), "Private copy unavailable");
               Disk.safe(file);
               Disk.erase(file);
+              if (bin.equals(file.getParentFile())) origins.edit().remove(file.getName()).apply();
               removed.add(file);
             } else if (permanent) {
               if (Disk.inside(bin, file)) {

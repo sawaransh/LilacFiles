@@ -10,7 +10,7 @@ final class GridMotion {
   final Main m;
   GridView target;
   float initial;
-  int columns, anchor, offset;
+  int columns, pending, anchor, offset;
   boolean captured;
 
   final CloudFolder connected;
@@ -96,14 +96,23 @@ final class GridMotion {
           && target == grid()
           && e.getPointerCount() == 2) {
         float ratio = Math.max(.2f, span(e) / initial);
-        int n =
+        pending =
             Math.max(2, Math.min(maximum(), columns - Math.round((float) Math.log(ratio) / .31f)));
-        if (n != target.getNumColumns()) resize(target, n, anchor, offset);
+        // Preview continuously. Relayout and persist only once, even if the span
+        // repeatedly crosses a column threshold.
+        float scale = Math.max(.76f, Math.min(1.36f, ratio));
+        target.setScaleX(scale);
+        target.setScaleY(scale);
       }
       if (action == MotionEvent.ACTION_POINTER_UP
           || action == MotionEvent.ACTION_CANCEL
           || action == MotionEvent.ACTION_UP) {
-        if (target != null && target == grid()) settle(target);
+        if (target != null) {
+          if (action != MotionEvent.ACTION_CANCEL && target == grid() && pending != columns)
+            resize(target, pending, anchor, offset);
+          else
+            target.animate().scaleX(1).scaleY(1).setDuration(160).setInterpolator(Motion.EASE).start();
+        }
         target = null;
         if (action != MotionEvent.ACTION_POINTER_UP) captured = false;
       }
@@ -143,7 +152,10 @@ final class GridMotion {
         }
       }
     }
-    columns = g.getNumColumns();
+    g.animate().cancel();
+    g.setPivotX(x);
+    g.setPivotY(y);
+    pending = columns = g.getNumColumns();
     offset = g.getChildAt(anchor - g.getFirstVisiblePosition()).getTop();
     target = g;
     captured = true;
@@ -156,15 +168,15 @@ final class GridMotion {
     return true;
   }
 
-  void settle(GridView g) {
-    if (g.getNumColumns() != columns) g.announceForAccessibility(g.getNumColumns() + " columns");
-  }
-
   void resize(GridView g, int n, int focus, int y) {
     Map<Object, RectF> before = capture(g);
+    for (RectF bounds : before.values()) g.getMatrix().mapRect(bounds);
+    g.setScaleX(1);
+    g.setScaleY(1);
     m.prefs.edit().putInt(key(), n).apply();
     g.setNumColumns(n);
-    g.setSelectionFromTop(focus, y);
+    g.setSelectionFromTop(focus, y - g.getListPaddingTop());
+    g.announceForAccessibility(n + " columns");
     reflow(g, before);
     g.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
   }
@@ -184,7 +196,10 @@ final class GridMotion {
                   : null;
       if (key != null) {
         float w = v.getWidth(), h = v.getHeight();
-        positions.put(key, new RectF(v.getX(), v.getY(), v.getX() + w, v.getY() + h));
+        RectF bounds = new RectF(0, 0, w, h);
+        v.getMatrix().mapRect(bounds);
+        bounds.offset(v.getLeft(), v.getTop());
+        positions.put(key, bounds);
       }
     }
     return positions;

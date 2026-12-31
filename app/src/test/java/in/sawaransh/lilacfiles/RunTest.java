@@ -1568,6 +1568,68 @@ public class RunTest {
   }
 
   @Test
+  public void secureRestorePreservesPathsAndExistingFiles() throws Exception {
+    Main m = start();
+    Shadows.shadowOf(m.getSystemService(android.app.KeyguardManager.class)).setIsDeviceSecure(true);
+    File album = new File(m.root, "Album");
+    File note = new File(album, "Notes/private.txt");
+    Assert.assertTrue(note.getParentFile().mkdirs());
+    java.nio.file.Files.writeString(note.toPath(), "private");
+    File base = m.secure.folder();
+    Assert.assertTrue(new File(base, "Album").mkdirs());
+    m.secure.moveItems(java.util.List.of(album));
+    File nested = new File(base, "Album (1)/Notes/private.txt");
+    Assert.assertTrue(nested.exists());
+    Assert.assertFalse(album.exists());
+    m.go(6);
+    m.secure.unlocked = true;
+    m.render();
+    awaitSecure(m);
+    Assert.assertEquals(note, m.secure.original(nested));
+    Assert.assertNull(m.secure.original(new File(base, "Album")));
+    m.secure.open(nested);
+    idle();
+    Assert.assertTrue(m.dialog instanceof SecurePreview);
+    click(m, "File options");
+    click(m, "Restore to original location");
+    click(m, "Restore");
+    waitJob(m);
+    Assert.assertFalse(nested.exists());
+    Assert.assertEquals("private", java.nio.file.Files.readString(note.toPath()));
+    File secured = new File(base, "Album (1)");
+    m.secure.actions(secured);
+    click(m, "Restore to original location");
+    click(m, "Restore");
+    waitJob(m);
+    Assert.assertFalse(secured.exists());
+    Assert.assertTrue(new File(m.root, "Album (1)/Notes").isDirectory());
+    Assert.assertTrue(note.isFile());
+    Assert.assertTrue(secured.mkdir());
+    Assert.assertNull(m.secure.original(secured));
+  }
+
+  @Test
+  public void secureLegacyMoveAndFailedRestoreKeepFilesSafe() throws Exception {
+    Main m = start();
+    File old = new File(m.secure.folder(), "legacy.txt");
+    old.getParentFile().mkdirs();
+    java.nio.file.Files.writeString(old.toPath(), "private");
+    m.go(6);
+    m.secure.unlocked = true;
+    m.render();
+    awaitSecure(m);
+    Assert.assertThrows(IOException.class, () -> m.secure.export(old, new File(m.getFilesDir(), "bad"), true));
+    Assert.assertTrue(old.exists());
+    m.secure.actions(old);
+    Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Restore to original location"));
+    click(m, "Move to folder…");
+    click(m, "Move here");
+    waitJob(m);
+    Assert.assertFalse(old.exists());
+    Assert.assertEquals("private", java.nio.file.Files.readString(new File(m.dir, "legacy.txt").toPath()));
+  }
+
+  @Test
   public void secureMoveRejectsMissingLockAndUnsafeSelections() throws Exception {
     Main m = start();
     File source = new File(m.root, "keep.txt");
@@ -2317,11 +2379,11 @@ public class RunTest {
     dragShortcut(row, 0, false);
     Assert.assertNotNull(m.dialog);
     Assert.assertTrue(action(m.side.links, title).isSelected());
-    Assert.assertFalse(action(m.side.links, "Home").isSelected());
+    Assert.assertNull(action(m.side.links, "Home"));
     Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(), "Save"));
     m.close();
     idle();
-    Assert.assertTrue(action(m.side.links, "Home").isSelected());
+    Assert.assertFalse(action(m.side.links, title).isSelected());
     m.prefs.edit().putBoolean("sideExpanded", false).apply();
     m.side.bind();
     idle();
@@ -3532,7 +3594,15 @@ public class RunTest {
     waitFor(m, "Storage cleaner");
     Assert.assertNull(action(m.dialog.getWindow().getDecorView(), "Duplicate files"));
     click(m, "Storage cleaner");
-    waitFor(m, "Exact duplicates");
+    waitFor(m, "Refresh analysis");
+    java.util.ArrayList<View> cards = new java.util.ArrayList<>();
+    for (int i = 0; i < 100 && cards.isEmpty(); i++) {
+      idle();
+      m.dialog.getWindow().getDecorView().findViewsWithText(
+          cards, "Duplicate files", View.FIND_VIEWS_WITH_TEXT);
+      if (cards.isEmpty()) Thread.sleep(30);
+    }
+    Assert.assertFalse(cards.isEmpty());
   }
 
   @Test
@@ -6018,11 +6088,15 @@ public class RunTest {
     Assert.assertFalse(m.side.expanded());
     Assert.assertTrue(m.selected.contains(file));
     Assert.assertTrue(action(m.side.rail, "Expand side panel").performClick());
+    Assert.assertNull(action(m.side.rail, "Images"));
+    m.prefs.edit().putInt(SidebarLayout.VISIBLE, SidebarLayout.DEFAULT_VISIBLE | (1 << SidebarLayout.CATEGORIES)).apply();
+    m.side.bind();
     Assert.assertTrue(action(m.side.rail, "Images").performClick());
     Assert.assertEquals(4, m.page);
     Assert.assertTrue(m.selected.isEmpty());
-    Assert.assertNotNull(action(m.side.scroll, "Settings"));
+    Assert.assertNull(action(m.side.scroll, "Settings"));
     Assert.assertTrue(action(m.side.rail, "Settings").performClick());
+    click(m, "General");
     click(m, "Default apps");
     controller.recreate();
     m = controller.get();
@@ -7672,7 +7746,7 @@ public class RunTest {
     idle();
     Assert.assertNull(action(m.side.links, "Storage cleaner"));
     Assert.assertNull(action(m.side.links, "Toolbox"));
-    Assert.assertNotNull("Settings must remain when Tools is hidden", action(m.side.links, "Settings"));
+    Assert.assertNotNull("Settings must remain when Tools is hidden", action(m.side.rail, "Settings"));
 
     // 2. Re-enable Tools, drill into Tools (page 33), and hide only "Storage cleaner"
     action(m.settingsUi.box, "Tools visibility").performClick();
@@ -7712,6 +7786,9 @@ public class RunTest {
     Assert.assertNotNull(action(drawerDecor, "Dev Workspace"));
     Assert.assertNull(action(drawerDecor, "Storage cleaner"));
     Assert.assertNotNull(action(drawerDecor, "Toolbox"));
+    Assert.assertNull(action(drawerDecor, "Home"));
+    Assert.assertNull(action(drawerDecor, "Customize sidebar"));
+    Assert.assertNull(action(drawerDecor, "Close"));
     Assert.assertNotNull(action(drawerDecor, "Settings"));
     m.close();
   }

@@ -21,7 +21,7 @@ final class AttachmentView {
   PdfRenderer pdf;
   TextView counter;
   int page;
-  boolean rendering;
+  PdfStrip strip;
 
   AttachmentView(DocumentActivity a) {
     this.a = a;
@@ -97,17 +97,23 @@ final class AttachmentView {
       return;
     }
     FrameLayout viewport = a.add(a.root, new FrameLayout(a), MATCH, 0, 1);
-    image = new ImageView(a);
-    viewport.addView(image, new FrameLayout.LayoutParams(MATCH, MATCH));
-    image.setContentDescription(a.name);
-    image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    image.setOnTouchListener(new Zoom(image));
-    if (document) {
+    if (!document) {
+      image = new ImageView(a);
+      viewport.addView(image, new FrameLayout.LayoutParams(MATCH, MATCH));
+      image.setContentDescription(a.name);
+      image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      viewport.setOnTouchListener(new Zoom(image));
+    } else {
+      strip = new PdfStrip(a, a.io, n -> {
+        page = n;
+        counter.setText((n + 1) + " / " + pdf.getPageCount());
+      }, this::error);
+      viewport.addView(strip, new FrameLayout.LayoutParams(MATCH, MATCH));
       LinearLayout bar = a.row();
-      a.button(bar, ic_chevron_left, "Previous page", () -> showPage(page - 1));
+      a.button(bar, ic_chevron_left, "Previous page", () -> strip.jump(page - 1));
       counter = a.text(bar, "Opening…", 15, a.fg);
       counter.setGravity(Gravity.CENTER);
-      a.button(bar, ic_chevron_right, "Next page", () -> showPage(page + 1));
+      a.button(bar, ic_chevron_right, "Next page", () -> strip.jump(page + 1));
     }
     a.io.execute(
         () -> {
@@ -139,7 +145,7 @@ final class AttachmentView {
                 fd.close();
                 throw e;
               }
-              a.post(() -> showPage(0));
+              a.post(() -> strip.open(pdf, 0));
             } else {
               Drawable d = null;
               try {
@@ -225,7 +231,7 @@ final class AttachmentView {
                         a.post(() -> promptPdfPassword(true));
                         return;
                       }
-                      a.post(() -> showPage(0));
+                      a.post(() -> strip.open(pdf, 0));
                     } catch (Exception e) {
                       a.post(this::error);
                     }
@@ -315,37 +321,6 @@ final class AttachmentView {
                   if (spool != null) spool.delete();
                 }
               });
-        });
-  }
-
-  void showPage(int n) {
-    if (rendering || pdf == null || n < 0 || n >= pdf.getPageCount()) return;
-    rendering = true;
-    a.io.execute(
-        () -> {
-          try (PdfRenderer.Page p = pdf.openPage(n)) {
-            float scale = 2400f / Math.max(p.getWidth(), p.getHeight());
-            Bitmap b =
-                Bitmap.createBitmap(
-                    Math.max(1, Math.round(p.getWidth() * scale)),
-                    Math.max(1, Math.round(p.getHeight() * scale)),
-                    Bitmap.Config.ARGB_8888);
-            b.eraseColor(Color.WHITE);
-            p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-            a.post(
-                () -> {
-                  image.setScaleX(1);
-                  image.setScaleY(1);
-                  image.setTranslationX(0);
-                  image.setTranslationY(0);
-                  image.setImageBitmap(b);
-                  page = n;
-                  rendering = false;
-                  counter.setText((n + 1) + " / " + pdf.getPageCount());
-                });
-          } catch (Exception | OutOfMemoryError e) {
-            a.post(this::error);
-          }
         });
   }
 
@@ -501,6 +476,7 @@ final class AttachmentView {
   }
 
   void close() {
+    if (strip != null) strip.close();
     if (office != null) office.close();
     if (richWeb != null) {
       a.root.removeView(richWeb);
@@ -567,7 +543,7 @@ final class AttachmentView {
 
     @Override
     public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
-      if (!scale.isInProgress()) move(dx, dy);
+      if (b.getPointerCount() == 1 && !scale.isInProgress()) move(dx, dy);
       return true;
     }
 

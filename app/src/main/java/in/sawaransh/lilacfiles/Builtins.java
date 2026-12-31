@@ -4,6 +4,7 @@ import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
 import android.animation.ValueAnimator;
+import java.util.concurrent.Future;
 import android.app.Dialog;
 import android.content.pm.PackageInfo;
 import android.graphics.*;
@@ -14,7 +15,6 @@ import android.view.*;
 import android.widget.*;
 import java.io.*;
 import java.util.*;
-import java.util.concurrent.Future;
 import java.util.zip.*;
 
 final class Builtins {
@@ -533,19 +533,13 @@ final class Builtins {
   final class Book {
     final File file;
     final Dialog owner;
-    final Zoom canvas;
+    final PdfStrip canvas;
     final SeekBar seek;
     final TextView counter;
     final ImageView previous, next;
     final String key;
     final java.util.concurrent.ExecutorService worker =
         java.util.concurrent.Executors.newSingleThreadExecutor();
-    final android.util.LruCache<Integer, Bitmap> cache =
-        new android.util.LruCache<Integer, Bitmap>(32 * 1024 * 1024) {
-          protected int sizeOf(Integer page, Bitmap image) {
-            return image.getAllocationByteCount();
-          }
-        };
     PdfRenderer renderer;
     int index = -1, count, initial;
     String password;
@@ -566,7 +560,7 @@ final class Builtins {
                       .getBytes(java.nio.charset.StandardCharsets.UTF_8));
       LinearLayout box = fullscreen(f);
       owner = m.dialog;
-      canvas = m.put(box, new Zoom(), MATCH, 0, 1);
+      canvas = m.put(box, new PdfStrip(m, worker, this::pageChanged, this::unavailable), MATCH, 0, 1);
       canvas.setBackgroundColor(m.dark ? m.bg : m.raised);
       LinearLayout controls = m.add(box, m.col());
       m.pad(controls, 12, 6);
@@ -598,25 +592,23 @@ final class Builtins {
             public void onStopTrackingTouch(SeekBar v) {
               dragging = false;
               show(v.getProgress());
+              counter.setText((index + 1) + " / " + count);
             }
           });
       LinearLayout bar = m.put(controls, m.row(), MATCH, 52, 0);
       bar.setGravity(Gravity.CENTER);
       bar.setBackground(m.shape(m.raised, 28));
-      canvas.prev = () -> show(index - 1);
-      canvas.next = () -> show(index + 1);
-      previous = m.button(bar, ic_chevron_left, "Previous", canvas.prev);
+      previous = m.button(bar, ic_chevron_left, "Previous", () -> show(index - 1));
       m.button(bar, ic_zoom_out, "Zoom out", () -> canvas.smoothZoom(.67f));
       m.button(bar, ic_zoom_in, "Zoom in", () -> canvas.smoothZoom(1.5f));
       m.button(bar, ic_rotate_right, "Rotate", canvas::rotate);
-      next = m.button(bar, ic_chevron_right, "Next", canvas.next);
+      next = m.button(bar, ic_chevron_right, "Next", () -> show(index + 1));
       owner.setOnDismissListener(
           dialog -> {
             closed = true;
-            if (canvas.task != null) canvas.task.cancel(false);
+            canvas.close();
             worker.execute(
                 () -> {
-                  cache.evictAll();
                   if (renderer != null) renderer.close();
                   if (cleanup != null) cleanup.run();
                 });
@@ -659,10 +651,11 @@ final class Builtins {
 
     void show(int requested) {
       if (closed || requested < 0 || (count > 0 && requested >= count)) return;
-      if (canvas.task != null) canvas.task.cancel(false);
-      int ticket = ++canvas.request;
-      canvas.task =
-          worker.submit(
+      if (count > 0) {
+        canvas.jump(requested);
+        return;
+      }
+      worker.execute(
               () -> {
                 try {
                   if (renderer == null) {
@@ -693,53 +686,38 @@ final class Builtins {
                   }
                   int pages = renderer.getPageCount();
                   Disk.check(pages > 0, "Empty PDF");
-                  int page = Math.min(requested, pages - 1);
-                  Bitmap found = cache.get(page);
-                  if (found == null) {
-                    try (PdfRenderer.Page p = renderer.openPage(page)) {
-                      float scale = 2400f / Math.max(p.getWidth(), p.getHeight());
-                      found =
-                          Bitmap.createBitmap(
-                              Math.max(1, Math.round(p.getWidth() * scale)),
-                              Math.max(1, Math.round(p.getHeight() * scale)),
-                              Bitmap.Config.ARGB_8888);
-                      found.eraseColor(Color.WHITE);
-                      p.render(found, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                      cache.put(page, found);
-                    }
-                  }
-                  Bitmap image = found;
-                  m.ui.post(
-                      () -> {
-                        if (closed || owner != m.dialog || ticket != canvas.request) return;
-                        int direction = index < 0 ? 0 : Integer.compare(page, index);
-                        index = page;
-                        count = pages;
-                        seek.setMax(count - 1);
-                        seek.setEnabled(count > 1);
-                        seek.setProgress(index);
-                        counter.setText((index + 1) + " / " + count);
-                        previous.setEnabled(index > 0);
-                        previous.setAlpha(index > 0 ? 1f : .35f);
-                        next.setEnabled(index + 1 < count);
-                        next.setAlpha(index + 1 < count ? 1f : .35f);
-                        canvas.reset();
-                        canvas.setImageBitmap(image);
-                        canvas.setContentDescription("Page " + (index + 1) + " of " + count);
-                        if (direction != 0) Motion.enter(canvas, m.dp(24 * direction), 0);
-                        if (!file.toPath().startsWith(m.getCacheDir().toPath()))
-                          m.prefs.edit().putInt(key, index).apply();
-                      });
+                  m.ui.post(() -> {
+                    if (closed || owner != m.dialog) return;
+                    count = pages;
+                    seek.setMax(count - 1);
+                    seek.setEnabled(count > 1);
+                    canvas.open(renderer, requested);
+                  });
                 } catch (Exception | LinkageError | OutOfMemoryError error) {
-                  m.ui.post(
-                      () -> {
-                        if (closed || owner != m.dialog || ticket != canvas.request) return;
-                        LinearLayout b = m.sheet("Preview unavailable");
-                        m.hint(b, "Check that the PDF is readable and not password protected.");
-                        if (m.valid(file)) external(b, file);
-                      });
+                  m.ui.post(this::unavailable);
                 }
               });
+    }
+
+    void pageChanged(int page) {
+      index = page;
+      if (!seek.isPressed()) {
+        seek.setProgress(index);
+        counter.setText((index + 1) + " / " + count);
+      }
+      previous.setEnabled(index > 0);
+      previous.setAlpha(index > 0 ? 1f : .35f);
+      next.setEnabled(index + 1 < count);
+      next.setAlpha(index + 1 < count ? 1f : .35f);
+      if (!file.toPath().startsWith(m.getCacheDir().toPath()))
+        m.prefs.edit().putInt(key, index).apply();
+    }
+
+    void unavailable() {
+      if (closed || owner != m.dialog) return;
+      LinearLayout b = m.sheet("Preview unavailable");
+      m.hint(b, "Check that the PDF is readable and not password protected.");
+      if (m.valid(file)) external(b, file);
     }
   }
 
@@ -825,7 +803,7 @@ final class Builtins {
               }
 
               public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
-                if (factor > 1 && !pinch.isInProgress()) {
+                if (factor > 1 && b.getPointerCount() == 1 && !pinch.isInProgress()) {
                   float w = getWidth() * (factor - 1) / 2, h = getHeight() * (factor - 1) / 2;
                   x = Math.min(w, Math.max(-w, x - dx));
                   y = Math.min(h, Math.max(-h, y - dy));

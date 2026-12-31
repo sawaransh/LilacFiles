@@ -3172,7 +3172,11 @@ public class Main extends Activity {
     TextView name = put(h, label(title, 21, fg, true), 0, WRAP, 1);
     name.setMaxLines(2);
     name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-    button(h, ic_close, "Close", owner::cancel);
+    if (drawer) button(h, ic_settings, "Settings", () -> {
+      close();
+      settings();
+    });
+    else button(h, ic_close, "Close", owner::cancel);
     gap(b, 6);
     owner.setContentView(scrim);
     w.setLayout(MATCH, MATCH);
