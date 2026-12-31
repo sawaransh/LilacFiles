@@ -41,7 +41,8 @@ final class BrowseFab {
   void attachIfNeeded() {
     ViewGroup parent = host();
     if (parent == null) return;
-    boolean shouldShow = m.all && m.page == 1 && !m.selecting;
+    boolean shouldShow = m.all && m.page == 1 && !m.selecting
+        && !(m.dock != null && m.dock.tools && Dock.contains(m.dock.toolIds, 6));
     if (!shouldShow) {
       close(false);
       if (fab != null && fab.getVisibility() == View.VISIBLE) {

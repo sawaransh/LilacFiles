@@ -1,0 +1,32 @@
+<resources>
+    <string name="guide_title">Quick tour</string>
+    <string name="guide_skip">Skip</string>
+    <string name="guide_next">Next</string>
+    <string name="guide_done">Done</string>
+    <string name="guide_later">Not now</string>
+    <string name="guide_step">Step %1$d of %2$d</string>
+    <string name="guide_browse">Find your files</string>
+    <string name="guide_tabs">Keep folders open</string>
+    <string name="guide_tabs_detail">In Browse, tap + beside the folder path to open a tab. Use Dual panel to work in two folders side by side.</string>
+    <string name="guide_search">Narrow a search</string>
+    <string name="guide_search_detail">Tap Search, then select file types below the search bar. Tap a type again to remove it.</string>
+    <string name="guide_sidebar">Arrange your sidebar</string>
+    <string name="guide_sidebar_detail">Tap the flower on Home to open Locations. Hold and drag a heading or shortcut to move it.</string>
+    <string name="guide_tools">Manage your files</string>
+    <string name="guide_clean">Free up space</string>
+    <string name="guide_clean_detail">Open Storage cleaner in the sidebar to review large files, duplicates and similar photos before deleting anything.</string>
+    <string name="guide_secure">Keep files private</string>
+    <string name="guide_secure_detail">Secure uses your screen lock. Move private files back out before uninstalling Lilac Files or clearing app data.</string>
+    <string name="guide_backup">Back up your files</string>
+    <string name="guide_backup_detail">Open Settings → Data &amp; Backup to choose what to save or restore.</string>
+    <string name="guide_toolbox">Explore Toolbox</string>
+    <string name="guide_toolbox_detail">Open Toolbox from the sidebar to compare folders, work with PDFs and more.</string>
+    <string name="guide_access">Choose your access</string>
+    <string name="guide_all">Phone storage</string>
+    <string name="guide_all_detail">All files access lets Lilac Files read, move and delete files in shared storage. Turn it on in Android settings, then come back.</string>
+    <string name="guide_connected">Storage connected</string>
+    <string name="guide_connected_detail">You can browse shared storage. You can change this permission later in Android settings.</string>
+    <string name="guide_folder">Only need one folder?</string>
+    <string name="guide_folder_detail">Choose Not now, then tap Connect folder on Home to grant access to a folder you select.</string>
+    <string name="guide_action">Open Android settings</string>
+</resources>

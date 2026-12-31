@@ -49,6 +49,12 @@ final class BarEditor {
   }
 
   void show() {
+    if (mode == 1)
+      m.navx.toggle(screen.box, "showBrowseTools", "Use tools instead of tabs in Browse", false,
+          enabled -> {
+            m.updateFooter(false);
+            m.browseFab.attachIfNeeded();
+          });
     m.hint(
         screen.box,
         mode == 2
@@ -77,6 +83,7 @@ final class BarEditor {
     m.prefs.edit().putString(prefKey(), android.text.TextUtils.join(",", enabled)).apply();
     if (mode == 2) screen.refreshOnClose = true;
     m.updateFooter(false);
+    if (mode == 1) m.browseFab.attachIfNeeded();
     screen.show(screenId());
   }
 

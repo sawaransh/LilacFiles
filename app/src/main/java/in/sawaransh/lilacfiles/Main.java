@@ -99,6 +99,7 @@ public class Main extends Activity {
   String smartFromText = "", smartToText = "";
   Future<?> loading;
   Dialog dialog;
+  QuickTour tour;
   int resumeAt;
   float resumeRate = 1f;
   boolean autoplay = true, paused;
@@ -497,6 +498,7 @@ public class Main extends Activity {
         }
       }
     }
+    QuickTour.launch(this, state);
   }
 
   boolean valid(File f) {
@@ -546,6 +548,7 @@ public class Main extends Activity {
   @Override
   protected void onSaveInstanceState(Bundle b) {
     super.onSaveInstanceState(b);
+    if (tour != null) tour.save(b);
     providers.savePicker(b);
     b.putBoolean("musicOpen", music.player != null && music.player.owner.isShowing());
     b.putBoolean("musicLyrics", music.showLyrics);
@@ -620,6 +623,7 @@ public class Main extends Activity {
     if (resumeTransfer) updateFooter(false);
     boolean access = first ? all : hasFullAccess();
     if (access != all) {
+      if (access && tour != null) tour.finish();
       all = access;
       close();
       resetStorage();

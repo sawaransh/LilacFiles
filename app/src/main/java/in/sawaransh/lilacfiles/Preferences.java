@@ -538,12 +538,13 @@ final class Preferences {
       link(ic_folder_data, m.getString(R.string.data_backup), 2, 1);
 
       group(Updates.STORE ? m.getString(R.string.group_about) : m.getString(R.string.about_updates));
+      item(ic_swipe, m.getString(R.string.guide_title), 1, () -> QuickTour.replay(m));
       link(
           ic_info,
           Updates.STORE
               ? m.getString(R.string.group_about)
               : m.getString(R.string.about_github_updates),
-          3,
+          2,
           7);
       box = prevBox;
 
@@ -685,6 +686,7 @@ final class Preferences {
         case 2:
           group("Preferences");
           link(ic_open_in_browser, m.getString(R.string.language), 1, 25);
+          link(ic_home, "Start page", 0, 22);
           link(ic_apps, m.getString(R.string.default_apps), 2, 19);
           group(
               "System file picker",
@@ -865,6 +867,7 @@ final class Preferences {
           m.navx.toggle(box, "dockSwipe", "Slide between sections", true);
           group("Arrange buttons");
           link(ic_home, "Main navigation", 1, 8);
+          link(ic_tune, m.getString(R.string.browse_tools), 0, 9);
           link(ic_check_box, "Selection bar", 2, 26);
           group("Folder navigation");
           m.navx.toggle(box, "tabs", "Show tab bar", true);
@@ -1013,6 +1016,9 @@ final class Preferences {
 
   private static final List<SearchEntry> SEARCH_INDEX =
       Arrays.asList(
+          new SearchEntry(ic_home, "Start page", "General", "startup last folder launch", 22),
+          new SearchEntry(ic_tune, "Browse tools", "Navigation bars", "toolbar folder actions", 9),
+          new SearchEntry(ic_swipe, "Quick tour", "About", "welcome onboarding setup getting started permissions", -1),
           new SearchEntry(ic_palette, "Theme (System, Light, Dark, AMOLED)", "Look & Feel", "monochrome black night mode", 4),
           new SearchEntry(ic_palette, "Accent colour & Phone colours", "Look & Feel", "dynamic material you lilac ocean emerald rose amber coral indigo teal", 4),
           new SearchEntry(ic_movie_fill, "Black media background", "Look & Feel", "video photo surround", 4),
@@ -1084,7 +1090,8 @@ final class Preferences {
       row.setOnClickListener(
           v -> {
             m.hideKeyboard();
-            show(e.page);
+            if (e.page == -1) QuickTour.replay(m);
+            else show(e.page);
           });
       m.gap(holder, 4);
     }

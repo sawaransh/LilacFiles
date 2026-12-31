@@ -206,7 +206,7 @@ final class Dock extends LinearLayout {
   Dock(Main m, Dock previous) {
     super(m);
     this.m = m;
-    tools = false;
+    tools = m.page == 1 && m.navx.pref("showBrowseTools", false);
     actions = selectionActions(m);
     picking = m.selecting;
     actionMix = picking ? 1 : 0;
@@ -377,7 +377,7 @@ final class Dock extends LinearLayout {
           slots[i],
           x,
           accent ? m.dockMotion.onHighlight : m.fg,
-          tools && !selection && !getChildAt(i).isEnabled() ? .38f : 1);
+          1);
     }
   }
 
@@ -386,6 +386,10 @@ final class Dock extends LinearLayout {
       if (tools || picking) toolbar(target, picking);
       else navigation(target, active);
       current.blend(m, origin, target, crossing);
+    } else if (tools && actionMix > 0 && actionMix < 1) {
+      toolbar(nav, false);
+      toolbar(target, true);
+      current.blend(m, nav, target, actionMix);
     } else if (actionMix == 1 || toolMix == 1) toolbar(current, actionMix == 1);
     else if (toolMix > 0 || actionMix > 0) {
       navigation(nav, swipePage >= 0 ? swipePage : slide);
@@ -518,32 +522,12 @@ final class Dock extends LinearLayout {
   }
 
   void selectionState() {
-    if (!tools) {
-      if (picking == m.selecting) return;
-      picking = m.selecting;
-      if (actions.length != ids.length) buildTargets();
-      else for (int i = 0; i < ids.length; i++) describe(i);
-      requestLayout();
-      settle();
-      return;
-    }
-    boolean empty = m.selected.isEmpty();
-    for (int i = 0; i < ids.length; i++) {
-      View item = getChildAt(i);
-      boolean enabled = !(m.selecting && empty && ids[i] == 13) && !(m.selecting && ids[i] == 20);
-      if (item.isEnabled() != enabled) {
-        item.setEnabled(enabled);
-        invalidate();
-      }
-      String hint =
-          ids[i] == 4 && !empty
-              ? "Move to bin"
-              : ids[i] == 14 && !empty ? "Selection options" : labels[ids[i]];
-      if (!hint.equals(item.getContentDescription())) {
-        item.setContentDescription(hint);
-        item.setTooltipText(hint);
-      }
-    }
+    if (picking == m.selecting) return;
+    picking = m.selecting;
+    if (actions.length != ids.length) buildTargets();
+    else for (int i = 0; i < ids.length; i++) describe(i);
+    requestLayout();
+    settle();
   }
 
   void choose(int i) {
@@ -610,6 +594,7 @@ final class Dock extends LinearLayout {
         break;
       case 23:
         if (!m.selected.isEmpty()) m.compress(new ArrayList<>(m.selected));
+        else m.beginSelect();
         break;
       case 20:
         if (m.selecting) m.clearSelection();

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.1.0](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.0) · 2026-12-31
+
+- Swipe through the new first-run guide or skip it. Revisit it from Settings → Quick tour.
+- Choose a start page in Settings → General. Open on your last folder, a connected folder, a category or a library view.
+- Customize the optional Browse toolbar under Settings → Navigation bars → Browse tools. Your usual navigation stays in place by default.
+
 ## [3.0.13](https://github.com/sawaransh/LilacFiles/releases/tag/v3.0.13) · 2026-12-31
 
 - Hold and drag sidebar headings to move entire sections, or drag individual items within a section. Your layout stays in place across restarts.

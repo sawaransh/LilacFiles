@@ -36,6 +36,69 @@ public class RunTest {
     return m;
   }
 
+  private Main launchTour() {
+    Storage.allowed = false;
+    android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_MAIN)
+        .addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+    controller = Robolectric.buildActivity(Main.class, intent).setup();
+    return controller.get();
+  }
+
+  @Test
+  public void tourExistingInstallReplaysFromSettings() throws Exception {
+    Main m = start();
+    m.saveTabs();
+    controller.pause().stop().destroy();
+    m = launchTour();
+    Assert.assertNull(m.tour);
+    m.settings();
+    click(m, "Quick tour");
+    Assert.assertNotNull(m.tour);
+    click(m, "Skip");
+    waitFor(m, "Quick tour");
+  }
+
+  @Test
+  public void tourSkipReplayAndRestore() throws Exception {
+    Main m = launchTour();
+    Assert.assertNotNull(m.tour);
+    click(m, "Skip");
+    idle();
+    Assert.assertNull(m.dialog);
+    controller.pause().stop().destroy();
+    m = launchTour();
+    Assert.assertNull(m.dialog);
+    m.settings();
+    click(m, "Quick tour");
+    click(m, "Next");
+    click(m, "Next");
+    controller.recreate();
+    m = controller.get();
+    click(m, "Open Android settings");
+    Assert.assertEquals(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+        Shadows.shadowOf(m).getNextStartedActivity().getAction());
+    controller.pause().resume();
+    click(m, "Not now");
+    waitFor(m, "Quick tour");
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h412dp-land-420dpi", sdk = 37)
+  public void tourConnectStorage() throws Exception {
+    Main m = launchTour();
+    click(m, "Next");
+    click(m, "Next");
+    click(m, "Open Android settings");
+    controller.pause();
+    Storage.allowed = true;
+    controller.resume();
+    idle();
+    Assert.assertTrue(m.all);
+    Assert.assertNull(m.dialog);
+    Assert.assertNull(m.tour);
+    Assert.assertTrue(m.prefs.getBoolean("quickTourSeen", false));
+  }
+
   @After
   public void release() {
     if (controller != null) {
@@ -631,7 +694,8 @@ public class RunTest {
     Assert.assertTrue(Updates.newer("v1.10.0", "1.9.9"));
     Assert.assertFalse(Updates.newer("v1.7.0", "1.7.0"));
     Assert.assertFalse(Updates.newer("v1.8.0-beta", "1.7.0"));
-    m.prefs.edit().putString("mainLayout", "0,1").putString("browseLayout", "13").apply();
+    m.prefs.edit().putString("mainLayout", "0,1").putString("browseLayout", "13")
+        .putBoolean("showBrowseTools", true).apply();
     m.render();
     snap(m, "shortNav");
     Assert.assertEquals(2, dock(m).getChildCount());
@@ -642,7 +706,7 @@ public class RunTest {
     File one = new File(m.root, "A.txt");
     one.createNewFile();
     m.toggle(one);
-    Assert.assertEquals(5, dock(m).getChildCount());
+    Assert.assertEquals(Dock.selectionOrder(m).length, dock(m).getChildCount());
     m.clearSelection();
     Assert.assertEquals(2, dock(m).getChildCount());
   }
@@ -658,11 +722,13 @@ public class RunTest {
     click(m, "Label the current page");
     Assert.assertFalse(dock(m).captions);
     click(m, "Browse tools");
+    click(m, "Use tools instead of tabs in Browse");
     snap(m, "navigation");
     click(m, "More");
-    Assert.assertEquals(6, Dock.order(m, true).length);
+    Assert.assertEquals(Dock.browse.length - 1, Dock.order(m, true).length);
+    Assert.assertFalse(Dock.contains(Dock.order(m, true), 14));
     click(m, "History");
-    Assert.assertEquals(9, Dock.order(m, true)[6]);
+    Assert.assertEquals(9, Dock.order(m, true)[Dock.browse.length - 1]);
     click(m, "Reset to default");
     Assert.assertArrayEquals(Dock.browse, Dock.order(m, true));
     m.settingsUi.back();

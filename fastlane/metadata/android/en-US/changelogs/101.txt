@@ -1,0 +1,3 @@
+- Swipe through the new first-run guide or skip it. Revisit it from Settings → Quick tour.
+- Choose a start page in Settings → General. Open on your last folder, a connected folder, a category or a library view.
+- Customize the optional Browse toolbar under Settings → Navigation bars → Browse tools. Your usual navigation stays in place by default.
