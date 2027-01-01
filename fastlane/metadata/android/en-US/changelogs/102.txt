@@ -1,0 +1,3 @@
+• Background thumbnails across all list, grid & search views for images, videos, audio art, PDFs, APKs/bundles, SVGs, EPUB/CBZ covers, Office docs & text/code files
+• Reduce size in photo & video editors with High/Medium/Small & target-MB presets, resolution/quality/format/bitrate/FPS controls, live size estimates & save-as-copy default
+• High-DPI zoomed PDF rendering with smooth pinch/pan, plus high-fidelity Excel & PowerPoint layouts, styles, shapes & charts

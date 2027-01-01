@@ -384,8 +384,14 @@ final class Secure {
       try {
         if (!privateEntry(file)) return;
         android.util.Size size = new android.util.Size(w, h);
-        android.graphics.Bitmap bitmap = kind == 0
-            ? PreviewFrame.photo(file, size) : PreviewFrame.video(file, size);
+        android.graphics.Bitmap bitmap =
+            kind == 0
+                ? PreviewFrame.photo(file, size)
+                : kind == 1
+                    ? PreviewFrame.video(file, size)
+                    : kind == 2
+                        ? AudioTags.thumbnail(file, Math.max(256, Math.max(w, h)))
+                        : DocumentThumbs.render(file, size);
         if (bitmap == null) return;
         m.ui.post(() -> {
           if (!unlocked || owner != grid || image.getTag() != request || m.isDestroyed()) return;

@@ -780,15 +780,10 @@ final class Builtins {
       invalidate();
     }
 
-    ScaleGestureDetector pinch =
-        new ScaleGestureDetector(
-            m,
-            new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-              public boolean onScale(ScaleGestureDetector d) {
-                zoom(d.getScaleFactor());
-                return true;
-              }
-            });
+    boolean pinching;
+    int activePointer = MotionEvent.INVALID_POINTER_ID;
+    float lastX, lastY, prevFx, prevFy, prevSpan;
+
     GestureDetector drag =
         new GestureDetector(
             m,
@@ -798,31 +793,83 @@ final class Builtins {
               }
 
               public boolean onDoubleTap(MotionEvent e) {
-                smoothZoom(factor > 1 ? .1f : 2.5f);
-                return true;
-              }
-
-              public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
-                if (factor > 1 && b.getPointerCount() == 1 && !pinch.isInProgress()) {
-                  float w = getWidth() * (factor - 1) / 2, h = getHeight() * (factor - 1) / 2;
-                  x = Math.min(w, Math.max(-w, x - dx));
-                  y = Math.min(h, Math.max(-h, y - dy));
-                  invalidate();
-                }
+                smoothZoom(factor > 1.05f ? .1f : 2.5f);
                 return true;
               }
 
               public boolean onFling(MotionEvent a, MotionEvent b, float dx, float dy) {
-                if (factor == 1 && Math.abs(dx) > Math.max(m.dp(240), Math.abs(dy) * 1.5))
+                if (!pinching && factor == 1 && Math.abs(dx) > Math.max(m.dp(240), Math.abs(dy) * 1.5))
                   (dx < 0 ? next : prev).run();
                 return true;
               }
             });
 
+    private void clampPan() {
+      float w = getWidth() * (factor - 1f) / 2f, h = getHeight() * (factor - 1f) / 2f;
+      x = Math.min(w, Math.max(-w, x));
+      y = Math.min(h, Math.max(-h, y));
+    }
+
     public boolean onTouchEvent(MotionEvent e) {
-      if (e.getActionMasked() == MotionEvent.ACTION_DOWN && zoomAnimation != null)
-        zoomAnimation.cancel();
-      pinch.onTouchEvent(e);
+      int act = e.getActionMasked();
+      if (act == MotionEvent.ACTION_DOWN) {
+        if (zoomAnimation != null) zoomAnimation.cancel();
+        pinching = false;
+        activePointer = e.getPointerId(0);
+        lastX = e.getX(0);
+        lastY = e.getY(0);
+      } else if (act == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() >= 2) {
+        if (zoomAnimation != null) zoomAnimation.cancel();
+        pinching = true;
+        prevSpan = Math.max(16f, (float) Math.hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0)));
+        prevFx = (e.getX(0) + e.getX(1)) / 2f;
+        prevFy = (e.getY(0) + e.getY(1)) / 2f;
+      } else if (act == MotionEvent.ACTION_MOVE) {
+        if (pinching && e.getPointerCount() >= 2) {
+          float span = Math.max(16f, (float) Math.hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0)));
+          float fx = (e.getX(0) + e.getX(1)) / 2f;
+          float fy = (e.getY(0) + e.getY(1)) / 2f;
+          float nextF = Math.min(8f, Math.max(1f, factor * (span / prevSpan)));
+          float ratio = nextF / Math.max(0.01f, factor);
+          float cx = getWidth() / 2f, cy = getHeight() / 2f;
+          x = (fx - cx) - (prevFx - cx - x) * ratio;
+          y = (fy - cy) - (prevFy - cy - y) * ratio;
+          factor = nextF;
+          if (factor == 1f) x = y = 0f;
+          else clampPan();
+          prevSpan = span;
+          prevFx = fx;
+          prevFy = fy;
+          invalidate();
+        } else if (!pinching && factor > 1f) {
+          int idx = e.findPointerIndex(activePointer);
+          if (idx >= 0) {
+            x += e.getX(idx) - lastX;
+            y += e.getY(idx) - lastY;
+            lastX = e.getX(idx);
+            lastY = e.getY(idx);
+            clampPan();
+            invalidate();
+          }
+        }
+      } else if (act == MotionEvent.ACTION_POINTER_UP) {
+        int up = e.getActionIndex();
+        if (e.getPointerCount() - 1 >= 2) {
+          int i0 = up == 0 ? 1 : 0, i1 = up <= 1 ? 2 : 1;
+          prevSpan = Math.max(16f, (float) Math.hypot(e.getX(i1) - e.getX(i0), e.getY(i1) - e.getY(i0)));
+          prevFx = (e.getX(i0) + e.getX(i1)) / 2f;
+          prevFy = (e.getY(i0) + e.getY(i1)) / 2f;
+        } else {
+          pinching = false;
+          int rem = up == 0 ? 1 : 0;
+          activePointer = e.getPointerId(rem);
+          lastX = e.getX(rem);
+          lastY = e.getY(rem);
+        }
+      } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+        pinching = false;
+        activePointer = MotionEvent.INVALID_POINTER_ID;
+      }
       drag.onTouchEvent(e);
       return true;
     }

@@ -136,7 +136,7 @@ final class FileRows extends BaseAdapter {
             if (ticket != window || Thread.currentThread().isInterrupted() || m.isDestroyed())
               return;
             int kind = Disk.fileKind(f);
-            if (kind < 0 || kind > 2) continue;
+            if (kind < 0 || (kind > 2 && !DocumentThumbs.supports(f))) continue;
             try {
               HomeIndex.Entry entry = metadata.get(f);
               if (entry == null) {
@@ -149,9 +149,13 @@ final class FileRows extends BaseAdapter {
                 entry = new HomeIndex.Entry(f, attrs, kind);
               }
               if (entry.kind != kind || ticket != window) continue;
-              String key = Main.previewKey(f, kind, entry.time, entry.size, box);
+              android.util.Size targetBox =
+                  (!secondary && m.grid) || kind <= 1
+                      ? box
+                      : PreviewFrame.target(m.dp(48), m.dp(48));
+              String key = Main.previewKey(f, kind, entry.time, entry.size, targetBox);
               if (m.cache.get(key) == null && !m.previews.missing(key))
-                m.loadThumbnail(key, f, kind, box, true);
+                m.loadThumbnail(key, f, kind, targetBox, true);
             } catch (IOException | SecurityException ignored) {
               // The file may have disappeared since the directory was read.
             }

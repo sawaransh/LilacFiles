@@ -33,7 +33,7 @@ import java.util.*;
  */
 final class VideoEditor {
   private static final String[] MODE_TABS = {
-    "Crop", "Trim", "Video", "Draw", "Adjust", "Filters", "More"
+    "Crop", "Trim", "Size", "Video", "Draw", "Adjust", "Filters", "More"
   };
 
   private static final String[] RATIO_LABELS = {
@@ -107,7 +107,17 @@ final class VideoEditor {
   float playbackSpeed = 1.0f;
   int initialFps = 30, targetFps = 30;
   long initialBitrate = 8_000_000L, targetBitrate = 8_000_000L;
+  long audioBitrate = 128_000L;
   int videoW = 16, videoH = 9;
+
+  // Reduce size / compression options (Save as copy by default)
+  int sizePreset = 0; // 0=Original, 1=High, 2=Medium, 3=Small, 4=Target MB, 5=Custom
+  float resScale = 1f;
+  int maxLongEdge = 0; // 0=original, 1920=1080p, 1280=720p, 854=480p, 640=360p
+  float targetSizeMb = 0f;
+  boolean saveAsCopy = true;
+  final long originalBytes;
+  TextView topSizePill, topSaveBtn, inlineSizeHint;
 
   // Viewport pinch-to-zoom & pan for fine cropping and drawing
   float viewZoom = 1f;
@@ -145,16 +155,23 @@ final class VideoEditor {
   }
 
   static void open(Main m, File videoFile) {
+    open(m, videoFile, false);
+  }
+
+  static void open(Main m, File videoFile, boolean startInReduceSize) {
     if (videoFile == null || !videoFile.isFile()) {
       m.toast("Video unavailable");
       return;
     }
-    new VideoEditor(m, videoFile).show();
+    VideoEditor ed = new VideoEditor(m, videoFile);
+    if (startInReduceSize) ed.tab = 2;
+    ed.show();
   }
 
   private VideoEditor(Main m, File file) {
     this.m = m;
     this.file = file;
+    this.originalBytes = file.length();
   }
 
   private RippleDrawable ripple(int fill, int radiusDp) {
@@ -169,6 +186,7 @@ final class VideoEditor {
     if (muteAudio || Math.abs(volume - 1f) > 0.01f) return true;
     if (Math.abs(playbackSpeed - 1f) > 0.01f) return true;
     if (targetFps != initialFps || targetBitrate != initialBitrate) return true;
+    if (sizePreset != 0 || Math.abs(resScale - 1f) > 0.005f || maxLongEdge > 0) return true;
     if (cropNorm.left > 0.002f
         || cropNorm.top > 0.002f
         || cropNorm.right < 0.998f
@@ -270,7 +288,17 @@ final class VideoEditor {
     circleButton(top, ic_close, "Close video editor", m.raised, m.fg, 44, this::requestClose);
     m.put(top, new Space(m), 0, 1, 1);
 
+    topSizePill = m.one("Reduce size", 13, m.fg, true);
+    topSizePill.setGravity(Gravity.CENTER);
+    m.pad(topSizePill, 14, 0);
+    topSizePill.setBackground(ripple(m.raised, 22));
+    topSizePill.setOnClickListener(v -> showReduceSizeSheet());
+    Motion.press(topSizePill, .96f);
+    m.put(top, topSizePill, WRAP, 40, 0);
+    m.gap(top, 8);
+
     TextView saveCopy = m.one("Save Copy", 14, m.onAccent, true);
+    topSaveBtn = saveCopy;
     saveCopy.setContentDescription("Save Copy");
     saveCopy.setGravity(Gravity.CENTER);
     m.pad(saveCopy, 20, 0);
@@ -612,12 +640,19 @@ final class VideoEditor {
                   }
                   return;
                 }
-                initialFps = targetFps = finalFps;
-                initialBitrate = targetBitrate = finalBitrate;
+                initialFps = finalFps;
+                initialBitrate = finalBitrate;
+                if (sizePreset == 0) {
+                  targetFps = finalFps;
+                  targetBitrate = finalBitrate;
+                } else {
+                  applyVideoSizePreset(sizePreset);
+                }
                 if (finalW > 0 && finalH > 0 && activePlayer == null) {
                   videoW = finalW;
                   videoH = finalH;
                 }
+                refreshSizeUi();
                 synchronized (thumbs) {
                   thumbs.clear();
                   thumbs.addAll(extracted);
@@ -649,7 +684,8 @@ final class VideoEditor {
     muteAudio = !muteAudio;
     syncMuteButton();
     applyPlayerSettings();
-    if (tab == 2) renderVideoSubRow();
+    refreshSizeUi();
+    if (tab == 3) renderVideoSubRow();
   }
 
   private void syncMuteButton() {
@@ -701,8 +737,9 @@ final class VideoEditor {
     muteAudio = false;
     volume = 1f;
     playbackSpeed = 1f;
-    targetFps = initialFps;
-    targetBitrate = initialBitrate;
+    applyVideoSizePreset(0);
+    saveAsCopy = true;
+    syncSaveButtonLabel();
     speedPill.setText(formatSpeed(playbackSpeed));
     cropNorm.set(0f, 0f, 1f, 1f);
     ratioIndex = 0;
@@ -733,10 +770,11 @@ final class VideoEditor {
 
     if (tab == 0) renderCropTools();
     else if (tab == 1) renderTrimTools();
-    else if (tab == 2) renderVideoTools();
-    else if (tab == 3) renderDrawTools();
-    else if (tab == 4) renderAdjustTools();
-    else if (tab == 5) renderFilterTools();
+    else if (tab == 2) renderSizeTools();
+    else if (tab == 3) renderVideoTools();
+    else if (tab == 4) renderDrawTools();
+    else if (tab == 5) renderAdjustTools();
+    else if (tab == 6) renderFilterTools();
     else renderMoreTools();
 
     if (dir != 0) {
@@ -875,6 +913,635 @@ final class VideoEditor {
               + " – "
               + DateUtils.formatElapsedTime(endMs / 1000));
     }
+    if (sizePreset == 4 && targetSizeMb > 0f) {
+      recomputeBitrateForTargetMb(targetSizeMb);
+    }
+    refreshSizeUi();
+  }
+
+  private boolean willReencodeVideo() {
+    boolean cropped =
+        cropNorm.left > 0.002f
+            || cropNorm.top > 0.002f
+            || cropNorm.right < 0.998f
+            || cropNorm.bottom < 0.998f;
+    return flipX
+        || flipY
+        || Math.abs(adjustValues[8]) > 0.005f
+        || !strokes.isEmpty()
+        || cropped
+        || resScale < 0.995f
+        || maxLongEdge > 0
+        || targetBitrate != initialBitrate
+        || targetFps != initialFps;
+  }
+
+  private long estimateOutputBytes() {
+    double fullSec = Math.max(0.5, durationMs / 1000.0);
+    double clipSec = Math.max(0.25, Math.max(250, endMs - startMs) / 1000.0);
+    if (!willReencodeVideo()) {
+      double ratio = Math.min(1.0, clipSec / fullSec);
+      long raw = Math.round(originalBytes * ratio);
+      if (muteAudio) raw = Math.round(raw * 0.92);
+      return Math.max(16384L, raw);
+    }
+    long aBits = muteAudio ? 0L : audioBitrate;
+    double totalBitsPerSec = (targetBitrate + aBits) * 1.025; // MP4 container overhead ~2.5%
+    return Math.max(16384L, Math.round((totalBitsPerSec * clipSec) / 8.0));
+  }
+
+  private int[] currentOutputDims() {
+    boolean swapped = rotateDeg == 90 || rotateDeg == 270;
+    int dw = swapped ? videoH : videoW;
+    int dh = swapped ? videoW : videoH;
+    return VideoTransform.computeOutputDimensions(dw, dh, cropNorm, resScale, maxLongEdge);
+  }
+
+  private static String formatMbps(long bps) {
+    if (bps >= 1_000_000L) {
+      return String.format(Locale.US, "%.1f Mbps", bps / 1_000_000.0);
+    }
+    return (bps / 1000L) + " kbps";
+  }
+
+  private void syncSaveButtonLabel() {
+    if (topSaveBtn != null) {
+      String lbl = saveAsCopy ? "Save Copy" : "Replace";
+      topSaveBtn.setText(lbl);
+      topSaveBtn.setContentDescription(lbl);
+    }
+  }
+
+  private void refreshSizeUi() {
+    long est = estimateOutputBytes();
+    boolean active = willReencodeVideo() || startMs > 50 || endMs < durationMs - 50;
+    if (topSizePill != null) {
+      topSizePill.setText(
+          active ? (m.size(originalBytes) + " → ~" + m.size(est)) : "Reduce size");
+      topSizePill.setBackground(ripple(sizePreset != 0 ? m.chip : m.raised, 22));
+      topSizePill.setTextColor(sizePreset != 0 ? m.accent : m.fg);
+    }
+    if (inlineSizeHint != null && tab == 2) {
+      int[] dims = currentOutputDims();
+      long pct =
+          originalBytes > 0
+              ? Math.round((1.0 - (est / (double) originalBytes)) * 100.0)
+              : 0;
+      String delta = pct > 0 ? " (−" + pct + "%)" : pct < 0 ? " (+" + Math.abs(pct) + "%)" : "";
+      inlineSizeHint.setText(
+          m.size(originalBytes)
+              + " → ~"
+              + m.size(est)
+              + delta
+              + "  ·  "
+              + dims[0]
+              + "×"
+              + dims[1]
+              + " · "
+              + formatMbps(targetBitrate)
+              + " · "
+              + targetFps
+              + " fps");
+    }
+  }
+
+  private void applyVideoSizePreset(int preset) {
+    sizePreset = preset;
+    if (preset == 0) { // Original
+      resScale = 1f;
+      maxLongEdge = 0;
+      targetFps = initialFps;
+      targetBitrate = initialBitrate;
+      targetSizeMb = 0f;
+    } else if (preset == 1) { // High (1080p)
+      resScale = 1f;
+      maxLongEdge = 1920;
+      targetFps = Math.min(initialFps, 30);
+      targetBitrate = Math.max(800_000L, Math.min(5_200_000L, Math.round(initialBitrate * 0.65)));
+      targetSizeMb = 0f;
+    } else if (preset == 2) { // Medium (720p)
+      resScale = 1f;
+      maxLongEdge = 1280;
+      targetFps = Math.min(initialFps, 30);
+      targetBitrate = Math.max(500_000L, Math.min(2_400_000L, Math.round(initialBitrate * 0.42)));
+      targetSizeMb = 0f;
+    } else if (preset == 3) { // Small (480p)
+      resScale = 1f;
+      maxLongEdge = 854;
+      targetFps = Math.min(initialFps, 24);
+      targetBitrate = Math.max(300_000L, Math.min(1_050_000L, Math.round(initialBitrate * 0.24)));
+      targetSizeMb = 0f;
+    } else if (preset == 4 && targetSizeMb > 0f) {
+      recomputeBitrateForTargetMb(targetSizeMb);
+    }
+    refreshSizeUi();
+  }
+
+  private void recomputeBitrateForTargetMb(float mb) {
+    targetSizeMb = Math.max(0.5f, mb);
+    double clipSec = Math.max(0.5, Math.max(500, endMs - startMs) / 1000.0);
+    double targetTotalBits = (targetSizeMb * 1024.0 * 1024.0 * 8.0) / 1.025;
+    long totalBps = Math.round(targetTotalBits / clipSec);
+    long aBps = muteAudio ? 0L : audioBitrate;
+    long vBps = Math.max(150_000L, Math.min(50_000_000L, totalBps - aBps));
+    targetBitrate = vBps;
+    // Automatically pair low target bitrates with clean resolutions so frames stay sharp
+    resScale = 1f;
+    if (vBps < 750_000L) {
+      maxLongEdge = 640;
+      targetFps = Math.min(initialFps, 24);
+    } else if (vBps < 1_500_000L) {
+      maxLongEdge = 854;
+      targetFps = Math.min(initialFps, 30);
+    } else if (vBps < 3_500_000L) {
+      maxLongEdge = 1280;
+      targetFps = Math.min(initialFps, 30);
+    } else if (vBps < 8_000_000L) {
+      maxLongEdge = 1920;
+    } else {
+      maxLongEdge = 0;
+    }
+  }
+
+  private void renderSizeTools() {
+    inlineSizeHint = setSliderHint("");
+    refreshSizeUi();
+    LinearLayout row = MediaEditors.strip(m, subToolHost);
+    String[] labels = {"Original", "High", "Medium", "Small", "Target MB"};
+    for (int i = 0; i < labels.length; i++) {
+      final int idx = i;
+      boolean active = sizePreset == idx;
+      TextView pill = m.one(labels[i], 13, active ? m.onAccent : m.fg, true);
+      pill.setGravity(Gravity.CENTER);
+      m.pad(pill, 15, 0);
+      pill.setBackground(ripple(active ? m.accent : m.raised, 21));
+      pill.setOnClickListener(
+          v -> {
+            if (idx == 4) {
+              if (targetSizeMb <= 0f) {
+                targetSizeMb = Math.max(1f, Math.round((originalBytes / (1024f * 1024f)) * 0.35f));
+              }
+              sizePreset = 4;
+              recomputeBitrateForTargetMb(targetSizeMb);
+              renderSizeTools();
+              showReduceSizeSheet();
+            } else {
+              applyVideoSizePreset(idx);
+              renderSizeTools();
+            }
+          });
+      Motion.press(pill, .95f);
+      m.put(row, pill, WRAP, 42, 0);
+      m.gap(row, 8);
+    }
+
+    LinearLayout tunePill = m.row();
+    tunePill.setGravity(Gravity.CENTER);
+    m.pad(tunePill, 15, 0);
+    boolean custom = sizePreset == 5;
+    tunePill.setBackground(ripple(custom ? m.accent : m.chip, 21));
+    ImageView ic = m.put(tunePill, new ImageView(m), 18, 18, 0);
+    ic.setImageResource(ic_tune);
+    ic.setColorFilter(custom ? m.onAccent : m.accent);
+    m.gap(tunePill, 6);
+    m.add(tunePill, m.one("Options…", 13, custom ? m.onAccent : m.accent, true));
+    tunePill.setOnClickListener(v -> showReduceSizeSheet());
+    Motion.press(tunePill, .95f);
+    m.put(row, tunePill, WRAP, 42, 0);
+  }
+
+  private void showReduceSizeSheet() {
+    if (video != null && video.isPlaying()) togglePlay();
+    Dialog sheet = new Dialog(m);
+    LinearLayout panel = m.col();
+    GradientDrawable bg = m.shape(m.panel, 28);
+    bg.setStroke(Math.max(1, m.dp(1)), m.line);
+    panel.setBackground(bg);
+    m.pad(panel, 18, 14);
+
+    View handle = new View(m);
+    handle.setBackground(m.shape(m.sub, 3));
+    handle.setAlpha(.45f);
+    LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(m.dp(40), m.dp(4));
+    hlp.gravity = Gravity.CENTER_HORIZONTAL;
+    hlp.bottomMargin = m.dp(12);
+    panel.addView(handle, hlp);
+
+    LinearLayout header = m.add(panel, m.row());
+    header.setGravity(Gravity.CENTER_VERTICAL);
+    m.put(header, m.one("Reduce video size", 19, m.fg, true), 0, WRAP, 1);
+    circleButton(header, ic_close, "Close", m.raised, m.fg, 36, sheet::dismiss);
+
+    ScrollView sv = m.put(panel, new ScrollView(m), MATCH, 0, 1);
+    sv.setVerticalScrollBarEnabled(false);
+    LinearLayout body = m.col();
+    m.pad(body, 0, 10);
+    sv.addView(body);
+
+    // 1. Live Comparison Card
+    LinearLayout compareCard = m.add(body, m.row());
+    compareCard.setGravity(Gravity.CENTER_VERTICAL);
+    compareCard.setBackground(m.shape(m.raised, 22));
+    m.pad(compareCard, 16, 14);
+
+    boolean swapped = rotateDeg == 90 || rotateDeg == 270;
+    int origW = swapped ? videoH : videoW;
+    int origH = swapped ? videoW : videoH;
+
+    LinearLayout leftCol = m.put(compareCard, m.col(), 0, WRAP, 1);
+    m.add(leftCol, m.one("Original", 11, m.sub, true));
+    m.gap(leftCol, 2);
+    m.add(leftCol, m.one(m.size(originalBytes), 17, m.fg, true));
+    m.gap(leftCol, 2);
+    m.add(
+        leftCol,
+        m.one(
+            origW + "×" + origH + " · " + formatMbps(initialBitrate) + " · " + initialFps + " fps",
+            11,
+            m.sub,
+            false));
+
+    TextView deltaBadge = m.one("0%", 12, m.onAccent, true);
+    deltaBadge.setGravity(Gravity.CENTER);
+    m.pad(deltaBadge, 11, 5);
+    deltaBadge.setBackground(m.shape(m.accent, 16));
+    m.put(compareCard, deltaBadge, WRAP, WRAP, 0);
+    m.gap(compareCard, 10);
+
+    LinearLayout rightCol = m.put(compareCard, m.col(), 0, WRAP, 1);
+    rightCol.setGravity(Gravity.END);
+    m.add(rightCol, m.one("Estimated new", 11, m.accent, true));
+    m.gap(rightCol, 2);
+    TextView estSizeTv = m.add(rightCol, m.one("", 17, m.accent, true));
+    m.gap(rightCol, 2);
+    TextView estMetaTv = m.add(rightCol, m.one("", 11, m.sub, false));
+
+    // 2. Presets
+    m.gap(body, 14);
+    m.add(body, m.one("Preset", 12, m.sub, true));
+    m.gap(body, 6);
+    HorizontalScrollView presetScroll = m.add(body, new HorizontalScrollView(m));
+    presetScroll.setHorizontalScrollBarEnabled(false);
+    LinearLayout presetRow = m.row();
+    presetScroll.addView(presetRow);
+    final String[] pNames = {"Original", "High", "Medium", "Small", "Target size"};
+    final TextView[] presetChips = new TextView[pNames.length];
+
+    // 3. Target Size (MB) quick chips + unconstrained MB input
+    m.gap(body, 14);
+    m.add(body, m.one("Target file size (MB)", 12, m.sub, true));
+    m.gap(body, 6);
+    LinearLayout targetRow = m.add(body, m.row());
+    targetRow.setGravity(Gravity.CENTER_VERTICAL);
+    final int[] quickMbs = {8, 16, 25, 50};
+    final TextView[] mbChips = new TextView[quickMbs.length];
+    for (int i = 0; i < quickMbs.length; i++) {
+      TextView chip = m.one(quickMbs[i] + " MB", 12, m.fg, true);
+      chip.setGravity(Gravity.CENTER);
+      m.pad(chip, 11, 0);
+      mbChips[i] = chip;
+      m.put(targetRow, chip, WRAP, 36, 0);
+      m.gap(targetRow, 6);
+    }
+    EditText targetInput = new EditText(m);
+    targetInput.setInputType(
+        InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    targetInput.setSingleLine(true);
+    targetInput.setHint("Custom MB");
+    targetInput.setTextColor(m.fg);
+    targetInput.setHintTextColor(m.sub);
+    targetInput.setTextSize(13);
+    targetInput.setGravity(Gravity.CENTER);
+    targetInput.setBackground(m.shape(m.raised, 14));
+    m.pad(targetInput, 10, 8);
+    if (targetSizeMb > 0f) {
+      targetInput.setText(String.format(Locale.US, "%.1f", targetSizeMb).replaceAll("\\.0$", ""));
+    }
+    m.put(targetRow, targetInput, 0, WRAP, 1);
+
+    // 4. Resolution options
+    m.gap(body, 14);
+    m.add(body, m.one("Resolution", 12, m.sub, true));
+    m.gap(body, 6);
+    HorizontalScrollView resScroll = m.add(body, new HorizontalScrollView(m));
+    resScroll.setHorizontalScrollBarEnabled(false);
+    LinearLayout resRow = m.row();
+    resScroll.addView(resRow);
+    final String[] resNames = {"Original", "1080p", "720p", "480p", "360p", "75%", "50%"};
+    final int[] resEdges = {0, 1920, 1280, 854, 640, 0, 0};
+    final float[] resScales = {1f, 1f, 1f, 1f, 1f, 0.75f, 0.5f};
+    final TextView[] resChips = new TextView[resNames.length];
+
+    // 5. Bitrate slider + direct Mbps input
+    m.gap(body, 14);
+    LinearLayout brHead = m.add(body, m.row());
+    brHead.setGravity(Gravity.CENTER_VERTICAL);
+    TextView brLabel = m.put(brHead, m.one("Video bitrate", 12, m.sub, true), 0, WRAP, 1);
+    EditText brInput = new EditText(m);
+    brInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+    brInput.setSingleLine(true);
+    brInput.setHint("Mbps");
+    brInput.setTextColor(m.fg);
+    brInput.setHintTextColor(m.sub);
+    brInput.setTextSize(13);
+    brInput.setGravity(Gravity.CENTER);
+    brInput.setBackground(m.shape(m.raised, 12));
+    m.pad(brInput, 10, 5);
+    m.put(brHead, brInput, 92, WRAP, 0);
+    m.gap(body, 4);
+    final M3Slider[] brSliderRef = new M3Slider[1];
+
+    // 6. Frame rate (FPS) chips + slider
+    m.gap(body, 12);
+    TextView fpsLabel = m.add(body, m.one("Frame rate · " + targetFps + " fps", 12, m.sub, true));
+    m.gap(body, 6);
+    LinearLayout fpsRow = m.add(body, m.row());
+    final int[] fpsPresets = {initialFps, 60, 30, 24};
+    final String[] fpsNames = {"Original (" + initialFps + ")", "60 fps", "30 fps", "24 fps"};
+    final TextView[] fpsChips = new TextView[fpsPresets.length];
+    for (int i = 0; i < fpsPresets.length; i++) {
+      TextView chip = m.one(fpsNames[i], 12, m.fg, true);
+      chip.setGravity(Gravity.CENTER);
+      fpsChips[i] = chip;
+      m.put(fpsRow, chip, 0, 36, 1);
+      if (i < fpsPresets.length - 1) m.gap(fpsRow, 6);
+    }
+    m.gap(body, 6);
+    final M3Slider[] fpsSliderRef = new M3Slider[1];
+
+    // 7. Save as copy toggle (default ON)
+    m.gap(body, 12);
+    LinearLayout copyRow = m.add(body, m.row());
+    copyRow.setGravity(Gravity.CENTER_VERTICAL);
+    copyRow.setBackground(m.shape(m.raised, 18));
+    m.pad(copyRow, 14, 11);
+    LinearLayout copyText = m.put(copyRow, m.col(), 0, WRAP, 1);
+    m.add(copyText, m.one("Save as a copy", 14, m.fg, true));
+    TextView copySub =
+        m.add(
+            copyText,
+            m.one(
+                saveAsCopy
+                    ? "Keeps original video untouched"
+                    : "Overwrites original video on save",
+                12,
+                m.sub,
+                false));
+    Switch copySwitch = new Switch(m);
+    copySwitch.setChecked(saveAsCopy);
+    copySwitch.setThumbTintList(ColorStateList.valueOf(m.accent));
+    copySwitch.setTrackTintList(ColorStateList.valueOf(m.chip));
+
+    final boolean[] programmatic = {false};
+
+    Runnable syncSheet =
+        () -> {
+          refreshSizeUi();
+          long est = estimateOutputBytes();
+          int[] dims = currentOutputDims();
+          estSizeTv.setText("~" + m.size(est));
+          estMetaTv.setText(
+              dims[0] + "×" + dims[1] + " · " + formatMbps(targetBitrate) + " · " + targetFps + " fps");
+          long pct =
+              originalBytes > 0
+                  ? Math.round((1.0 - (est / (double) originalBytes)) * 100.0)
+                  : 0;
+          deltaBadge.setText(
+              pct > 0 ? "−" + pct + "%" : pct < 0 ? "+" + Math.abs(pct) + "%" : "0%");
+
+          for (int i = 0; i < presetChips.length; i++) {
+            boolean on = sizePreset == i;
+            presetChips[i].setBackground(ripple(on ? m.accent : m.raised, 18));
+            presetChips[i].setTextColor(on ? m.onAccent : m.fg);
+          }
+          for (int i = 0; i < quickMbs.length; i++) {
+            boolean on = sizePreset == 4 && Math.abs(targetSizeMb - quickMbs[i]) < 0.05f;
+            mbChips[i].setBackground(ripple(on ? m.accent : m.raised, 18));
+            mbChips[i].setTextColor(on ? m.onAccent : m.fg);
+          }
+          for (int i = 0; i < resChips.length; i++) {
+            boolean on =
+                maxLongEdge == resEdges[i] && Math.abs(resScale - resScales[i]) < 0.01f;
+            resChips[i].setBackground(ripple(on ? m.accent : m.raised, 18));
+            resChips[i].setTextColor(on ? m.onAccent : m.fg);
+          }
+          brLabel.setText("Video bitrate · " + formatMbps(targetBitrate));
+          fpsLabel.setText("Frame rate · " + targetFps + " fps");
+          for (int i = 0; i < fpsChips.length; i++) {
+            boolean on = targetFps == fpsPresets[i];
+            fpsChips[i].setBackground(ripple(on ? m.accent : m.raised, 18));
+            fpsChips[i].setTextColor(on ? m.onAccent : m.fg);
+          }
+          programmatic[0] = true;
+          if (!brInput.hasFocus()) {
+            brInput.setText(String.format(Locale.US, "%.2f", targetBitrate / 1_000_000.0));
+          }
+          if (!targetInput.hasFocus()) {
+            targetInput.setText(
+                sizePreset == 4 && targetSizeMb > 0f
+                    ? String.format(Locale.US, "%.1f", targetSizeMb).replaceAll("\\.0$", "")
+                    : "");
+          }
+          programmatic[0] = false;
+        };
+
+    // Logarithmic bitrate slider mapping [0..1] <-> [200 kbps .. 40 Mbps]
+    final double minLog = Math.log(200_000.0), maxLog = Math.log(40_000_000.0);
+    java.util.function.LongToDoubleFunction brToNorm =
+        bps -> Math.max(0.0, Math.min(1.0, (Math.log(Math.max(200_000.0, bps)) - minLog) / (maxLog - minLog)));
+
+    M3Slider brSlider =
+        new M3Slider(
+            m,
+            false,
+            (float) brToNorm.applyAsDouble(targetBitrate),
+            v -> {
+              targetBitrate = Math.round(Math.exp(minLog + v * (maxLog - minLog)) / 10_000.0) * 10_000L;
+              sizePreset = 5;
+              targetSizeMb = 0f;
+              syncSheet.run();
+              if (tab == 2) renderSizeTools();
+            },
+            null);
+    brSliderRef[0] = brSlider;
+    body.addView(brSlider, body.indexOfChild(brHead) + 2, new LinearLayout.LayoutParams(MATCH, m.dp(40)));
+
+    M3Slider fpsSlider =
+        new M3Slider(
+            m,
+            false,
+            Math.max(0f, Math.min(1f, (targetFps - 10f) / 110f)),
+            v -> {
+              targetFps = 10 + Math.round(v * 110f);
+              if (sizePreset == 0) sizePreset = 5;
+              syncSheet.run();
+              if (tab == 2) renderSizeTools();
+            },
+            null);
+    fpsSliderRef[0] = fpsSlider;
+    body.addView(fpsSlider, body.indexOfChild(fpsRow) + 2, new LinearLayout.LayoutParams(MATCH, m.dp(40)));
+
+    for (int i = 0; i < pNames.length; i++) {
+      final int idx = i;
+      TextView chip = m.one(pNames[i], 13, m.fg, true);
+      chip.setGravity(Gravity.CENTER);
+      m.pad(chip, 15, 0);
+      presetChips[i] = chip;
+      chip.setOnClickListener(
+          v -> {
+            if (idx == 4) {
+              if (targetSizeMb <= 0f) {
+                targetSizeMb = Math.max(1f, Math.round((originalBytes / (1024f * 1024f)) * 0.35f));
+              }
+              sizePreset = 4;
+              recomputeBitrateForTargetMb(targetSizeMb);
+            } else {
+              applyVideoSizePreset(idx);
+            }
+            brSlider.setValue((float) brToNorm.applyAsDouble(targetBitrate));
+            fpsSlider.setValue(Math.max(0f, Math.min(1f, (targetFps - 10f) / 110f)));
+            syncSheet.run();
+            if (tab == 2) renderSizeTools();
+          });
+      m.put(presetRow, chip, WRAP, 38, 0);
+      if (i < pNames.length - 1) m.gap(presetRow, 6);
+    }
+
+    for (int i = 0; i < quickMbs.length; i++) {
+      final int mb = quickMbs[i];
+      mbChips[i].setOnClickListener(
+          v -> {
+            sizePreset = 4;
+            recomputeBitrateForTargetMb(mb);
+            targetInput.clearFocus();
+            brSlider.setValue((float) brToNorm.applyAsDouble(targetBitrate));
+            fpsSlider.setValue(Math.max(0f, Math.min(1f, (targetFps - 10f) / 110f)));
+            syncSheet.run();
+            if (tab == 2) renderSizeTools();
+          });
+    }
+
+    targetInput.addTextChangedListener(
+        new android.text.TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void afterTextChanged(android.text.Editable e) {
+            if (programmatic[0] || !targetInput.hasFocus()) return;
+            try {
+              float mb = Float.parseFloat(e.toString().trim());
+              if (mb >= 0.2f && mb <= 10000f) {
+                sizePreset = 4;
+                recomputeBitrateForTargetMb(mb);
+                brSlider.setValue((float) brToNorm.applyAsDouble(targetBitrate));
+                fpsSlider.setValue(Math.max(0f, Math.min(1f, (targetFps - 10f) / 110f)));
+                syncSheet.run();
+                if (tab == 2) renderSizeTools();
+              }
+            } catch (NumberFormatException ignored) {
+            }
+          }
+        });
+
+    for (int i = 0; i < resChips.length; i++) {
+      final int idx = i;
+      TextView chip = m.one(resNames[i], 13, m.fg, true);
+      chip.setGravity(Gravity.CENTER);
+      m.pad(chip, 14, 0);
+      resChips[i] = chip;
+      chip.setOnClickListener(
+          v -> {
+            maxLongEdge = resEdges[idx];
+            resScale = resScales[idx];
+            if (sizePreset != 4) sizePreset = 5;
+            syncSheet.run();
+            if (tab == 2) renderSizeTools();
+          });
+      m.put(resRow, chip, WRAP, 36, 0);
+      if (i < resChips.length - 1) m.gap(resRow, 6);
+    }
+
+    brInput.addTextChangedListener(
+        new android.text.TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void afterTextChanged(android.text.Editable e) {
+            if (programmatic[0] || !brInput.hasFocus()) return;
+            try {
+              double mbps = Double.parseDouble(e.toString().trim());
+              if (mbps >= 0.1 && mbps <= 120.0) {
+                targetBitrate = Math.round(mbps * 1_000_000.0);
+                sizePreset = 5;
+                targetSizeMb = 0f;
+                brSlider.setValue((float) brToNorm.applyAsDouble(targetBitrate));
+                syncSheet.run();
+                if (tab == 2) renderSizeTools();
+              }
+            } catch (NumberFormatException ignored) {
+            }
+          }
+        });
+
+    for (int i = 0; i < fpsChips.length; i++) {
+      final int fpsVal = fpsPresets[i];
+      fpsChips[i].setOnClickListener(
+          v -> {
+            targetFps = fpsVal;
+            if (sizePreset == 0 && fpsVal != initialFps) sizePreset = 5;
+            fpsSlider.setValue(Math.max(0f, Math.min(1f, (targetFps - 10f) / 110f)));
+            syncSheet.run();
+            if (tab == 2) renderSizeTools();
+          });
+    }
+
+    m.gap(panel, 10);
+    LinearLayout footer = m.add(panel, m.row());
+    footer.setGravity(Gravity.CENTER_VERTICAL);
+    TextView doneBtn = m.one("Done", 14, m.fg, true);
+    doneBtn.setGravity(Gravity.CENTER);
+    doneBtn.setBackground(ripple(m.raised, 22));
+    doneBtn.setOnClickListener(v -> sheet.dismiss());
+    m.put(footer, doneBtn, 0, 44, 1);
+    m.gap(footer, 10);
+    TextView saveNow =
+        m.one(saveAsCopy ? "Save Copy Now" : "Replace Original", 14, m.onAccent, true);
+    saveNow.setGravity(Gravity.CENTER);
+    saveNow.setBackground(ripple(m.accent, 22));
+    saveNow.setOnClickListener(
+        v -> {
+          sheet.dismiss();
+          saveCopy();
+        });
+    m.put(footer, saveNow, 0, 44, 1.35f);
+
+    copySwitch.setOnCheckedChangeListener(
+        (btn, checked) -> {
+          saveAsCopy = checked;
+          copySub.setText(
+              checked
+                  ? "Keeps original video untouched"
+                  : "Overwrites original video on save");
+          saveNow.setText(checked ? "Save Copy Now" : "Replace Original");
+          syncSaveButtonLabel();
+        });
+    m.put(copyRow, copySwitch, WRAP, WRAP, 0);
+
+    syncSheet.run();
+
+    sheet.setContentView(panel);
+    Window w = sheet.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      w.setGravity(Gravity.BOTTOM);
+      int maxH = (int) (m.getResources().getDisplayMetrics().heightPixels * 0.88f);
+      w.setLayout(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT);
+      sv.setLayoutParams(new LinearLayout.LayoutParams(MATCH, Math.min(maxH, m.dp(490)), 1));
+    }
+    sheet.show();
+    Motion.enter(panel, 0, m.dp(18));
   }
 
   private void renderTrimTools() {
@@ -928,7 +1595,8 @@ final class VideoEditor {
           muteAudio = volume <= 0.01f;
           syncMuteButton();
           applyPlayerSettings();
-          if (tab == 2) renderVideoSubRow();
+          refreshSizeUi();
+          if (tab == 3) renderVideoSubRow();
         });
   }
 
@@ -958,7 +1626,7 @@ final class VideoEditor {
           playbackSpeed = draft[0];
           speedPill.setText(formatSpeed(playbackSpeed));
           applyPlayerSettings();
-          if (tab == 2) renderVideoSubRow();
+          if (tab == 3) renderVideoSubRow();
         });
   }
 
@@ -985,7 +1653,8 @@ final class VideoEditor {
         "Confirm",
         () -> {
           targetFps = draft[0];
-          if (tab == 2) renderVideoSubRow();
+          refreshSizeUi();
+          if (tab == 3) renderVideoSubRow();
           m.toast("Target FPS set to " + targetFps);
         });
   }
@@ -1014,7 +1683,8 @@ final class VideoEditor {
             long val = Long.parseLong(input.getText().toString().trim());
             if (val >= 100_000L) {
               targetBitrate = val;
-              if (tab == 2) renderVideoSubRow();
+              refreshSizeUi();
+              if (tab == 3) renderVideoSubRow();
               m.toast("Target bitrate updated");
             }
           } catch (NumberFormatException ignored) {
@@ -1470,18 +2140,32 @@ final class VideoEditor {
     final boolean mirrorX = flipX, mirrorY = flipY;
     final float hue = adjustValues[8];
     final List<Stroke> drawn = new ArrayList<>(strokes);
+    final RectF crop = new RectF(cropNorm);
+    final float scaleChoice = resScale;
+    final int edgeChoice = maxLongEdge;
+    final int fpsChoice = targetFps;
+    final long brChoice = targetBitrate;
+    final boolean reencode = willReencodeVideo();
+    final boolean copyMode = saveAsCopy;
     final File folder = file.getParentFile();
 
     m.transfer(
-        "Exporting video",
+        copyMode ? "Exporting video" : "Compressing video",
         () -> {
           String baseName = file.getName();
           int dot = baseName.lastIndexOf('.');
           if (dot > 0) baseName = baseName.substring(0, dot);
-          File tempDest = Disk.unique(folder, baseName + " edited.mp4");
-          Disk.check(tempDest.createNewFile(), "Choose another output name");
+          boolean replaceInPlace = !copyMode && file.canWrite();
+          String suffix = sizePreset > 0 ? " compressed.mp4" : " edited.mp4";
+          File tempDest =
+              replaceInPlace
+                  ? File.createTempFile(".lilac-video-", ".mp4", folder)
+                  : Disk.unique(folder, baseName + suffix);
+          if (!replaceInPlace) {
+            Disk.check(tempDest.createNewFile(), "Choose another output name");
+          }
 
-          if (mirrorX || mirrorY || hue != 0 || !drawn.isEmpty()) {
+          if (reencode) {
             VideoTransform.export(
                 file,
                 tempDest,
@@ -1492,19 +2176,34 @@ final class VideoEditor {
                 mirrorX,
                 mirrorY,
                 hue,
-                targetFps,
-                targetBitrate,
-                drawn);
+                fpsChoice,
+                brChoice,
+                drawn,
+                crop,
+                scaleChoice,
+                edgeChoice);
           } else {
             remux(tempDest, startUs, endUs, dropAudio, rot);
           }
           File dest = tempDest;
+          if (replaceInPlace) {
+            File finalTarget =
+                Disk.ext(file).equalsIgnoreCase("mp4")
+                    ? file
+                    : Disk.unique(folder, baseName + ".mp4");
+            java.nio.file.Files.move(
+                tempDest.toPath(),
+                finalTarget.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            if (!finalTarget.equals(file)) file.delete();
+            dest = finalTarget;
+          }
           try {
             MediaScannerConnection.scanFile(
                 m.getApplicationContext(), new String[] {dest.getPath()}, null, null);
           } catch (RuntimeException ignored) {
           }
-          return "Saved " + dest.getName();
+          return "Saved " + dest.getName() + " (" + m.size(dest.length()) + ")";
         },
         () -> m.reveal(folder));
   }
@@ -2091,7 +2790,7 @@ final class VideoEditor {
         return true;
       }
 
-      if (tab == 3) {
+      if (tab == 4) {
         if (drawEnabled) {
           if (action == MotionEvent.ACTION_DOWN) {
             // Strictly reject strokes outside the video frame

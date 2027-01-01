@@ -173,8 +173,36 @@ final class FileIcons {
 
   // Resolve resources directly from this archive, even when the app isn't installed.
   static Bitmap archiveIcon(Main m, File file) throws Exception {
+    if (Disk.ext(file).matches("apks|apkm|xapk")) {
+      File tmp = null;
+      try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file)) {
+        java.util.zip.ZipEntry base = zip.getEntry("base.apk");
+        if (base == null) {
+          java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zip.entries();
+          while (en.hasMoreElements()) {
+            java.util.zip.ZipEntry e = en.nextElement();
+            if (!e.isDirectory() && e.getName().toLowerCase(Locale.ROOT).endsWith(".apk")) {
+              base = e;
+              if (e.getName().toLowerCase(Locale.ROOT).contains("base")) break;
+            }
+          }
+        }
+        if (base == null || base.getSize() > 120L * 1024 * 1024) return null;
+        tmp = File.createTempFile("apk-icon-", ".apk", m.getCacheDir());
+        try (java.io.InputStream in = zip.getInputStream(base);
+            java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
+          Disk.pump(in, out, 120L * 1024 * 1024);
+        }
+        return decodeSingleApkIcon(m, tmp.getAbsolutePath());
+      } finally {
+        if (tmp != null) tmp.delete();
+      }
+    }
+    return decodeSingleApkIcon(m, file.getAbsolutePath());
+  }
+
+  private static Bitmap decodeSingleApkIcon(Main m, String path) throws Exception {
     PackageManager pm = m.getPackageManager();
-    String path = file.getAbsolutePath();
     PackageInfo info = pm.getPackageArchiveInfo(path, 0);
     if (info == null || info.applicationInfo == null) return null;
     ApplicationInfo app = info.applicationInfo;

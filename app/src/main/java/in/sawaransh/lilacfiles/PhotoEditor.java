@@ -29,7 +29,10 @@ final class PhotoEditor {
   static final int DISCARD_RED = 0xffdc3545;
 
 
-  private static final String[] MODE_TABS = {"Crop", "Draw", "Adjust", "Filters", "More"};
+  private static final String[] MODE_TABS = {"Crop", "Draw", "Adjust", "Filters", "Size", "More"};
+
+  private static final String[] SIZE_PRESETS = {"Original", "High", "Medium", "Small", "Custom"};
+  private static final String[] FORMAT_LABELS = {"JPEG", "WebP", "PNG"};
 
   private static final String[] ASPECT_LABELS = {"Free", "1:1", "4:3", "3:4", "16:9", "9:16"};
   private static final float[] ASPECT_VALUES = {0f, 1f, 4f / 3f, 3f / 4f, 16f / 9f, 9f / 16f};
@@ -102,6 +105,21 @@ final class PhotoEditor {
   private int mosaicVersion, cachedMosaicKey = -1;
   private Bitmap cachedMosaic;
 
+  // Reduce size / compression & export options (Save as copy by default)
+  int nativeW, nativeH;
+  int sizePreset = 0; // 0=Original, 1=High, 2=Medium, 3=Small, 4=Custom
+  int exportFormat = 0; // 0=JPEG, 1=WebP, 2=PNG
+  int initialFormat = 0;
+  int exportQuality = 92; // 5..100
+  float exportScale = 1f; // 0.05..1.0
+  int exportMaxEdge = 0; // 0 = unlimited
+  int customOutW = 0, customOutH = 0;
+  boolean saveAsCopy = true;
+  long originalBytes;
+  long estimatedBytes;
+  int estimateTicket;
+  TextView topSizePill, topSaveBtn, inlineSizeHint;
+
   /**
    * Stores stroke geometry in normalized [0..1] media coordinates and normalized stroke thickness
    * (relative to unzoomed media min-edge) so strokes stay locked to exact image pixels across
@@ -122,12 +140,17 @@ final class PhotoEditor {
   }
 
   static void open(Main m, File image) {
+    open(m, image, false);
+  }
+
+  static void open(Main m, File image, boolean startInReduceSize) {
     if (image == null || !image.isFile()) {
       m.toast("Image unavailable");
       return;
     }
     m.images.submit(
         () -> {
+          int[] dims = probeDimensions(image);
           Bitmap bmp = decodeEditable(image, 2048);
           m.ui.post(
               () -> {
@@ -139,16 +162,43 @@ final class PhotoEditor {
                   m.toast("Unable to open image for editing");
                   return;
                 }
-                new PhotoEditor(m, image, bmp).show();
+                PhotoEditor ed = new PhotoEditor(m, image, bmp, dims[0], dims[1]);
+                if (startInReduceSize) ed.tab = 4;
+                ed.show();
               });
         });
+  }
+
+  private static int[] probeDimensions(File f) {
+    BitmapFactory.Options o = new BitmapFactory.Options();
+    o.inJustDecodeBounds = true;
+    BitmapFactory.decodeFile(f.getPath(), o);
+    int w = o.outWidth, h = o.outHeight;
+    if (w > 0 && h > 0) {
+      try {
+        android.media.ExifInterface exif = new android.media.ExifInterface(f.getPath());
+        int ori = exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
+        if (ori >= 5 && ori <= 8) {
+          int tmp = w;
+          w = h;
+          h = tmp;
+        }
+      } catch (Throwable ignored) {
+      }
+    }
+    return new int[] {w, h};
   }
 
   private static Bitmap decodeEditable(File f, int maxEdge) {
     try {
       return PhotoRotation.decode(f, maxEdge);
     } catch (Throwable e) {
-      return null;
+      try {
+        ImageFormats.Decoded dec = ImageFormats.decode(f, maxEdge);
+        return dec == null ? null : dec.bitmap;
+      } catch (Throwable ignored) {
+        return null;
+      }
     }
   }
 
@@ -199,10 +249,17 @@ final class PhotoEditor {
     return out;
   }
 
-  private PhotoEditor(Main m, File file, Bitmap source) {
+  private PhotoEditor(Main m, File file, Bitmap source, int origW, int origH) {
     this.m = m;
     this.file = file;
     this.source = source;
+    this.nativeW = origW > 0 ? origW : source.getWidth();
+    this.nativeH = origH > 0 ? origH : source.getHeight();
+    this.originalBytes = file.length();
+    this.estimatedBytes = originalBytes;
+    String ext = Disk.ext(file).toLowerCase(Locale.ROOT);
+    this.initialFormat = ext.equals("png") ? 2 : ext.equals("webp") ? 1 : 0;
+    this.exportFormat = this.initialFormat;
   }
 
   private RippleDrawable ripple(int fill, int radiusDp) {
@@ -219,6 +276,12 @@ final class PhotoEditor {
         || cropNorm.right < 0.998f
         || cropNorm.bottom < 0.998f) return true;
     if (!strokes.isEmpty() || filterIndex != 0) return true;
+    if (sizePreset != 0
+        || exportFormat != initialFormat
+        || exportQuality != 92
+        || Math.abs(exportScale - 1f) > 0.005f
+        || exportMaxEdge > 0
+        || customOutW > 0) return true;
     for (float v : adjustValues) {
       if (Math.abs(v) > 0.005f) return true;
     }
@@ -314,7 +377,17 @@ final class PhotoEditor {
     circleButton(top, ic_close, "Close editor", m.raised, m.fg, 44, this::requestClose);
     m.put(top, new Space(m), 0, 1, 1);
 
+    topSizePill = m.one("Reduce size", 13, m.fg, true);
+    topSizePill.setGravity(Gravity.CENTER);
+    m.pad(topSizePill, 14, 0);
+    topSizePill.setBackground(ripple(m.raised, 22));
+    topSizePill.setOnClickListener(v -> showReduceSizeSheet());
+    Motion.press(topSizePill, .96f);
+    m.put(top, topSizePill, WRAP, 40, 0);
+    m.gap(top, 8);
+
     TextView saveCopy = m.one("Save Copy", 14, m.onAccent, true);
+    topSaveBtn = saveCopy;
     saveCopy.setContentDescription("Save Copy");
     saveCopy.setGravity(Gravity.CENTER);
     m.pad(saveCopy, 20, 0);
@@ -322,6 +395,7 @@ final class PhotoEditor {
     saveCopy.setOnClickListener(v -> saveCopy());
     Motion.press(saveCopy, .96f);
     m.put(top, saveCopy, WRAP, 44, 0);
+    refreshEstimate(null);
 
     // Interactive preview canvas
     canvasView = new EditorCanvas(m);
@@ -517,6 +591,9 @@ final class PhotoEditor {
     strokes.clear();
     Arrays.fill(adjustValues, 0f);
     filterIndex = 0;
+    applySizePreset(0);
+    saveAsCopy = true;
+    syncSaveButtonLabel();
     invalidateMosaic();
     renderControls(0);
     canvasView.invalidate();
@@ -538,6 +615,7 @@ final class PhotoEditor {
     else if (tab == 1) renderDrawTools();
     else if (tab == 2) renderAdjustTools();
     else if (tab == 3) renderFilterTools();
+    else if (tab == 4) renderSizeTools();
     else renderMoreTools();
 
     if (dir != 0) {
@@ -907,6 +985,594 @@ final class PhotoEditor {
     m.put(bar, selected, WRAP, 44, 0);
   }
 
+  private int[] computeTargetDims() {
+    boolean swapped = rotation == 90 || rotation == 270;
+    float baseW = Math.max(1f, (swapped ? nativeH : nativeW) * cropNorm.width());
+    float baseH = Math.max(1f, (swapped ? nativeW : nativeH) * cropNorm.height());
+    if (customOutW > 0 && customOutH > 0) {
+      return new int[] {Math.max(16, customOutW), Math.max(16, customOutH)};
+    }
+    float s = Math.max(0.05f, Math.min(1f, exportScale));
+    if (exportMaxEdge > 0) {
+      s = Math.min(s, exportMaxEdge / Math.max(baseW, baseH));
+    }
+    return new int[] {
+      Math.max(1, Math.round(baseW * s)), Math.max(1, Math.round(baseH * s))
+    };
+  }
+
+  private void applySizePreset(int preset) {
+    sizePreset = preset;
+    customOutW = customOutH = 0;
+    if (preset == 0) { // Original
+      exportScale = 1f;
+      exportMaxEdge = 0;
+      exportQuality = 92;
+      exportFormat = initialFormat;
+    } else if (preset == 1) { // High
+      exportScale = 1f;
+      exportMaxEdge = 2560;
+      exportQuality = 85;
+      if (exportFormat == 2) exportFormat = 0; // Switch PNG -> JPEG for practical compression unless user re-selects PNG
+    } else if (preset == 2) { // Medium
+      exportScale = 0.75f;
+      exportMaxEdge = 1920;
+      exportQuality = 75;
+      if (exportFormat == 2) exportFormat = 0;
+    } else if (preset == 3) { // Small
+      exportScale = 0.50f;
+      exportMaxEdge = 1280;
+      exportQuality = 60;
+      if (exportFormat == 2) exportFormat = 1; // WebP shines at small sizes
+    }
+    refreshEstimate(null);
+  }
+
+  private void syncSaveButtonLabel() {
+    if (topSaveBtn != null) {
+      String lbl = saveAsCopy ? "Save Copy" : "Replace";
+      topSaveBtn.setText(lbl);
+      topSaveBtn.setContentDescription(lbl);
+    }
+  }
+
+  private String formatSizeSummary(boolean compact) {
+    int[] dims = computeTargetDims();
+    boolean untouched =
+        sizePreset == 0
+            && exportFormat == initialFormat
+            && exportQuality == 92
+            && Math.abs(exportScale - 1f) < 0.005f
+            && exportMaxEdge == 0
+            && customOutW == 0
+            && cropNorm.width() > 0.995f
+            && cropNorm.height() > 0.995f;
+    if (compact) {
+      if (untouched) return "Reduce size";
+      return m.size(originalBytes) + " → ~" + m.size(Math.max(512, estimatedBytes));
+    }
+    long est = Math.max(512, estimatedBytes);
+    long pct = originalBytes > 0 ? Math.round((1.0 - (est / (double) originalBytes)) * 100.0) : 0;
+    String delta =
+        pct > 0 ? " (−" + pct + "%)" : pct < 0 ? " (+" + Math.abs(pct) + "%)" : "";
+    String qPart = exportFormat == 2 ? "Lossless" : (exportQuality + "%");
+    return m.size(originalBytes)
+        + " → ~"
+        + m.size(est)
+        + delta
+        + "  ·  "
+        + dims[0]
+        + "×"
+        + dims[1]
+        + " · "
+        + FORMAT_LABELS[exportFormat]
+        + " "
+        + qPart;
+  }
+
+  private void refreshEstimate(Runnable onUpdated) {
+    if (source == null || source.isRecycled()) return;
+    final int ticket = ++estimateTicket;
+    final int[] targetDims = computeTargetDims();
+    final int fmtIdx = exportFormat;
+    final int qual = exportQuality;
+    final RectF crop = new RectF(cropNorm);
+    final int rot = rotation;
+    final ColorMatrix cm = buildColorMatrix();
+    final Bitmap previewRef = source;
+
+    if (topSizePill != null) {
+      topSizePill.setText(formatSizeSummary(true));
+      boolean reduced = sizePreset != 0 || exportFormat != initialFormat || exportQuality != 92 || exportScale < 0.995f || exportMaxEdge > 0 || customOutW > 0;
+      topSizePill.setBackground(ripple(reduced ? m.chip : m.raised, 22));
+      topSizePill.setTextColor(reduced ? m.accent : m.fg);
+    }
+
+    m.images.submit(
+        () -> {
+          try {
+            if (previewRef.isRecycled()) return;
+            boolean swapped = rot == 90 || rot == 270;
+            int srcW = swapped ? previewRef.getHeight() : previewRef.getWidth();
+            int srcH = swapped ? previewRef.getWidth() : previewRef.getHeight();
+            int sampleMax = 960;
+            float sampleScale =
+                Math.min(
+                    1f,
+                    Math.min(
+                        sampleMax / (float) Math.max(1, targetDims[0]),
+                        Math.min(srcW, srcH) / (float) Math.max(1, Math.min(targetDims[0], targetDims[1]))));
+            int sw = Math.max(16, Math.round(targetDims[0] * sampleScale));
+            int sh = Math.max(16, Math.round(targetDims[1] * sampleScale));
+
+            Bitmap trial = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(trial);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            p.setColorFilter(new ColorMatrixColorFilter(cm));
+            int cl = Math.max(0, Math.round(crop.left * previewRef.getWidth()));
+            int ct = Math.max(0, Math.round(crop.top * previewRef.getHeight()));
+            int cr = Math.min(previewRef.getWidth(), Math.max(cl + 1, Math.round(crop.right * previewRef.getWidth())));
+            int cb = Math.min(previewRef.getHeight(), Math.max(ct + 1, Math.round(crop.bottom * previewRef.getHeight())));
+            c.drawBitmap(previewRef, new Rect(cl, ct, cr, cb), new Rect(0, 0, sw, sh), p);
+
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            Bitmap.CompressFormat cf =
+                fmtIdx == 2
+                    ? Bitmap.CompressFormat.PNG
+                    : fmtIdx == 1 ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.JPEG;
+            trial.compress(cf, qual, bos);
+            trial.recycle();
+
+            double pixelRatio =
+                ((double) targetDims[0] * targetDims[1]) / Math.max(1.0, (double) sw * sh);
+            // Empirical entropy scaling exponent (~0.82 for JPEG/WebP/PNG natural images)
+            long est =
+                pixelRatio <= 1.02
+                    ? bos.size()
+                    : Math.round(bos.size() * Math.pow(pixelRatio, 0.82));
+            m.ui.post(
+                () -> {
+                  if (ticket != estimateTicket || owner == null || !owner.isShowing()) return;
+                  estimatedBytes = Math.max(512, est);
+                  if (topSizePill != null) topSizePill.setText(formatSizeSummary(true));
+                  if (inlineSizeHint != null && tab == 4) {
+                    inlineSizeHint.setText(formatSizeSummary(false));
+                  }
+                  if (onUpdated != null) onUpdated.run();
+                });
+          } catch (Throwable ignored) {
+          }
+        });
+  }
+
+  private void renderSizeTools() {
+    sliderHost.removeAllViews();
+    inlineSizeHint = m.one(formatSizeSummary(false), 12, m.fg, true);
+    inlineSizeHint.setGravity(Gravity.CENTER);
+    inlineSizeHint.setEllipsize(TextUtils.TruncateAt.END);
+    sliderHost.addView(inlineSizeHint, new FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER));
+    refreshEstimate(null);
+
+    LinearLayout row = MediaEditors.strip(m, subToolHost);
+    String[] labels = {"Original", "High", "Medium", "Small"};
+    for (int i = 0; i < labels.length; i++) {
+      final int idx = i;
+      boolean active = sizePreset == idx;
+      TextView pill = m.one(labels[i], 13, active ? m.onAccent : m.fg, true);
+      pill.setGravity(Gravity.CENTER);
+      m.pad(pill, 16, 0);
+      pill.setBackground(ripple(active ? m.accent : m.raised, 21));
+      pill.setOnClickListener(
+          v -> {
+            applySizePreset(idx);
+            renderSizeTools();
+          });
+      Motion.press(pill, .95f);
+      m.put(row, pill, WRAP, 42, 0);
+      m.gap(row, 8);
+    }
+
+    LinearLayout tunePill = m.row();
+    tunePill.setGravity(Gravity.CENTER);
+    m.pad(tunePill, 15, 0);
+    boolean custom = sizePreset == 4;
+    tunePill.setBackground(ripple(custom ? m.accent : m.chip, 21));
+    ImageView ic = m.put(tunePill, new ImageView(m), 18, 18, 0);
+    ic.setImageResource(ic_tune);
+    ic.setColorFilter(custom ? m.onAccent : m.accent);
+    m.gap(tunePill, 6);
+    m.add(tunePill, m.one("Options…", 13, custom ? m.onAccent : m.accent, true));
+    tunePill.setOnClickListener(v -> showReduceSizeSheet());
+    Motion.press(tunePill, .95f);
+    m.put(row, tunePill, WRAP, 42, 0);
+  }
+
+  private void showReduceSizeSheet() {
+    Dialog sheet = new Dialog(m);
+    LinearLayout panel = m.col();
+    GradientDrawable bg = m.shape(m.panel, 28);
+    bg.setStroke(Math.max(1, m.dp(1)), m.line);
+    panel.setBackground(bg);
+    m.pad(panel, 18, 14);
+
+    View handle = new View(m);
+    handle.setBackground(m.shape(m.sub, 3));
+    handle.setAlpha(.45f);
+    LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(m.dp(40), m.dp(4));
+    hlp.gravity = Gravity.CENTER_HORIZONTAL;
+    hlp.bottomMargin = m.dp(12);
+    panel.addView(handle, hlp);
+
+    LinearLayout header = m.add(panel, m.row());
+    header.setGravity(Gravity.CENTER_VERTICAL);
+    m.put(header, m.one("Reduce photo size", 19, m.fg, true), 0, WRAP, 1);
+    circleButton(header, ic_close, "Close", m.raised, m.fg, 36, sheet::dismiss);
+
+    ScrollView sv = m.put(panel, new ScrollView(m), MATCH, 0, 1);
+    sv.setVerticalScrollBarEnabled(false);
+    LinearLayout body = m.col();
+    m.pad(body, 0, 10);
+    sv.addView(body);
+
+    // 1. Live Original vs Estimated New Size Card
+    LinearLayout compareCard = m.add(body, m.row());
+    compareCard.setGravity(Gravity.CENTER_VERTICAL);
+    compareCard.setBackground(m.shape(m.raised, 22));
+    m.pad(compareCard, 16, 14);
+
+    boolean swapped = rotation == 90 || rotation == 270;
+    int origDispW = swapped ? nativeH : nativeW;
+    int origDispH = swapped ? nativeW : nativeH;
+
+    LinearLayout leftCol = m.put(compareCard, m.col(), 0, WRAP, 1);
+    m.add(leftCol, m.one("Original", 11, m.sub, true));
+    m.gap(leftCol, 2);
+    m.add(leftCol, m.one(m.size(originalBytes), 17, m.fg, true));
+    m.gap(leftCol, 2);
+    m.add(
+        leftCol,
+        m.one(
+            origDispW + "×" + origDispH + " · " + FORMAT_LABELS[initialFormat],
+            12,
+            m.sub,
+            false));
+
+    TextView deltaBadge = m.one("0%", 12, m.onAccent, true);
+    deltaBadge.setGravity(Gravity.CENTER);
+    m.pad(deltaBadge, 11, 5);
+    deltaBadge.setBackground(m.shape(m.accent, 16));
+    m.put(compareCard, deltaBadge, WRAP, WRAP, 0);
+    m.gap(compareCard, 12);
+
+    LinearLayout rightCol = m.put(compareCard, m.col(), 0, WRAP, 1);
+    rightCol.setGravity(Gravity.END);
+    m.add(rightCol, m.one("Estimated new", 11, m.accent, true));
+    m.gap(rightCol, 2);
+    TextView estSizeTv = m.add(rightCol, m.one("~" + m.size(estimatedBytes), 17, m.accent, true));
+    m.gap(rightCol, 2);
+    TextView estMetaTv = m.add(rightCol, m.one("", 12, m.sub, false));
+
+    // 2. Presets
+    m.gap(body, 14);
+    m.add(body, m.one("Preset", 12, m.sub, true));
+    m.gap(body, 6);
+    HorizontalScrollView presetScroll = m.add(body, new HorizontalScrollView(m));
+    presetScroll.setHorizontalScrollBarEnabled(false);
+    LinearLayout presetRow = m.row();
+    presetScroll.addView(presetRow);
+    final TextView[] presetChips = new TextView[4];
+
+    // 3. Format chips
+    m.gap(body, 14);
+    m.add(body, m.one("Output format", 12, m.sub, true));
+    m.gap(body, 6);
+    LinearLayout fmtRow = m.add(body, m.row());
+    final TextView[] fmtChips = new TextView[FORMAT_LABELS.length];
+
+    // 4. Quality slider (5%..100%)
+    m.gap(body, 14);
+    TextView qualLabel = m.add(body, m.one("Quality · " + exportQuality + "%", 12, m.sub, true));
+    m.gap(body, 4);
+    final M3Slider[] qualSliderRef = new M3Slider[1];
+
+    // 5. Resolution chips + unconstrained custom Width × Height inputs
+    m.gap(body, 12);
+    m.add(body, m.one("Resolution", 12, m.sub, true));
+    m.gap(body, 6);
+    HorizontalScrollView resScroll = m.add(body, new HorizontalScrollView(m));
+    resScroll.setHorizontalScrollBarEnabled(false);
+    LinearLayout resRow = m.row();
+    resScroll.addView(resRow);
+    final String[] resLabels = {"100%", "75%", "50%", "35%", "25%", "2560 px", "1920 px", "1280 px"};
+    final float[] resScales = {1f, 0.75f, 0.5f, 0.35f, 0.25f, 1f, 1f, 1f};
+    final int[] resEdges = {0, 0, 0, 0, 0, 2560, 1920, 1280};
+    final TextView[] resChips = new TextView[resLabels.length];
+
+    m.gap(body, 8);
+    LinearLayout customDimRow = m.add(body, m.row());
+    customDimRow.setGravity(Gravity.CENTER_VERTICAL);
+    EditText widthInput = new EditText(m);
+    EditText heightInput = new EditText(m);
+    final boolean[] updatingDims = {false};
+
+    for (EditText et : new EditText[] {widthInput, heightInput}) {
+      et.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+      et.setSingleLine(true);
+      et.setTextColor(m.fg);
+      et.setHintTextColor(m.sub);
+      et.setTextSize(14);
+      et.setGravity(Gravity.CENTER);
+      et.setBackground(m.shape(m.raised, 14));
+      m.pad(et, 12, 9);
+    }
+    widthInput.setHint("Width px");
+    heightInput.setHint("Height px");
+    m.put(customDimRow, widthInput, 0, WRAP, 1);
+    m.gap(customDimRow, 8);
+    m.add(customDimRow, m.one("×", 15, m.sub, true));
+    m.gap(customDimRow, 8);
+    m.put(customDimRow, heightInput, 0, WRAP, 1);
+
+    // 6. Save as copy toggle (default ON)
+    m.gap(body, 14);
+    LinearLayout copyRow = m.add(body, m.row());
+    copyRow.setGravity(Gravity.CENTER_VERTICAL);
+    copyRow.setBackground(m.shape(m.raised, 18));
+    m.pad(copyRow, 14, 11);
+    LinearLayout copyText = m.put(copyRow, m.col(), 0, WRAP, 1);
+    m.add(copyText, m.one("Save as a copy", 14, m.fg, true));
+    TextView copySub =
+        m.add(
+            copyText,
+            m.one(
+                saveAsCopy
+                    ? "Keeps original photo untouched"
+                    : "Overwrites original photo on save",
+                12,
+                m.sub,
+                false));
+    Switch copySwitch = new Switch(m);
+    copySwitch.setChecked(saveAsCopy);
+    copySwitch.setThumbTintList(ColorStateList.valueOf(m.accent));
+    copySwitch.setTrackTintList(ColorStateList.valueOf(m.chip));
+    copySwitch.setOnCheckedChangeListener(
+        (btn, checked) -> {
+          saveAsCopy = checked;
+          copySub.setText(
+              checked
+                  ? "Keeps original photo untouched"
+                  : "Overwrites original photo on save");
+          syncSaveButtonLabel();
+          if (copyRow.getTag() instanceof TextView) {
+            ((TextView) copyRow.getTag())
+                .setText(checked ? "Save Copy Now" : "Replace Original");
+          }
+        });
+    m.put(copyRow, copySwitch, WRAP, WRAP, 0);
+
+    Runnable syncSheetUi =
+        new Runnable() {
+          @Override
+          public void run() {
+            int[] dims = computeTargetDims();
+            long est = Math.max(512, estimatedBytes);
+            estSizeTv.setText("~" + m.size(est));
+            estMetaTv.setText(
+                dims[0]
+                    + "×"
+                    + dims[1]
+                    + " · "
+                    + FORMAT_LABELS[exportFormat]
+                    + (exportFormat == 2 ? "" : " " + exportQuality + "%"));
+            long pct =
+                originalBytes > 0
+                    ? Math.round((1.0 - (est / (double) originalBytes)) * 100.0)
+                    : 0;
+            deltaBadge.setText(
+                pct > 0 ? "−" + pct + "%" : pct < 0 ? "+" + Math.abs(pct) + "%" : "0%");
+
+            for (int i = 0; i < 4; i++) {
+              boolean on = sizePreset == i;
+              presetChips[i].setBackground(ripple(on ? m.accent : m.raised, 18));
+              presetChips[i].setTextColor(on ? m.onAccent : m.fg);
+            }
+            for (int i = 0; i < fmtChips.length; i++) {
+              boolean on = exportFormat == i;
+              fmtChips[i].setBackground(ripple(on ? m.accent : m.raised, 18));
+              fmtChips[i].setTextColor(on ? m.onAccent : m.fg);
+            }
+            qualLabel.setText(
+                exportFormat == 2
+                    ? "Quality · PNG is lossless (use WebP/JPEG or lower resolution to shrink further)"
+                    : "Quality · " + exportQuality + "%");
+            if (qualSliderRef[0] != null) {
+              qualSliderRef[0].setAlpha(exportFormat == 2 ? 0.4f : 1f);
+            }
+            for (int i = 0; i < resChips.length; i++) {
+              boolean on =
+                  customOutW == 0
+                      && exportMaxEdge == resEdges[i]
+                      && Math.abs(exportScale - resScales[i]) < 0.01f;
+              resChips[i].setBackground(ripple(on ? m.accent : m.raised, 18));
+              resChips[i].setTextColor(on ? m.onAccent : m.fg);
+            }
+            if (!widthInput.hasFocus() && !heightInput.hasFocus()) {
+              updatingDims[0] = true;
+              widthInput.setText(String.valueOf(dims[0]));
+              heightInput.setText(String.valueOf(dims[1]));
+              updatingDims[0] = false;
+            }
+          }
+        };
+
+    String[] pNames = {"Original", "High", "Medium", "Small"};
+    for (int i = 0; i < 4; i++) {
+      final int idx = i;
+      TextView chip = m.one(pNames[i], 13, m.fg, true);
+      chip.setGravity(Gravity.CENTER);
+      m.pad(chip, 16, 0);
+      presetChips[i] = chip;
+      chip.setOnClickListener(
+          v -> {
+            applySizePreset(idx);
+            if (qualSliderRef[0] != null) {
+              qualSliderRef[0].animateTo((exportQuality - 5f) / 95f);
+            }
+            syncSheetUi.run();
+            refreshEstimate(syncSheetUi);
+            if (tab == 4) renderSizeTools();
+          });
+      m.put(presetRow, chip, WRAP, 38, 0);
+      if (i < 3) m.gap(presetRow, 6);
+    }
+
+    for (int i = 0; i < FORMAT_LABELS.length; i++) {
+      final int idx = i;
+      TextView chip = m.one(FORMAT_LABELS[i], 13, m.fg, true);
+      chip.setGravity(Gravity.CENTER);
+      fmtChips[i] = chip;
+      chip.setOnClickListener(
+          v -> {
+            exportFormat = idx;
+            sizePreset = 4;
+            syncSheetUi.run();
+            refreshEstimate(syncSheetUi);
+            if (tab == 4) renderSizeTools();
+          });
+      m.put(fmtRow, chip, 0, 38, 1);
+      if (i < FORMAT_LABELS.length - 1) m.gap(fmtRow, 8);
+    }
+
+    M3Slider qualSlider =
+        new M3Slider(
+            m,
+            false,
+            (exportQuality - 5f) / 95f,
+            v -> {
+              exportQuality = Math.max(5, Math.min(100, 5 + Math.round(v * 95f)));
+              sizePreset = 4;
+              qualLabel.setText(
+                  exportFormat == 2
+                      ? "Quality · PNG is lossless"
+                      : "Quality · " + exportQuality + "%");
+              refreshEstimate(syncSheetUi);
+              if (tab == 4) renderSizeTools();
+            });
+    qualSliderRef[0] = qualSlider;
+    body.addView(qualSlider, body.indexOfChild(qualLabel) + 2, new LinearLayout.LayoutParams(MATCH, m.dp(40)));
+
+    for (int i = 0; i < resLabels.length; i++) {
+      final int idx = i;
+      TextView chip = m.one(resLabels[i], 13, m.fg, true);
+      chip.setGravity(Gravity.CENTER);
+      m.pad(chip, 14, 0);
+      resChips[i] = chip;
+      chip.setOnClickListener(
+          v -> {
+            customOutW = customOutH = 0;
+            exportScale = resScales[idx];
+            exportMaxEdge = resEdges[idx];
+            sizePreset = 4;
+            widthInput.clearFocus();
+            heightInput.clearFocus();
+            syncSheetUi.run();
+            refreshEstimate(syncSheetUi);
+            if (tab == 4) renderSizeTools();
+          });
+      m.put(resRow, chip, WRAP, 36, 0);
+      if (i < resLabels.length - 1) m.gap(resRow, 6);
+    }
+
+    float aspect =
+        Math.max(1f, origDispW * cropNorm.width())
+            / Math.max(1f, origDispH * cropNorm.height());
+    widthInput.addTextChangedListener(
+        new android.text.TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void afterTextChanged(android.text.Editable e) {
+            if (updatingDims[0] || !widthInput.hasFocus()) return;
+            try {
+              int w = Integer.parseInt(e.toString().trim());
+              if (w >= 16 && w <= 12000) {
+                int h = Math.max(16, Math.round(w / aspect));
+                customOutW = w;
+                customOutH = h;
+                sizePreset = 4;
+                updatingDims[0] = true;
+                heightInput.setText(String.valueOf(h));
+                updatingDims[0] = false;
+                refreshEstimate(syncSheetUi);
+                if (tab == 4) renderSizeTools();
+              }
+            } catch (NumberFormatException ignored) {
+            }
+          }
+        });
+    heightInput.addTextChangedListener(
+        new android.text.TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void onTextChanged(CharSequence s, int a, int b, int c) {}
+
+          public void afterTextChanged(android.text.Editable e) {
+            if (updatingDims[0] || !heightInput.hasFocus()) return;
+            try {
+              int h = Integer.parseInt(e.toString().trim());
+              if (h >= 16 && h <= 12000) {
+                int w = Math.max(16, Math.round(h * aspect));
+                customOutW = w;
+                customOutH = h;
+                sizePreset = 4;
+                updatingDims[0] = true;
+                widthInput.setText(String.valueOf(w));
+                updatingDims[0] = false;
+                refreshEstimate(syncSheetUi);
+                if (tab == 4) renderSizeTools();
+              }
+            } catch (NumberFormatException ignored) {
+            }
+          }
+        });
+
+    m.gap(panel, 10);
+    LinearLayout footer = m.add(panel, m.row());
+    footer.setGravity(Gravity.CENTER_VERTICAL);
+    TextView doneBtn = m.one("Done", 14, m.fg, true);
+    doneBtn.setGravity(Gravity.CENTER);
+    doneBtn.setBackground(ripple(m.raised, 22));
+    doneBtn.setOnClickListener(v -> sheet.dismiss());
+    m.put(footer, doneBtn, 0, 44, 1);
+    m.gap(footer, 10);
+    TextView saveNow = m.one(saveAsCopy ? "Save Copy Now" : "Replace Original", 14, m.onAccent, true);
+    saveNow.setGravity(Gravity.CENTER);
+    saveNow.setBackground(ripple(m.accent, 22));
+    saveNow.setOnClickListener(
+        v -> {
+          sheet.dismiss();
+          saveCopy();
+        });
+    m.put(footer, saveNow, 0, 44, 1.35f);
+    copyRow.setTag(saveNow);
+
+    syncSheetUi.run();
+    refreshEstimate(syncSheetUi);
+
+    sheet.setContentView(panel);
+    Window w = sheet.getWindow();
+    if (w != null) {
+      w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      w.setGravity(Gravity.BOTTOM);
+      int maxH = (int) (m.getResources().getDisplayMetrics().heightPixels * 0.86f);
+      w.setLayout(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT);
+      sv.setLayoutParams(new LinearLayout.LayoutParams(MATCH, Math.min(maxH, m.dp(460)), 1));
+    }
+    sheet.show();
+    Motion.enter(panel, 0, m.dp(18));
+  }
+
   private void renderMoreTools() {
     setSliderHint("Open original with");
     MediaEditors.editors(m, file, subToolHost, () -> {});
@@ -1048,12 +1714,17 @@ final class PhotoEditor {
     final RectF crop = new RectF(cropNorm);
     final ColorMatrix cm = buildColorMatrix();
     final List<Stroke> drawn = new ArrayList<>(strokes);
+    final int[] targetDims = computeTargetDims();
+    final int fmtChoice = exportFormat;
+    final int qualChoice = exportQuality;
+    final boolean copyMode = saveAsCopy;
     final File folder = file.getParentFile();
 
     m.transfer(
-        "Saving copy",
+        copyMode ? "Saving copy" : "Saving photo",
         () -> {
-          Bitmap full = decodeEditable(file, 4096);
+          int decodeMax = Math.min(6144, Math.max(4096, Math.max(targetDims[0], targetDims[1])));
+          Bitmap full = decodeEditable(file, decodeMax);
           Disk.check(full != null, "Unable to decode original image");
           Bitmap transformed = full;
           try {
@@ -1154,34 +1825,66 @@ final class PhotoEditor {
                     ? styled
                     : Bitmap.createBitmap(styled, cx, cy, cw, ch);
             if (output != styled) styled.recycle();
+            if (targetDims[0] > 0
+                && targetDims[1] > 0
+                && (output.getWidth() != targetDims[0] || output.getHeight() != targetDims[1])) {
+              Bitmap resized =
+                  Bitmap.createScaledBitmap(output, targetDims[0], targetDims[1], true);
+              if (resized != output) output.recycle();
+              output = resized;
+            }
 
-            String ext = Disk.ext(file).toLowerCase(Locale.ROOT);
             Bitmap.CompressFormat fmt =
-                ext.equals("png")
+                fmtChoice == 2
                     ? Bitmap.CompressFormat.PNG
-                    : ext.equals("webp")
+                    : fmtChoice == 1
                         ? Bitmap.CompressFormat.WEBP_LOSSY
                         : Bitmap.CompressFormat.JPEG;
-            String outExt = ext.equals("png") ? "png" : ext.equals("webp") ? "webp" : "jpg";
+            String outExt = fmtChoice == 2 ? "png" : fmtChoice == 1 ? "webp" : "jpg";
             String baseName = file.getName();
             int dot = baseName.lastIndexOf('.');
             if (dot > 0) baseName = baseName.substring(0, dot);
-            File dest = Disk.unique(folder, baseName + " edited." + outExt);
-            Disk.check(dest.createNewFile(), "Choose another output name");
-            try (OutputStream out = new FileOutputStream(dest)) {
-              Disk.check(output.compress(fmt, 92, out), "Failed to save edited photo");
-            } catch (IOException | RuntimeException error) {
-              dest.delete();
-              throw error;
-            } finally {
-              output.recycle();
+            File dest;
+            boolean replaceInPlace = !copyMode && file.canWrite();
+            if (replaceInPlace) {
+              File tmp = File.createTempFile(".lilac-photo-", "." + outExt, folder);
+              try (OutputStream out = new FileOutputStream(tmp)) {
+                Disk.check(output.compress(fmt, qualChoice, out), "Failed to save photo");
+              } catch (IOException | RuntimeException error) {
+                tmp.delete();
+                throw error;
+              } finally {
+                output.recycle();
+              }
+              File finalTarget =
+                  Disk.ext(file).equalsIgnoreCase(outExt)
+                      ? file
+                      : Disk.unique(folder, baseName + "." + outExt);
+              java.nio.file.Files.move(
+                  tmp.toPath(),
+                  finalTarget.toPath(),
+                  java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+              if (!finalTarget.equals(file)) file.delete();
+              dest = finalTarget;
+            } else {
+              String suffix = sizePreset > 0 ? " compressed." : " edited.";
+              dest = Disk.unique(folder, baseName + suffix + outExt);
+              Disk.check(dest.createNewFile(), "Choose another output name");
+              try (OutputStream out = new FileOutputStream(dest)) {
+                Disk.check(output.compress(fmt, qualChoice, out), "Failed to save edited photo");
+              } catch (IOException | RuntimeException error) {
+                dest.delete();
+                throw error;
+              } finally {
+                output.recycle();
+              }
             }
             try {
               MediaScannerConnection.scanFile(
                   m.getApplicationContext(), new String[] {dest.getPath()}, null, null);
             } catch (RuntimeException ignored) {
             }
-            return "Saved " + dest.getName();
+            return "Saved " + dest.getName() + " (" + m.size(dest.length()) + ")";
           } catch (Throwable t) {
             if (!full.isRecycled()) full.recycle();
             if (transformed != full && !transformed.isRecycled()) transformed.recycle();

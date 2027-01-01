@@ -7,7 +7,11 @@ import java.io.*;
 import java.nio.ByteBuffer;
 import java.util.List;
 
-/** Bounded, one-frame-at-a-time SDR transform. Preserve timestamps and copy the audio track. */
+/**
+ * Bounded, one-frame-at-a-time SDR transform & compressor.
+ * Supports cropping, resolution scaling, FPS pacing, bitrate targeting, flip, hue, and pen/mosaic markup
+ * while preserving timestamps and copying audio when unmuted.
+ */
 final class VideoTransform {
   private static final int EOS = MediaCodec.BUFFER_FLAG_END_OF_STREAM;
   private static final int YUV = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible;
@@ -15,20 +19,66 @@ final class VideoTransform {
   private final boolean flipX, flipY;
   private final int cos, sin;
   private final FrameMarkup markup;
+  private final int cropX, cropY, cropW, cropH, outW, outH;
 
   VideoTransform(boolean x, boolean y, float hue) {
-    this(x, y, hue, null);
+    this(x, y, hue, null, 0, 0, 0, 0, 0, 0);
   }
 
-  VideoTransform(boolean x, boolean y, float hue, FrameMarkup markup) {
+  VideoTransform(
+      boolean x,
+      boolean y,
+      float hue,
+      FrameMarkup markup,
+      int cropX,
+      int cropY,
+      int cropW,
+      int cropH,
+      int outW,
+      int outH) {
     flipX = x;
     flipY = y;
     cos = Math.round(1024 * (float) Math.cos(Math.PI * hue));
     sin = Math.round(1024 * (float) Math.sin(Math.PI * hue));
     this.markup = markup;
+    this.cropX = cropX;
+    this.cropY = cropY;
+    this.cropW = cropW;
+    this.cropH = cropH;
+    this.outW = outW;
+    this.outH = outH;
   }
 
-  /** Pre-rasterized mosaic block mask and YUV pen overlay in raw encoder frame coordinates. */
+  /** Computes exact encoder output dimensions (in display orientation) for live UI size/resolution preview. */
+  static int[] computeOutputDimensions(
+      int srcDisplayW, int srcDisplayH, RectF cropNorm, float resScale, int maxLongEdge) {
+    float cw = Math.max(16f, srcDisplayW * (cropNorm == null ? 1f : cropNorm.width()));
+    float ch = Math.max(16f, srcDisplayH * (cropNorm == null ? 1f : cropNorm.height()));
+    float s = Math.min(1f, Math.max(0.15f, resScale));
+    if (maxLongEdge > 0) {
+      s = Math.min(s, maxLongEdge / Math.max(cw, ch));
+    }
+    boolean unchanged =
+        s >= 0.999f
+            && (cropNorm == null
+                || (cropNorm.left <= 0.002f
+                    && cropNorm.top <= 0.002f
+                    && cropNorm.right >= 0.998f
+                    && cropNorm.bottom >= 0.998f));
+    if (unchanged) {
+      return new int[] {Math.max(2, srcDisplayW & ~1), Math.max(2, srcDisplayH & ~1)};
+    }
+    int ow = align16(Math.round(cw * s));
+    int oh = align16(Math.round(ch * s));
+    return new int[] {ow, oh};
+  }
+
+  private static int align16(int v) {
+    if (v <= 64) return 64;
+    return ((v + 8) / 16) * 16;
+  }
+
+  /** Pre-rasterized mosaic block mask and YUV pen overlay in output encoder frame coordinates. */
   static final class FrameMarkup {
     final int block, cols, rows;
     final boolean[] mosaicMask;
@@ -62,27 +112,41 @@ final class VideoTransform {
       this.hasPen = hasPen;
     }
 
-    static FrameMarkup build(int rawW, int rawH, int displayRotation, List<VideoEditor.Stroke> strokes) {
-      if (strokes == null || strokes.isEmpty() || rawW <= 0 || rawH <= 0) return null;
+    static FrameMarkup build(
+        int outW,
+        int outH,
+        int displayRotation,
+        RectF displayCrop,
+        List<VideoEditor.Stroke> strokes) {
+      if (strokes == null || strokes.isEmpty() || outW <= 0 || outH <= 0) return null;
+      RectF dc = displayCrop == null ? new RectF(0, 0, 1, 1) : displayCrop;
+      float dcW = Math.max(0.01f, dc.width());
+      float dcH = Math.max(0.01f, dc.height());
+
+      // First map full-frame normalized [0..1] stroke coordinates into cropped normalized [0..1] display coords:
+      // cx = (dx - dc.left) / dcW, cy = (dy - dc.top) / dcH
+      Matrix cropMap = new Matrix();
+      cropMap.postTranslate(-dc.left, -dc.top);
+      cropMap.postScale(1f / dcW, 1f / dcH);
+
       int rot = ((displayRotation % 360) + 360) % 360;
-      // Map normalized [0..1] display coordinates back to unrotated encoder buffer [0..rawW, 0..rawH]
       Matrix toRaw = new Matrix();
       if (rot == 90) {
-        // Display (dx, dy) = (1 - ry, rx) -> (rx, ry) = (dy, 1 - dx)
-        toRaw.setValues(new float[] {0f, rawW, 0f, -rawH, 0f, rawH, 0f, 0f, 1f});
+        toRaw.setValues(new float[] {0f, outW, 0f, -outH, 0f, outH, 0f, 0f, 1f});
       } else if (rot == 180) {
-        toRaw.setValues(new float[] {-rawW, 0f, rawW, 0f, -rawH, rawH, 0f, 0f, 1f});
+        toRaw.setValues(new float[] {-outW, 0f, outW, 0f, -outH, outH, 0f, 0f, 1f});
       } else if (rot == 270) {
-        // Display (dx, dy) = (ry, 1 - rx) -> (rx, ry) = (1 - dy, dx)
-        toRaw.setValues(new float[] {0f, -rawW, rawW, rawH, 0f, 0f, 0f, 0f, 1f});
+        toRaw.setValues(new float[] {0f, -outW, outW, outH, 0f, 0f, 0f, 0f, 1f});
       } else {
-        toRaw.setScale(rawW, rawH);
+        toRaw.setScale(outW, outH);
       }
+      Matrix fullToOut = new Matrix(cropMap);
+      fullToOut.postConcat(toRaw);
 
-      float minEdge = Math.min(rawW, rawH);
-      int block = Math.max(8, ((int) (minEdge / 22f)) & ~1);
-      int cols = (rawW + block - 1) / block;
-      int rows = (rawH + block - 1) / block;
+      float minEdge = Math.min(outW, outH) / Math.min(dcW, dcH);
+      int block = Math.max(6, ((int) (Math.min(outW, outH) / 22f)) & ~1);
+      int cols = (outW + block - 1) / block;
+      int rows = (outH + block - 1) / block;
 
       boolean anyMosaic = false, anyPen = false;
       for (VideoEditor.Stroke st : strokes) {
@@ -92,7 +156,7 @@ final class VideoTransform {
 
       boolean[] mask = null;
       if (anyMosaic) {
-        Bitmap mBmp = Bitmap.createBitmap(rawW, rawH, Bitmap.Config.ALPHA_8);
+        Bitmap mBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ALPHA_8);
         Canvas mc = new Canvas(mBmp);
         Paint mp = new Paint(Paint.ANTI_ALIAS_FLAG);
         mp.setColor(Color.WHITE);
@@ -102,7 +166,7 @@ final class VideoTransform {
         for (VideoEditor.Stroke st : strokes) {
           if (!st.mosaic) continue;
           Path p = new Path(st.normPath);
-          p.transform(toRaw);
+          p.transform(fullToOut);
           mp.setStrokeWidth(Math.max(block * 0.8f, st.normWidth * minEdge));
           mc.drawPath(p, mp);
         }
@@ -122,9 +186,9 @@ final class VideoTransform {
       }
 
       int[] penYuv = null;
-      int minX = rawW, minY = rawH, maxX = -1, maxY = -1;
+      int minX = outW, minY = outH, maxX = -1, maxY = -1;
       if (anyPen) {
-        Bitmap pBmp = Bitmap.createBitmap(rawW, rawH, Bitmap.Config.ARGB_8888);
+        Bitmap pBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
         Canvas pc = new Canvas(pBmp);
         Paint pp = new Paint(Paint.ANTI_ALIAS_FLAG);
         pp.setStyle(Paint.Style.STROKE);
@@ -133,19 +197,19 @@ final class VideoTransform {
         for (VideoEditor.Stroke st : strokes) {
           if (st.mosaic) continue;
           Path p = new Path(st.normPath);
-          p.transform(toRaw);
+          p.transform(fullToOut);
           pp.setColor(st.color);
           pp.setStrokeWidth(Math.max(2f, st.normWidth * minEdge));
           pc.drawPath(p, pp);
         }
-        int[] argb = new int[rawW * rawH];
-        pBmp.getPixels(argb, 0, rawW, 0, 0, rawW, rawH);
+        int[] argb = new int[outW * outH];
+        pBmp.getPixels(argb, 0, outW, 0, 0, outW, outH);
         pBmp.recycle();
-        penYuv = new int[rawW * rawH];
+        penYuv = new int[outW * outH];
         anyPen = false;
-        for (int y = 0; y < rawH; y++) {
-          int rowOff = y * rawW;
-          for (int x = 0; x < rawW; x++) {
+        for (int y = 0; y < outH; y++) {
+          int rowOff = y * outW;
+          for (int x = 0; x < outW; x++) {
             int c = argb[rowOff + x];
             int a = (c >>> 24) & 0xff;
             if (a == 0) continue;
@@ -167,7 +231,8 @@ final class VideoTransform {
       }
 
       if (!anyMosaic && !anyPen) return null;
-      return new FrameMarkup(block, cols, rows, mask, anyMosaic, penYuv, minX, minY, maxX, maxY, anyPen);
+      return new FrameMarkup(
+          block, cols, rows, mask, anyMosaic, penYuv, minX, minY, maxX, maxY, anyPen);
     }
 
     void apply(Image dst, int w, int h) {
@@ -272,7 +337,7 @@ final class VideoTransform {
       int fps,
       long bitrate)
       throws IOException {
-    export(src, dest, start, end, mute, rotation, x, y, hue, fps, bitrate, null);
+    export(src, dest, start, end, mute, rotation, x, y, hue, fps, bitrate, null, null, 1f, 0);
   }
 
   static void export(
@@ -288,6 +353,26 @@ final class VideoTransform {
       int fps,
       long bitrate,
       List<VideoEditor.Stroke> strokes)
+      throws IOException {
+    export(src, dest, start, end, mute, rotation, x, y, hue, fps, bitrate, strokes, null, 1f, 0);
+  }
+
+  static void export(
+      File src,
+      File dest,
+      long start,
+      long end,
+      boolean mute,
+      int rotation,
+      boolean x,
+      boolean y,
+      float hue,
+      int fps,
+      long bitrate,
+      List<VideoEditor.Stroke> strokes,
+      RectF cropNorm,
+      float resScale,
+      int maxLongEdge)
       throws IOException {
     MediaExtractor reader = new MediaExtractor();
     MediaCodec decoder = null, encoder = null;
@@ -311,18 +396,77 @@ final class VideoTransform {
               && transfer != MediaFormat.COLOR_TRANSFER_ST2084,
           UNSUPPORTED);
       int sourceAngle = input.getInteger(MediaFormat.KEY_ROTATION, 0);
-      int displayAngle = (sourceAngle + rotation) % 360;
-      FrameMarkup overlay = FrameMarkup.build(w, h, displayAngle, strokes);
+      int displayAngle = ((sourceAngle + rotation) % 360 + 360) % 360;
+      boolean sideways = sourceAngle % 180 != 0;
+      boolean rawFlipX = sideways ? y : x;
+      boolean rawFlipY = sideways ? x : y;
+
+      // Map display-space cropNorm [0..1] into unrotated raw frame coordinates
+      RectF dc = cropNorm == null ? new RectF(0f, 0f, 1f, 1f) : new RectF(cropNorm);
+      float rawL, rawT, rawR, rawB;
+      if (displayAngle == 90) {
+        rawL = dc.top;
+        rawR = dc.bottom;
+        rawT = 1f - dc.right;
+        rawB = 1f - dc.left;
+      } else if (displayAngle == 180) {
+        rawL = 1f - dc.right;
+        rawR = 1f - dc.left;
+        rawT = 1f - dc.bottom;
+        rawB = 1f - dc.top;
+      } else if (displayAngle == 270) {
+        rawL = 1f - dc.bottom;
+        rawR = 1f - dc.top;
+        rawT = dc.left;
+        rawB = dc.right;
+      } else {
+        rawL = dc.left;
+        rawR = dc.right;
+        rawT = dc.top;
+        rawB = dc.bottom;
+      }
+      // Account for mirror flips so the cropped region matches what the user saw on screen
+      if (rawFlipX) {
+        float nl = 1f - rawR, nr = 1f - rawL;
+        rawL = nl;
+        rawR = nr;
+      }
+      if (rawFlipY) {
+        float nt = 1f - rawB, nb = 1f - rawT;
+        rawT = nt;
+        rawB = nb;
+      }
+
+      int cx = Math.max(0, Math.min(w - 16, Math.round(rawL * w))) & ~1;
+      int cy = Math.max(0, Math.min(h - 16, Math.round(rawT * h))) & ~1;
+      int cw = Math.max(16, Math.min(w - cx, Math.round((rawR - rawL) * w))) & ~1;
+      int ch = Math.max(16, Math.min(h - cy, Math.round((rawB - rawT) * h))) & ~1;
+
+      float s = Math.min(1f, Math.max(0.15f, resScale));
+      if (maxLongEdge > 0) {
+        s = Math.min(s, maxLongEdge / (float) Math.max(cw, ch));
+      }
+      int encW, encH;
+      if (s >= 0.999f && cx == 0 && cy == 0 && cw == w && ch == h) {
+        encW = w;
+        encH = h;
+      } else {
+        encW = Math.min(w, align16(Math.round(cw * s)));
+        encH = Math.min(h, align16(Math.round(ch * s)));
+      }
+
+      FrameMarkup overlay = FrameMarkup.build(encW, encH, displayAngle, dc, strokes);
 
       input.setInteger(MediaFormat.KEY_ROTATION, 0);
       input.setInteger(MediaFormat.KEY_COLOR_FORMAT, YUV);
       decoder = MediaCodec.createDecoderByType(input.getString(MediaFormat.KEY_MIME));
       decoder.configure(input, null, null, 0);
-      MediaFormat output = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
+      MediaFormat output = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, encW, encH);
       output.setInteger(MediaFormat.KEY_COLOR_FORMAT, YUV);
       output.setInteger(
-          MediaFormat.KEY_BIT_RATE, (int) Math.min(80000000L, Math.max(100000, bitrate)));
-      output.setInteger(MediaFormat.KEY_FRAME_RATE, Math.max(1, fps));
+          MediaFormat.KEY_BIT_RATE, (int) Math.min(80000000L, Math.max(100000L, bitrate)));
+      int safeFps = Math.max(10, Math.min(120, fps));
+      output.setInteger(MediaFormat.KEY_FRAME_RATE, safeFps);
       output.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
       for (String key :
           new String[] {
@@ -339,9 +483,8 @@ final class VideoTransform {
       int sound = audio < 0 ? -1 : mux.addTrack(reader.getTrackFormat(audio));
       reader.selectTrack(video);
       reader.seekTo(start, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
-      boolean sideways = sourceAngle % 180 != 0;
-      new VideoTransform(sideways ? y : x, sideways ? x : y, hue, overlay)
-          .run(reader, decoder, encoder, mux, start, end, w, h);
+      new VideoTransform(rawFlipX, rawFlipY, hue, overlay, cx, cy, cw, ch, encW, encH)
+          .run(reader, decoder, encoder, mux, start, end, w, h, safeFps);
       if (sound >= 0) {
         reader.unselectTrack(video);
         reader.selectTrack(audio);
@@ -383,13 +526,17 @@ final class VideoTransform {
       MediaMuxer mux,
       long start,
       long end,
-      int w,
-      int h)
+      int srcW,
+      int srcH,
+      int targetFps)
       throws IOException {
     MediaCodec.BufferInfo frame = new MediaCodec.BufferInfo(), packet = new MediaCodec.BufferInfo();
     boolean inputDone = false, sentEnd = false, written = false;
     int track = -1, pending = -1;
     long last = SystemClock.elapsedRealtime();
+    long minIntervalUs = targetFps > 0 ? Math.round(1_000_000.0 / targetFps * 0.85) : 0;
+    long lastKeptPts = Long.MIN_VALUE / 2;
+
     while (true) {
       Disk.checkpoint(0);
       Disk.check(SystemClock.elapsedRealtime() - last < 20000, "Video encoder stalled");
@@ -422,19 +569,22 @@ final class VideoTransform {
       if (pending < 0) pending = dec.dequeueOutputBuffer(frame, 2500);
       if (pending < 0) continue;
       long pts = frame.presentationTimeUs;
-      boolean keep = frame.size > 0 && pts >= start && (end <= 0 || pts <= end);
+      boolean inWindow = frame.size > 0 && pts >= start && (end <= 0 || pts <= end);
+      boolean paceOk = !inWindow || minIntervalUs <= 0 || (pts - lastKeptPts) >= minIntervalUs;
+      boolean keep = inWindow && paceOk;
       if (keep || (frame.flags & EOS) != 0) {
         int in = enc.dequeueInputBuffer(2500);
         if (in < 0) continue;
         if (keep) {
+          lastKeptPts = pts;
           try (Image src = dec.getOutputImage(pending);
               Image dst = enc.getInputImage(in)) {
-            transform(src, dst, w, h);
+            transform(src, dst, srcW, srcH);
           }
         }
         sentEnd = (frame.flags & EOS) != 0;
         enc.queueInputBuffer(
-            in, 0, keep ? w * h * 3 / 2 : 0, Math.max(0, pts - start), sentEnd ? EOS : 0);
+            in, 0, keep ? outW * outH * 3 / 2 : 0, Math.max(0, pts - start), sentEnd ? EOS : 0);
       }
       dec.releaseOutputBuffer(pending, false);
       pending = -1;
@@ -443,7 +593,7 @@ final class VideoTransform {
     Disk.check(written, "No video frames to export");
   }
 
-  private void transform(Image src, Image dst, int w, int h) throws IOException {
+  private void transform(Image src, Image dst, int srcW, int srcH) throws IOException {
     Disk.check(
         src != null
             && dst != null
@@ -451,41 +601,114 @@ final class VideoTransform {
             && dst.getFormat() == ImageFormat.YUV_420_888,
         UNSUPPORTED);
     Rect crop = src.getCropRect();
-    Disk.check(crop.width() == w && crop.height() == h, UNSUPPORTED);
+    Disk.check(crop.width() == srcW && crop.height() == srcH, UNSUPPORTED);
     Image.Plane[] a = src.getPlanes(), b = dst.getPlanes();
-    ByteBuffer y = a[0].getBuffer(), target = b[0].getBuffer();
-    byte[] row = new byte[w];
-    for (int j = 0; j < h; j++) {
-      y.position((crop.top + (flipY ? h - j - 1 : j)) * a[0].getRowStride() + crop.left);
-      y.get(row);
-      if (flipX)
-        for (int i = 0; i < w / 2; i++) {
-          byte tmp = row[i];
-          row[i] = row[w - 1 - i];
-          row[w - 1 - i] = tmp;
+    ByteBuffer srcY = a[0].getBuffer(), dstY = b[0].getBuffer();
+    int srcYStride = a[0].getRowStride(), dstYStride = b[0].getRowStride();
+
+    if (cropX == 0 && cropY == 0 && cropW == srcW && cropH == srcH && outW == srcW && outH == srcH) {
+      // Fast 1:1 row copy path when resolution & crop are unchanged
+      byte[] row = new byte[srcW];
+      for (int j = 0; j < srcH; j++) {
+        srcY.position((crop.top + (flipY ? srcH - j - 1 : j)) * srcYStride + crop.left);
+        srcY.get(row);
+        if (flipX) {
+          for (int i = 0; i < srcW / 2; i++) {
+            byte tmp = row[i];
+            row[i] = row[srcW - 1 - i];
+            row[srcW - 1 - i] = tmp;
+          }
         }
-      target.position(j * b[0].getRowStride());
-      target.put(row);
+        dstY.position(j * dstYStride);
+        dstY.put(row);
+      }
+      chroma1to1(
+          a[1].getBuffer(),
+          a[2].getBuffer(),
+          b[1].getBuffer(),
+          b[2].getBuffer(),
+          a[1].getRowStride(),
+          a[1].getPixelStride(),
+          b[1].getRowStride(),
+          b[1].getPixelStride(),
+          crop.left / 2,
+          crop.top / 2,
+          srcW / 2,
+          srcH / 2);
+    } else {
+      // Scaled / cropped YUV_420_888 path with anti-aliased 2x2 luma box filter when downscaling
+      boolean boxFilter = cropW >= outW * 2 && cropH >= outH * 2;
+      int baseLeft = crop.left + cropX;
+      int baseTop = crop.top + cropY;
+      int[] mapX = new int[outW];
+      for (int x = 0; x < outW; x++) {
+        int sx = (x * cropW) / outW;
+        if (flipX) sx = cropW - 1 - sx;
+        mapX[x] = baseLeft + sx;
+      }
+      byte[] outRow = new byte[outW];
+      for (int y = 0; y < outH; y++) {
+        int sy = (y * cropH) / outH;
+        if (flipY) sy = cropH - 1 - sy;
+        int r0 = (baseTop + sy) * srcYStride;
+        if (boxFilter) {
+          int r1 = (baseTop + Math.min(cropH - 1, sy + 1)) * srcYStride;
+          for (int x = 0; x < outW; x++) {
+            int sx0 = mapX[x];
+            int sx1 = Math.min(crop.left + srcW - 1, sx0 + 1);
+            int avg =
+                ((srcY.get(r0 + sx0) & 0xff)
+                        + (srcY.get(r0 + sx1) & 0xff)
+                        + (srcY.get(r1 + sx0) & 0xff)
+                        + (srcY.get(r1 + sx1) & 0xff)
+                        + 2)
+                    >> 2;
+            outRow[x] = (byte) avg;
+          }
+        } else {
+          for (int x = 0; x < outW; x++) {
+            outRow[x] = srcY.get(r0 + mapX[x]);
+          }
+        }
+        dstY.position(y * dstYStride);
+        dstY.put(outRow);
+      }
+
+      // Chroma planes (half-resolution UV)
+      ByteBuffer u = a[1].getBuffer(), v = a[2].getBuffer();
+      ByteBuffer outU = b[1].getBuffer(), outV = b[2].getBuffer();
+      int stride = a[1].getRowStride(), pixel = a[1].getPixelStride();
+      int outStride = b[1].getRowStride(), outPixel = b[1].getPixelStride();
+      int uvCropW = cropW / 2, uvCropH = cropH / 2;
+      int uvOutW = outW / 2, uvOutH = outH / 2;
+      int uvLeft = (crop.left + cropX) / 2, uvTop = (crop.top + cropY) / 2;
+      int[] uvMapX = new int[uvOutW];
+      for (int i = 0; i < uvOutW; i++) {
+        int sx = (i * uvCropW) / uvOutW;
+        if (flipX) sx = uvCropW - 1 - sx;
+        uvMapX[i] = (uvLeft + sx) * pixel;
+      }
+      for (int j = 0; j < uvOutH; j++) {
+        int sy = (j * uvCropH) / uvOutH;
+        if (flipY) sy = uvCropH - 1 - sy;
+        int rowBase = (uvTop + sy) * stride;
+        int dstRow = j * outStride;
+        for (int i = 0; i < uvOutW; i++) {
+          int sIdx = rowBase + uvMapX[i];
+          int cb = (u.get(sIdx) & 255) - 128, cr = (v.get(sIdx) & 255) - 128;
+          int dIdx = dstRow + i * outPixel;
+          outU.put(dIdx, channel(cos * cb + sin * cr));
+          outV.put(dIdx, channel(cos * cr - sin * cb));
+        }
+      }
     }
-    chroma(
-        a[1].getBuffer(),
-        a[2].getBuffer(),
-        b[1].getBuffer(),
-        b[2].getBuffer(),
-        a[1].getRowStride(),
-        a[1].getPixelStride(),
-        b[1].getRowStride(),
-        b[1].getPixelStride(),
-        crop.left / 2,
-        crop.top / 2,
-        w / 2,
-        h / 2);
+
     if (markup != null) {
-      markup.apply(dst, w, h);
+      markup.apply(dst, outW, outH);
     }
   }
 
-  void chroma(
+  private void chroma1to1(
       ByteBuffer u,
       ByteBuffer v,
       ByteBuffer outU,

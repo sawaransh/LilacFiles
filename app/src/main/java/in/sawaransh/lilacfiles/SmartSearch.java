@@ -4,6 +4,8 @@ import static in.sawaransh.lilacfiles.Main.*;
 import static in.sawaransh.lilacfiles.R.drawable.*;
 
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
 import java.io.File;
@@ -102,7 +104,8 @@ final class SmartSearch extends BaseAdapter {
     m.pad(statusView, 4, 8);
 
     listView = m.put(screen.content, new FastScroll.List(m), MATCH, 0, 1);
-    listView.setDivider(null);
+    listView.setDivider(new ColorDrawable(0));
+    listView.setDividerHeight(m.dp(8));
     listView.setSelector(new ColorDrawable(0));
     listView.setPadding(m.dp(14), 0, m.dp(14), m.dp(16));
     listView.setClipToPadding(false);
@@ -192,27 +195,88 @@ final class SmartSearch extends BaseAdapter {
     return pos;
   }
 
+  private static final class HitHolder {
+    final ImageView thumb;
+    final TextView title, snippet;
+    java.util.concurrent.Future<?> job;
+
+    HitHolder(ImageView thumb, TextView title, TextView snippet) {
+      this.thumb = thumb;
+      this.title = title;
+      this.snippet = snippet;
+    }
+  }
+
+  static View buildHitRow(
+      Main m, ContentSearch.Hit h, View convertView, Runnable onClick) {
+    LinearLayout row;
+    HitHolder holder;
+    if (convertView instanceof LinearLayout && convertView.getTag() instanceof HitHolder) {
+      row = (LinearLayout) convertView;
+      holder = (HitHolder) row.getTag();
+    } else {
+      row = m.row();
+      row.setGravity(Gravity.CENTER_VERTICAL);
+      m.pad(row, 12, 10);
+      ImageView thumb = m.put(row, new ImageView(m), 48, 48, 0);
+      thumb.setOutlineProvider(
+          new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+              Drawable bg = view.getBackground();
+              if (bg != null) bg.getOutline(outline);
+              else outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), m.dp(14));
+            }
+          });
+      thumb.setClipToOutline(true);
+      m.gap(row, 12);
+      LinearLayout text = m.put(row, m.col(), 0, WRAP, 1);
+      TextView title = m.add(text, m.one("", 15, m.fg, true));
+      title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+      m.gap(text, 3);
+      TextView snippet = m.add(text, m.label("", 12, m.sub, false));
+      snippet.setMaxLines(2);
+      snippet.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      holder = new HitHolder(thumb, title, snippet);
+      row.setTag(holder);
+      row.setLayoutParams(new AbsListView.LayoutParams(MATCH, WRAP));
+    }
+    if (holder.job != null) {
+      holder.job.cancel(false);
+      holder.job = null;
+    }
+    File f = h.file;
+    int k = Math.max(0, Disk.fileKind(f));
+    holder.thumb.setTag(null);
+    holder.thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    holder.thumb.setBackground(m.shape(m.pastels[k], 14));
+    m.pad(holder.thumb, 10, 10);
+    holder.thumb.setImageResource(FileIcons.symbol(f, m.symbols[k]));
+    holder.thumb.setColorFilter(m.tints[k]);
+    holder.title.setText(f.getName());
+    holder.snippet.setText(h.snippet);
+    m.touch(row, m.panel, 18, onClick);
+
+    long mod = f.lastModified(), len = f.length();
+    if (k == 5) {
+      holder.job = FileIcons.apk(m, holder.thumb, f, mod, len);
+    } else if (k <= 2 || DocumentThumbs.supports(f)) {
+      holder.job = m.thumb(holder.thumb, f, k, mod, len);
+    }
+    return row;
+  }
+
   @Override
   public View getView(int pos, View convertView, ViewGroup parent) {
-    LinearLayout row = m.col();
-    m.pad(row, 14, 11);
     ContentSearch.Hit h = getItem(pos);
-    LinearLayout head = m.add(row, m.row());
-    m.put(head, m.icon(ic_description_fill, m.accent), 20, 20, 0);
-    m.gap(head, 10);
-    m.put(head, m.one(h.file.getName(), 15, m.fg, true), 0, WRAP, 1);
-    m.gap(row, 4);
-    m.add(row, m.label(h.snippet, 13, m.sub, false));
-    m.touch(
-        row,
-        m.panel,
-        18,
+    return buildHitRow(
+        m,
+        h,
+        convertView,
         () -> {
           screen.close();
           m.open(h.file);
         });
-    row.setLayoutParams(new AbsListView.LayoutParams(MATCH, WRAP));
-    return row;
   }
 
   private static long parseDate(String s, boolean endOfDay) {

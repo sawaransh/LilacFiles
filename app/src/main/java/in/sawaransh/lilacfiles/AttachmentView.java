@@ -111,8 +111,11 @@ final class AttachmentView {
       viewport.addView(strip, new FrameLayout.LayoutParams(MATCH, MATCH));
       LinearLayout bar = a.row();
       a.button(bar, ic_chevron_left, "Previous page", () -> strip.jump(page - 1));
+      a.button(bar, ic_zoom_out, "Zoom out", () -> strip.smoothZoom(.67f));
       counter = a.text(bar, "Opening…", 15, a.fg);
       counter.setGravity(Gravity.CENTER);
+      a.button(bar, ic_zoom_in, "Zoom in", () -> strip.smoothZoom(1.5f));
+      a.button(bar, ic_rotate_right, "Rotate", strip::rotate);
       a.button(bar, ic_chevron_right, "Next page", () -> strip.jump(page + 1));
     }
     a.io.execute(
@@ -499,35 +502,45 @@ final class AttachmentView {
       implements View.OnTouchListener {
     final ImageView image;
     final GestureDetector taps;
-    final ScaleGestureDetector scale;
+    boolean pinching;
+    int activeId = MotionEvent.INVALID_POINTER_ID;
+    float lastX, lastY, prevFx, prevFy, prevSpan;
 
     Zoom(ImageView v) {
       image = v;
       taps = new GestureDetector(v.getContext(), this);
-      scale =
-          new ScaleGestureDetector(
-              v.getContext(),
-              new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                @Override
-                public boolean onScale(ScaleGestureDetector detector) {
-                  zoom(detector.getScaleFactor() * image.getScaleX());
-                  return true;
-                }
-              });
     }
 
-    void zoom(float factor) {
-      float k = Math.max(1, Math.min(factor, 6));
-      image.setScaleX(k);
-      image.setScaleY(k);
-      move(0, 0);
+    void clamp() {
+      float s = image.getScaleX();
+      float maxX = (s - 1f) * image.getWidth() / 2f;
+      float maxY = (s - 1f) * image.getHeight() / 2f;
+      image.setTranslationX(Math.max(-maxX, Math.min(maxX, image.getTranslationX())));
+      image.setTranslationY(Math.max(-maxY, Math.min(maxY, image.getTranslationY())));
     }
 
-    void move(float dx, float dy) {
-      float x = (image.getScaleX() - 1) * image.getWidth() / 2,
-          y = (image.getScaleY() - 1) * image.getHeight() / 2;
-      image.setTranslationX(Math.max(-x, Math.min(x, image.getTranslationX() - dx)));
-      image.setTranslationY(Math.max(-y, Math.min(y, image.getTranslationY() - dy)));
+    void animateZoom(float target, float fx, float fy) {
+      float startS = image.getScaleX();
+      float endS = Math.max(1f, Math.min(6f, target));
+      float startTx = image.getTranslationX(), startTy = image.getTranslationY();
+      float cx = image.getWidth() / 2f, cy = image.getHeight() / 2f;
+      float ratio = endS / Math.max(0.01f, startS);
+      float endTx = endS <= 1.01f ? 0f : (fx - cx) - (fx - cx - startTx) * ratio;
+      float endTy = endS <= 1.01f ? 0f : (fy - cy) - (fy - cy - startTy) * ratio;
+      android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+      anim.setDuration(200);
+      anim.setInterpolator(Motion.EASE);
+      anim.addUpdateListener(
+          va -> {
+            float t = (float) va.getAnimatedValue();
+            float s = startS + (endS - startS) * t;
+            image.setScaleX(s);
+            image.setScaleY(s);
+            image.setTranslationX(startTx + (endTx - startTx) * t);
+            image.setTranslationY(startTy + (endTy - startTy) * t);
+            clamp();
+          });
+      anim.start();
     }
 
     @Override
@@ -537,22 +550,72 @@ final class AttachmentView {
 
     @Override
     public boolean onDoubleTap(MotionEvent e) {
-      zoom(image.getScaleX() > 1 ? 1 : 2);
+      animateZoom(image.getScaleX() > 1.05f ? 1f : 2.5f, e.getX(), e.getY());
       return true;
     }
 
     @Override
-    public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
-      if (b.getPointerCount() == 1 && !scale.isInProgress()) move(dx, dy);
-      return true;
-    }
-
     public boolean onTouch(View v, MotionEvent e) {
-      MotionEvent event = MotionEvent.obtain(e);
-      event.setLocation(e.getRawX(), e.getRawY());
-      scale.onTouchEvent(event);
-      taps.onTouchEvent(event);
-      event.recycle();
+      taps.onTouchEvent(e);
+      int act = e.getActionMasked();
+      if (act == MotionEvent.ACTION_DOWN) {
+        pinching = false;
+        activeId = e.getPointerId(0);
+        lastX = e.getX(0);
+        lastY = e.getY(0);
+      } else if (act == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() >= 2) {
+        pinching = true;
+        prevSpan =
+            Math.max(16f, (float) Math.hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0)));
+        prevFx = (e.getX(0) + e.getX(1)) / 2f;
+        prevFy = (e.getY(0) + e.getY(1)) / 2f;
+      } else if (act == MotionEvent.ACTION_MOVE) {
+        if (pinching && e.getPointerCount() >= 2) {
+          float span =
+              Math.max(16f, (float) Math.hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0)));
+          float fx = (e.getX(0) + e.getX(1)) / 2f;
+          float fy = (e.getY(0) + e.getY(1)) / 2f;
+          float curS = image.getScaleX();
+          float nextS = Math.max(1f, Math.min(6f, curS * (span / prevSpan)));
+          float ratio = nextS / Math.max(0.01f, curS);
+          float cx = image.getWidth() / 2f, cy = image.getHeight() / 2f;
+          image.setScaleX(nextS);
+          image.setScaleY(nextS);
+          image.setTranslationX((fx - cx) - (prevFx - cx - image.getTranslationX()) * ratio);
+          image.setTranslationY((fy - cy) - (prevFy - cy - image.getTranslationY()) * ratio);
+          clamp();
+          prevSpan = span;
+          prevFx = fx;
+          prevFy = fy;
+        } else if (!pinching && image.getScaleX() > 1.01f) {
+          int idx = e.findPointerIndex(activeId);
+          if (idx >= 0) {
+            image.setTranslationX(image.getTranslationX() + (e.getX(idx) - lastX));
+            image.setTranslationY(image.getTranslationY() + (e.getY(idx) - lastY));
+            clamp();
+            lastX = e.getX(idx);
+            lastY = e.getY(idx);
+          }
+        }
+      } else if (act == MotionEvent.ACTION_POINTER_UP) {
+        int up = e.getActionIndex();
+        if (e.getPointerCount() - 1 >= 2) {
+          int i0 = up == 0 ? 1 : 0, i1 = up <= 1 ? 2 : 1;
+          prevSpan =
+              Math.max(16f, (float) Math.hypot(e.getX(i1) - e.getX(i0), e.getY(i1) - e.getY(i0)));
+          prevFx = (e.getX(i0) + e.getX(i1)) / 2f;
+          prevFy = (e.getY(i0) + e.getY(i1)) / 2f;
+        } else {
+          pinching = false;
+          int rem = up == 0 ? 1 : 0;
+          activeId = e.getPointerId(rem);
+          lastX = e.getX(rem);
+          lastY = e.getY(rem);
+        }
+      } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+        pinching = false;
+        activeId = MotionEvent.INVALID_POINTER_ID;
+      }
       return true;
     }
   }

@@ -272,7 +272,11 @@ final class FileCell extends LinearLayout {
     image.setScaleType(ImageView.ScaleType.FIT_CENTER);
     image.setImageResource(folder ? ic_folder_fill : FileIcons.symbol(f, m.symbols[k]));
     image.setColorFilter(folder ? m.accent : m.tints[k]);
-    previewKind = k >= 0 && k <= (secure ? 1 : 2) && m.page != 3 ? k : -1;
+    boolean canPreview =
+        k >= 0
+            && (k <= 2
+                || DocumentThumbs.supports(f));
+    previewKind = canPreview ? k : -1;
     previewModified = modified;
     previewLength = length;
     boolean unboxedFolder =
@@ -280,7 +284,8 @@ final class FileCell extends LinearLayout {
     if (tile) {
       PreviewFrame.fit(image, previewKind >= 0, unboxedFolder, m.dp(unboxedFolder ? 72 : 68));
     } else {
-      int width = m.dp(previewKind >= 0 ? 64 : 44);
+      boolean wideThumb = previewKind == 0 || previewKind == 1;
+      int width = m.dp(wideThumb ? 64 : previewKind >= 0 ? 48 : 44);
       int height = m.dp(previewKind >= 0 ? 48 : 44);
       ViewGroup.LayoutParams lp = image.getLayoutParams();
       if (lp.width != width || lp.height != height) {
@@ -300,14 +305,14 @@ final class FileCell extends LinearLayout {
             : folder
                 ? null
                 : m.shape(m.pastels[k], tile ? (galleryGrid ? 0 : 22) : 14));
-    if (tile && previewKind >= 0) {
+    if (previewKind >= 0) {
       image.setClipToOutline(true);
     }
     int inset = folder ? 2 : tile ? 15 : 10;
     m.pad(image, inset, inset);
     updateMetadata();
-    if (previewKind >= 0 && (!tile || image.getWidth() > 0 || k == 2)) requestPreview();
-    if (!secure && k == 5 && m.page != 3) thumbnail = FileIcons.apk(m, image, f, modified, length);
+    if (previewKind >= 0 && (!tile || image.getWidth() > 0 || k >= 2)) requestPreview();
+    if (!secure && k == 5) thumbnail = FileIcons.apk(m, image, f, modified, length);
     setTag(R.id.drag_destination, null);
     if (selectable && m.page != 3 && folder) m.navx.drop(this, f);
     picking = !m.selecting; // Force a complete reset when a recycled view changes files.

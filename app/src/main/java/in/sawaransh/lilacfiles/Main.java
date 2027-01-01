@@ -2193,10 +2193,12 @@ public class Main extends Activity {
     }
     TextView status = add(controls, one("Scanning files in " + title(scope) + "…", 13, sub, false));
     gap(controls, 6);
-    ScrollView sc = put(body, new ScrollView(this), MATCH, 0, 1);
-    LinearLayout results = col();
-    sc.addView(results);
-    pad(results, 14, 0);
+    FastScroll.List resultsList = put(body, new FastScroll.List(this), MATCH, 0, 1);
+    resultsList.setDivider(new ColorDrawable(0));
+    resultsList.setDividerHeight(dp(8));
+    resultsList.setSelector(new ColorDrawable(0));
+    resultsList.setPadding(dp(14), 0, dp(14), dp(18));
+    resultsList.setClipToPadding(false);
     final long fMs = fromMs, tMs = toMs;
     loading =
         scan.submit(
@@ -2213,19 +2215,29 @@ public class Main extends Activity {
                                 + (found.size() >= ContentSearch.MAX_MATCHES
                                     ? "+ matches"
                                     : found.size() == 1 ? " match" : " matches"));
-                    results.removeAllViews();
-                    for (ContentSearch.Hit hit : found) {
-                      LinearLayout card = add(results, col());
-                      pad(card, 14, 11);
-                      LinearLayout head = add(card, row());
-                      put(head, icon(ic_description_fill, accent), 20, 20, 0);
-                      gap(head, 10);
-                      put(head, one(hit.file.getName(), 15, fg, true), 0, WRAP, 1);
-                      gap(card, 3);
-                      add(card, label(hit.snippet, 13, sub, false));
-                      touch(card, panel, 18, () -> open(hit.file));
-                      gap(results, 8);
-                    }
+                    resultsList.setAdapter(
+                        new BaseAdapter() {
+                          @Override
+                          public int getCount() {
+                            return found.size();
+                          }
+
+                          @Override
+                          public ContentSearch.Hit getItem(int pos) {
+                            return found.get(pos);
+                          }
+
+                          @Override
+                          public long getItemId(int pos) {
+                            return pos;
+                          }
+
+                          @Override
+                          public View getView(int pos, View convertView, ViewGroup parent) {
+                            return SmartSearch.buildHitRow(
+                                Main.this, found.get(pos), convertView, () -> open(found.get(pos).file));
+                          }
+                        });
                   });
             });
   }
@@ -2606,21 +2618,22 @@ public class Main extends Activity {
       boolean fresh = b == null;
       if (fresh) {
         int coverSize = Math.max(256, Math.max(box.getWidth(), box.getHeight()));
-        b =
-            kind == 2
-                ? AudioTags.thumbnail(f, coverSize)
-                : kind == 1 ? PreviewFrame.video(f, box) : PreviewFrame.photo(f, box);
+        if (kind == 0) b = PreviewFrame.photo(f, box);
+        else if (kind == 1) b = PreviewFrame.video(f, box);
+        else if (kind == 2) b = AudioTags.thumbnail(f, coverSize);
+        else b = DocumentThumbs.render(f, box);
       }
       if (b != null) {
         cache.put(key, b);
         if (fresh && browsing) previews.save(getCacheDir(), key, b);
-      } else if (browsing && kind == 2) previews.noArtwork(key);
+      } else if (browsing && kind >= 2) previews.noArtwork(key);
       return b;
     } catch (OutOfMemoryError pressure) {
       cache.evictAll();
       previews.trim();
     } catch (Exception ignored) {
       // A deleted or unreadable file keeps its file type icon.
+      if (browsing && kind >= 2) previews.noArtwork(key);
     }
     return null;
   }
@@ -3649,10 +3662,12 @@ public class Main extends Activity {
         option(l, ic_article_fill, "PDF Toolbox", () -> PdfTools.open(this, f));
       if (Disk.kind(f) == 0 && Modules.installed(this, Modules.MEDIA)) {
         option(l, ic_edit, "Edit photo", () -> PhotoEditor.open(this, f));
+        option(l, ic_compress, "Reduce photo size", () -> PhotoEditor.open(this, f, true));
         option(l, ic_image_fill, "Image tools", () -> MediaStudio.imageTools(this, f));
       }
       if (Disk.kind(f) == 1 && Modules.installed(this, Modules.MEDIA)) {
         option(l, ic_edit, "Edit video", () -> VideoEditor.open(this, f));
+        option(l, ic_compress, "Reduce video size", () -> VideoEditor.open(this, f, true));
       }
       option(l, ic_manage_search, "Inspect format", () -> UniversalInspector.show(this, f));
       option(l, ic_code, "Hex viewer", () -> viewers.hex(f, 0));

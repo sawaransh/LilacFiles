@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.1](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.1) · 2027-01-01
+
+- **Universal background thumbnails:** Preview thumbnails now load and cache asynchronously across Browse (list, grid and dual-pane), Home, Categories, Search, Content & Date Search, Bin and Secure — covering images (including RAW/TIFF/PSD/ICO), videos, audio cover art, PDF first pages, APKs and split-APK bundles, SVG/SVGZ vectors, EPUB/CBZ covers, Office/OpenDocument files, CSV/TSV sheets, and text/code files, with clean type-icon fallbacks.
+- **Reduce size in photo & video editors:** Added **Size** controls and a live **Original → Estimated new size** comparison card to both editors (and file menus), with **High**, **Medium**, **Small** and **Target size (MB)** presets, unconstrained quality (`5%–100%`), format (`JPEG`, `WebP`, `PNG`), resolution (`1080p`/`720p`/`480p`/`360p`, scale percentages and custom `Width × Height`), bitrate (`Mbps`) and frame-rate (`FPS`) options, saving as a copy by default.
+- **Sharp High-DPI PDF zoom & smooth gestures:** Upgraded `PdfStrip` with crisp screen-DPI base pages, on-demand 1:1 High-DPI vector viewport re-rendering up to `8×` zoom, zero-jitter focal pinch/pan handoff, and 2D inertial fling.
+- **High-fidelity Excel & PowerPoint previews:** Preserved Excel column widths, row heights, theme/tint/indexed colors, cell borders, fonts, number formats, floating worksheet images and vector SVG charts, and upgraded PowerPoint with `<AlternateContent>` unwrapping, 5-tier master/layout typography cascades, color modifiers, CSS gradients, SmartArt diagrams, charts, tables and vector shapes/connectors.
+
 ## [3.1.0](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.0) · 2026-12-31
 
 - Swipe through the new first-run guide or skip it. Revisit it from Settings → Quick tour.
