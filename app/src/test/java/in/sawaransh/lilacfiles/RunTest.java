@@ -228,6 +228,9 @@ public class RunTest {
     m.category = 3;
     m.go(4);
     snap(m, "category");
+    Assert.assertTrue(m.categoryFolders());
+    m.toggleCategoryFolders();
+    snap(m, "categoryFlat");
     Assert.assertEquals(3, m.listView.getCount());
     m.search();
     m.query = "match";
@@ -516,6 +519,7 @@ public class RunTest {
       File file = new File(m.root, "item" + i + ".txt");
       file.createNewFile();
       file.setLastModified(1700000000000L + i * 1000);
+      m.history.opened(file);
     }
     m.homeIndex.invalidate();
     m.render();
@@ -548,7 +552,7 @@ public class RunTest {
     snap(m, "homeWrite");
     Assert.assertSame(body, m.body);
     Assert.assertEquals("13 files", m.homeCounts[3].getText().toString());
-    Assert.assertEquals("latest.txt", ((FileCell) m.homeRecent.getChildAt(0)).file.getName());
+    Assert.assertEquals("item11.txt", ((FileCell) m.homeRecent.getChildAt(0)).file.getName());
   }
 
   @Test
@@ -559,6 +563,7 @@ public class RunTest {
     new File(bin, "discarded.jpg").createNewFile();
     new File(m.root, ".private.jpg").createNewFile();
     new File(m.root, "visible.jpg").createNewFile();
+    m.history.opened(new File(m.root, "visible.jpg"));
     m.homeIndex.invalidate();
     m.render();
     m.go(1);
@@ -1787,6 +1792,7 @@ public class RunTest {
   public void homeDeleteUpdatesRecentRows() throws Exception {
     Main m = start();
     File file = new File(m.root, "Recent.txt");
+    m.history.opened(file);
     file.createNewFile();
     m.homeIndex.invalidate();
     m.render();
@@ -1985,7 +1991,7 @@ public class RunTest {
     snap(m, "brandSwipe");
     android.widget.ImageView logo = (android.widget.ImageView) action(m.frame, "Locations");
     Assert.assertEquals(0, ((ViewGroup) m.brand).indexOfChild(logo));
-    finger(m, MotionEvent.ACTION_DOWN, action(m.frame, "Settings"));
+    finger(m, MotionEvent.ACTION_DOWN, action(m.frame, "Search files"));
     finger(m, MotionEvent.ACTION_MOVE, logo);
     finger(m, MotionEvent.ACTION_UP, logo);
     waitFor(m, "Downloads");
@@ -4274,12 +4280,78 @@ public class RunTest {
   }
 
   @Test
+  public void recentOnlyExplicitOpens() throws Exception {
+    Main m = start();
+    File a = new File(m.root, "a.txt"), b = new File(m.root, "b.txt");
+    a.createNewFile();
+    b.createNewFile();
+    m.open(a);
+    m.open(b);
+    m.open(a);
+    b.setLastModified(System.currentTimeMillis() + 10000);
+    new File(m.root, "passive.gif").createNewFile();
+    m.render();
+    snap(m, "explicitRecent");
+    Assert.assertEquals(2, m.homeRecent.getChildCount());
+    Assert.assertEquals(a, ((FileCell) m.homeRecent.getChildAt(0)).file);
+    m.category = -1;
+    m.go(4);
+    snap(m, "allRecent");
+    Assert.assertEquals(2, m.listView.getCount());
+    Assert.assertEquals(a, m.listView.getItemAtPosition(0));
+    Assert.assertTrue(a.delete());
+    Assert.assertEquals(b, new RecentFiles(m).read(m.volumes.roots(), false, 1).get(0).file);
+  }
+
+  @Test
+  public void documentArchiveFolders() throws Exception {
+    Main m = start();
+    for (String name : new String[]{"Work", "Personal"}) {
+      File folder = new File(m.root, name + "/Documents");
+      Assert.assertTrue(folder.mkdirs());
+      new File(folder, "notes.pdf").createNewFile();
+      new File(folder, "backup.zip").createNewFile();
+    }
+    m.homeIndex.invalidate();
+    for (int kind : new int[]{3, 4}) {
+      m.category = kind;
+      m.go(4);
+      snap(m, "folders" + kind);
+      Assert.assertTrue(m.categoryFolders());
+      Assert.assertEquals(2, m.listView.getCount());
+      AlbumRows albums = (AlbumRows) m.listView.getAdapter();
+      View row = albums.getView(0, null, m.listView);
+      Assert.assertTrue(row.getContentDescription().toString().contains(albums.getItem(0).folder.getParentFile().getName()));
+      Assert.assertTrue(row.getContentDescription().toString().contains(kind == 3 ? "1 document" : "1 archive"));
+      row.performClick();
+      snap(m, "inside" + kind);
+      Assert.assertEquals(1, m.listView.getCount());
+      Assert.assertEquals(kind, Disk.fileKind((File) m.listView.getItemAtPosition(0)));
+      m.onBackPressed();
+      snap(m, "back" + kind);
+      action(m.frame, "Show all files").performClick();
+      snap(m, "flat" + kind);
+      Assert.assertTrue(m.listView.getAdapter() instanceof FileRows);
+      Assert.assertEquals(2, m.listView.getCount());
+      m.go(0);
+    }
+    m.category = 3;
+    m.go(4);
+    Assert.assertFalse(m.categoryFolders());
+  }
+
+  @Test
   public void recentHomeSelection() throws Exception {
     Main m = start();
-    for (int i = 0; i < 9; i++) new File(m.root, "recent" + i + ".txt").createNewFile();
+    for (int i = 0; i < 9; i++) {
+      File f = new File(m.root, "recent" + i + ".txt");
+      f.createNewFile();
+      m.history.opened(f);
+    }
     m.homeIndex.invalidate();
     m.render();
     m.homeIndex.worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
     idle();
     m.homeScroll.fullScroll(View.FOCUS_DOWN);
     idle();
@@ -6670,7 +6742,7 @@ public class RunTest {
     u.put(0, (byte)128).put(2, (byte)138);
     v.put(0, (byte)128).put(2, (byte)108);
     java.nio.ByteBuffer a = java.nio.ByteBuffer.allocate(2), b = java.nio.ByteBuffer.allocate(2);
-    new VideoTransform(true, false, .5f).chroma(u,v,a,b,4,2,2,1,0,0,2,1);
+    new VideoTransform(true, false, .5f).chroma1to1(u,v,a,b,4,2,2,1,0,0,2,1);
     Assert.assertEquals(108, a.get(0) & 255);
     Assert.assertEquals(118, b.get(0) & 255);
     Assert.assertEquals(128, a.get(1) & 255);
@@ -7628,7 +7700,9 @@ public class RunTest {
     Assert.assertNotNull(cold.displayedHome);
     Assert.assertEquals("1 file", cold.homeCounts[0].getText().toString());
     Assert.assertEquals("1 file", cold.homeCounts[3].getText().toString());
-    Assert.assertEquals(2, cold.homeRecent.getChildCount());
+    cold.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
+    idle();
+    Assert.assertFalse(cold.homeRecent.getChildAt(0) instanceof FileCell);
   }
 
   @Test

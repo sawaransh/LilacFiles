@@ -77,6 +77,8 @@ public class Main extends Activity {
   final ArrayList<File> tabs = new ArrayList<>();
   final LinkedHashSet<File> selected = new LinkedHashSet<>();
   SharedPreferences prefs;
+  RecentFiles history;
+  int recentRequest;
   File root, dir, importDir, albumDir;
   boolean showClutterAlbums;
   int page = 0, tab = 0, category, sort, epoch, prev, scrollAt, scrollY;
@@ -302,6 +304,7 @@ public class Main extends Activity {
     kinds[6] = getString(R.string.cat_other);
     restoredAudioIntent = state != null;
     prefs = getSharedPreferences("lilac", 0);
+    history = new RecentFiles(this);
     root = Environment.getExternalStorageDirectory().getAbsoluteFile();
     // Standard emulated storage is already absolute and canonical. Resolve OEM aliases.
     if (!root.getPath().matches("/storage/emulated/[0-9]+")) {
@@ -482,7 +485,7 @@ public class Main extends Activity {
         resumeAt = state.getInt("resumeAt");
         resumeRate = state.getFloat("videoRate", 1f);
         autoplay = state.getBoolean("autoplay", true);
-        open(media);
+        launchFile(media, null, false);
         resumeAt = 0;
         resumeRate = 1f;
         autoplay = true;
@@ -640,6 +643,7 @@ public class Main extends Activity {
       }
       if (page == 0 && hidden == homeIndex.hidden) {
         refreshStorage();
+        refreshRecent();
         homeIndex.request(this);
       } else if (page == 1 && listView != null) {
         checkFolderOnReturn();
@@ -950,10 +954,6 @@ public class Main extends Activity {
     }
     hideKeyboard();
     selected.clear();
-    if (n != 4) {
-      albumDir = null;
-      showClutterAlbums = false;
-    }
     page = n;
     scrollAt = 0;
     scrollY = 0;
@@ -1018,7 +1018,7 @@ public class Main extends Activity {
   }
 
   void refresh() {
-    if (page == 4) homeIndex.invalidate();
+    if (page == 4 && category >= 0) homeIndex.invalidate();
     if (listView != null) {
       scrollAt = listView.getFirstVisiblePosition();
       scrollY = listView.getChildCount() > 0 ? listView.getChildAt(0).getTop() : 0;
@@ -1302,6 +1302,7 @@ public class Main extends Activity {
       buildSelectionBar();
       refreshStorage();
       updateCells(homeRecent);
+      refreshRecent();
       homeStars.removeAllViews();
       layout.starred(homeStars);
       if (homeIndex.result != null) bindHome(homeIndex.result);
@@ -1456,6 +1457,7 @@ public class Main extends Activity {
     layout.starred(homeStars);
     homeRecent = add(recent, col());
     layout.mount(body, parts);
+    refreshRecent();
     homeRecent.setBackground(shape(panel, 24));
     if (homeIndex.result != null) bindHome(homeIndex.result);
   }
@@ -1476,23 +1478,42 @@ public class Main extends Activity {
       if (prior == null || prior.counts[i] != n)
         homeCounts[i].setText(n + (n == 1 ? " file" : " files"));
     }
-    if (homeRecent.getParent() == null
-        || ((View) homeRecent.getParent()).getParent() == null
-        || data.sameRows(prior) && homeRecent.getChildCount() > 0) return;
-    homeRecent.removeAllViews();
-    if (data.limited)
-      add(homeRecent, label("Showing readable files from a partial scan.", 13, sub, false))
-          .setPadding(dp(16), dp(12), dp(16), 0);
-    if (data.recent.isEmpty())
-      pad(
-          add(
-              homeRecent,
-              label("Import files or open a storage location to get started.", 15, sub, false)),
-          18,
-          18);
-    for (HomeIndex.Entry entry : data.recent.subList(0, Math.min(recentLimit, data.recent.size())))
-      add(homeRecent, new FileCell(this, false, false).bind(entry.file, entry));
-    if (prior == null && homeRecent.isAttachedToWindow()) Motion.fade(homeRecent);
+  }
+
+  private void refreshRecent() {
+    int request = ++recentRequest;
+    if (homeRecent == null || homeRecent.getParent() == null || selecting || !all) return;
+    List<File> roots = volumes.roots();
+    boolean show = hidden;
+    int limit = recentLimit;
+    scan.execute(() -> {
+      List<HomeIndex.Entry> rows = history.read(roots, show, limit);
+      ui.post(() -> {
+        if (request != recentRequest || isDestroyed() || page != 0 || selecting || homeRecent == null)
+          return;
+        if (rows.size() == homeRecent.getChildCount() && !rows.isEmpty()) {
+          boolean same = true;
+          for (int i = 0; i < rows.size(); i++) {
+            View child = homeRecent.getChildAt(i);
+            if (!(child instanceof FileCell) || !rows.get(i).matches(((FileCell) child).recentEntry)) {
+              same = false;
+              break;
+            }
+          }
+          if (same) return;
+        }
+        boolean firstRows = homeRecent.getChildCount() == 0;
+        homeRecent.removeAllViews();
+        if (rows.isEmpty())
+          pad(add(homeRecent, label("Files you open in Lilac will appear here.", 15, sub, false)), 18, 18);
+        for (HomeIndex.Entry entry : rows) {
+          FileCell cell = new FileCell(this, false, false);
+          cell.recentEntry = entry;
+          add(homeRecent, cell.bind(entry.file, entry));
+        }
+        if (firstRows && homeRecent.isAttachedToWindow()) Motion.fade(homeRecent);
+      });
+    });
   }
 
   boolean walk(File start, boolean show, List<File> out, String text, int kind, int[] count) {
@@ -1755,7 +1776,7 @@ public class Main extends Activity {
                 grid ? ic_view_list : ic_grid_view,
                 grid ? "List view" : "Grid view",
                 this::changeLayout);
-        if (mediaCategory()) addCategoryFolderToggle(actions);
+        if (folderCategory()) addCategoryFolderToggle(actions);
       }
       if (page == 1) {
         button(
@@ -1793,7 +1814,7 @@ public class Main extends Activity {
           page == 3
               ? "Empty bin"
               : page == 4 && category < 0
-                  ? "Newest first"
+                  ? "Last opened"
                   : SORT[sort] + (groupBy > 0 ? " · " + SearchControls.GROUPS[groupBy] : "");
       LinearLayout sortSlot = put(tools, row(), 0, WRAP, 1);
       gap(tools, 6);
@@ -1813,7 +1834,7 @@ public class Main extends Activity {
       pad(sortButton, 14, 8);
       sortButton.setContentDescription(txt);
       LinearLayout views = actionGroup(tools);
-      if (mediaCategory()) addCategoryFolderToggle(views);
+      if (folderCategory()) addCategoryFolderToggle(views);
       layoutToggle =
           button(
               views,
@@ -2026,6 +2047,10 @@ public class Main extends Activity {
   }
 
   void emptyList(int p, boolean truncated) {
+    if (p == 4 && category < 0) {
+      message(ic_history, "No recent files", "Files you open in Lilac will appear here.");
+      return;
+    }
     message(
         p == 2 ? ic_star : p == 3 ? ic_delete : p == 5 ? ic_search : ic_folder_open,
         p == 2
@@ -2301,7 +2326,9 @@ public class Main extends Activity {
     boolean byTag = p == 5 && q.startsWith("tag:");
     boolean externalSearch = p == 5 && !scope.toPath().startsWith(root.toPath());
     if (p == 5 && !byTag && !externalSearch) homeIndex.request(this);
-    HomeIndex.Result snapshot = p == 4 ? homeIndex.current(this) : homeIndex.searchable;
+    boolean recentOnly = p == 4 && k < 0;
+    List<File> recentRoots = recentOnly ? volumes.roots() : null;
+    HomeIndex.Result snapshot = p == 4 && !recentOnly ? homeIndex.current(this) : homeIndex.searchable;
     if (p == 5 && !byTag && !externalSearch && snapshot == null) return;
     if (p == 3) BinCleanup.check(this);
     ExecutorService loader = p == 3 ? writes : scan;
@@ -2330,12 +2357,15 @@ public class Main extends Activity {
                   }
                 } else if (p == 3) {
                   data.addAll(binItems());
+                } else if (recentOnly) {
+                  for (HomeIndex.Entry item : history.read(recentRoots, show, Integer.MAX_VALUE))
+                    data.add(item.file);
                 } else if (p == 4 && snapshot == null)
                   limited = walk(base, show, data, "", k, null, true);
                 if (Thread.currentThread().isInterrupted()) return;
                 Map<File, Long> meta = new HashMap<>();
                 Set<File> dirs = new HashSet<>();
-                if (p == 4 && snapshot != null) {
+                if (p == 4 && !recentOnly && snapshot != null) {
                   snapshot.index.search(
                       base,
                       base,
@@ -2370,7 +2400,7 @@ public class Main extends Activity {
                         dirs, mode % 4);
                     limited = local.limited;
                   }
-                } else
+                } else if (!recentOnly)
                   for (File f : data) {
                     if (Thread.currentThread().isInterrupted()) return;
                     if (f.isDirectory()) dirs.add(f);
@@ -2396,7 +2426,7 @@ public class Main extends Activity {
                             ? Comparator.comparing(Disk::ext)
                             : Comparator.<File>comparingLong(meta::get).reversed();
                 if (mode >= 4) order = order.reversed();
-                data.sort(
+                if (!recentOnly) data.sort(
                     Comparator.<File>comparingInt(
                             f -> SearchControls.groupBucket(f, dirs.contains(f), groupBy, nowMs))
                         .thenComparing(order)
@@ -2498,12 +2528,12 @@ public class Main extends Activity {
     return page == 4 && (category == 0 || category == 1);
   }
 
-  boolean mediaCategory() {
-    return page == 4 && (category == 0 || category == 1 || category == 2);
+  boolean folderCategory() {
+    return page == 4 && category >= 0 && category <= 4;
   }
 
   boolean categoryFolders() {
-    return mediaCategory() && prefs.getBoolean("catFolders:" + category, true);
+    return folderCategory() && prefs.getBoolean("catFolders:" + category, true);
   }
 
   void openAlbum(File folder) {
@@ -2805,6 +2835,7 @@ public class Main extends Activity {
     if (page == 0) {
       updateCells(homeRecent);
       if (!active && homeIndex.result != null) bindHome(homeIndex.result);
+      if (!active) refreshRecent();
     }
     updateCells(listView);
     updateCells(navx.second);
@@ -3450,7 +3481,7 @@ public class Main extends Activity {
 
   void sorting() {
     if (page == 4 && category < 0) {
-      toast("Recent files are always sorted by date");
+      toast("Recent files are sorted by when you opened them");
       return;
     }
     LinearLayout l = sheet("Sort & group");
@@ -4579,6 +4610,8 @@ public class Main extends Activity {
       return;
     }
     if (!removed.isEmpty()) {
+      history.forget(removed);
+      ++recentRequest;
       homeIndex.invalidate();
       Set<String> starred = stars();
       if (starred.removeIf(path -> Deletion.contains(removed, new File(path))))
@@ -4594,6 +4627,7 @@ public class Main extends Activity {
             homeRecent.removeViewAt(i);
         }
       if (page == 0 && all && homeStars != null) {
+        refreshRecent();
         homeStars.removeAllViews();
         new HomeLayout(this).starred(homeStars);
         homeIndex.request(this);
@@ -4850,12 +4884,20 @@ public class Main extends Activity {
   }
 
   void open(File f, ImageView source) {
+    launchFile(f, source, true);
+  }
+
+  private void launchFile(File f, ImageView source, boolean userOpened) {
     try {
       if (f == null) {
         toast("File unavailable");
         return;
       }
       if (!Viewers.route(this, f)) openBuiltIn(f, source);
+      if (userOpened && !(this instanceof AttachmentPlayer) && valid(f) && f.isFile() && f.canRead()) {
+        history.opened(f);
+        if (page == 0) refreshRecent();
+      }
     } catch (RuntimeException e) {
       toast("Couldn’t open this file. Check access or try another app.");
     }

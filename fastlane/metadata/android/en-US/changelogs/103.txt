@@ -1,0 +1,2 @@
+- Recent files now shows only files you open in Lilac, most recent first. History starts empty after this update. Background downloads and app activity no longer fill the list.
+- Documents and Archives now group files by folder by default. Nested folders show their parent and file count. Tap the folder icon to switch to a flat list. Lilac remembers your choice for each category.

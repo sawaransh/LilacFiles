@@ -226,6 +226,8 @@ final class FileCell extends LinearLayout {
     };
   }
 
+  HomeIndex.Entry recentEntry;
+
   FileCell bind(File f) {
     return bind(f, null);
   }

@@ -708,7 +708,7 @@ final class VideoTransform {
     }
   }
 
-  private void chroma1to1(
+  void chroma1to1(
       ByteBuffer u,
       ByteBuffer v,
       ByteBuffer outU,

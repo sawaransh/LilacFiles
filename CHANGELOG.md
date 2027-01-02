@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.1.2](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.2) · 2027-01-02
+
+- Recent files now shows only files you open in Lilac, most recent first. History starts empty after this update. Background downloads and app activity no longer fill the list.
+- Documents and Archives now group files by folder by default. Nested folders show their parent and file count. Tap the folder icon to switch to a flat list. Lilac remembers your choice for each category.
+
 ## [3.1.1](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.1) · 2027-01-01
 
 - **Universal background thumbnails:** Preview thumbnails now load and cache asynchronously across Browse (list, grid and dual-pane), Home, Categories, Search, Content & Date Search, Bin and Secure — covering images (including RAW/TIFF/PSD/ICO), videos, audio cover art, PDF first pages, APKs and split-APK bundles, SVG/SVGZ vectors, EPUB/CBZ covers, Office/OpenDocument files, CSV/TSV sheets, and text/code files, with clean type-icon fallbacks.

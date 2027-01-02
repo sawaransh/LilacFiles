@@ -15,7 +15,7 @@ import java.io.File;
 import java.util.*;
 
 /**
- * Renders category media (Images, Videos, Audio) grouped by parent folder.
+ * Renders media, documents and archives grouped by parent folder.
  * - List view: standard folder rows + inline expandable "Other & app folders" row.
  * - Grid view (Images/Videos): gallery-style album cards + inline expandable stack card.
  * Separates WhatsApp clutter, .thumbnails, .statuses, Sent/Private, Stickers, Backup, and
@@ -273,6 +273,8 @@ final class AlbumRows extends BaseAdapter {
   private String countLabel(int n) {
     if (category == 0) return n == 1 ? "1 photo" : n + " photos";
     if (category == 1) return n == 1 ? "1 video" : n + " videos";
+    if (category == 3) return n == 1 ? "1 document" : n + " documents";
+    if (category == 4) return n == 1 ? "1 archive" : n + " archives";
     return n == 1 ? "1 track" : n + " tracks";
   }
 
@@ -583,6 +585,14 @@ final class AlbumRows extends BaseAdapter {
     return card;
   }
 
+  private String folderDetail(Album album) {
+    String count = countLabel(album.count);
+    File parent = album.folder.getParentFile();
+    if (category < 3 || parent == null || album.folder.equals(m.root) || parent.equals(m.root))
+      return count;
+    return count + " · " + parent.getName();
+  }
+
   private View folderTile(Album album, View old) {
     LinearLayout card;
     ImageView icon;
@@ -615,8 +625,8 @@ final class AlbumRows extends BaseAdapter {
     int style = m.prefs.getInt("style:" + album.folder, 0);
     m.organize.styleImage(icon, style, true);
     name.setText(m.title(album.folder));
-    count.setText(countLabel(album.count));
-    card.setContentDescription(m.title(album.folder) + ", " + countLabel(album.count));
+    count.setText(folderDetail(album));
+    card.setContentDescription(m.title(album.folder) + ", " + folderDetail(album));
     card.setOnClickListener(v -> m.openAlbum(album.folder));
     Motion.press(card, .97f);
     return card;
@@ -655,8 +665,8 @@ final class AlbumRows extends BaseAdapter {
     int style = m.prefs.getInt("style:" + album.folder, 0);
     m.organize.styleImage(icon, style, true);
     name.setText(m.title(album.folder));
-    detail.setText(countLabel(album.count));
-    row.setContentDescription(m.title(album.folder) + ", " + countLabel(album.count));
+    detail.setText(folderDetail(album));
+    row.setContentDescription(m.title(album.folder) + ", " + folderDetail(album));
     row.setOnClickListener(v -> m.openAlbum(album.folder));
     Motion.press(row, .985f);
     return row;
