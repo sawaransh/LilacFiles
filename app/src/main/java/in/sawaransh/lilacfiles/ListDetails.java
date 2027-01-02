@@ -12,7 +12,7 @@ import java.io.File;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** List-only preferences, shared between folders and categories. */
+/** List and grid preferences, shared between folders and categories. */
 final class ListDetails {
   private static final String DEFAULT = "Size,Modified,Tags";
   private static final String[] BASIC = {"Size","Modified","Time","Type","Folder","Tags"};
@@ -27,6 +27,14 @@ final class ListDetails {
   private final ThreadPoolExecutor worker = new ThreadPoolExecutor(0,1,10,TimeUnit.SECONDS,
       new ArrayBlockingQueue<>(64),new ThreadPoolExecutor.DiscardOldestPolicy());
 
+  private final ThreadPoolExecutor folders = new ThreadPoolExecutor(0,1,10,TimeUnit.SECONDS,
+      new ArrayBlockingQueue<>(128),new ThreadPoolExecutor.DiscardOldestPolicy());
+
+  void invalidateFolders() {
+    version++;
+    cache.evictAll();
+  }
+
   ListDetails(Main m) {
     this.m = m;
     enabled = m.prefs.getBoolean("listDetailsEnabled",false);
@@ -39,15 +47,19 @@ final class ListDetails {
 
   void close() {
     worker.shutdownNow();
+    folders.shutdownNow();
     cache.evictAll();
   }
 
   void tint() {
     if (m.detailButton == null) return;
-    boolean active = enabled && !m.grid;
+    boolean active = enabled;
+    String label = m.grid ? "Grid details" : "List details";
+    m.detailButton.setContentDescription(label);
+    m.detailButton.setTooltipText(label);
     m.detailButton.setSelected(active);
     m.detailButton.setColorFilter(active ? m.accent : m.fg);
-    m.detailButton.setStateDescription(!enabled ? "Off" : m.grid ? "On in list view" : "On");
+    m.detailButton.setStateDescription(enabled ? "On" : "Off");
   }
 
   private void configure() {
@@ -69,15 +81,23 @@ final class ListDetails {
 
   private void refresh(GridView list) {
     if (list == null) return;
+    if (list.getAdapter() instanceof AlbumRows) {
+      ((AlbumRows) list.getAdapter()).notifyDataSetChanged();
+      return;
+    }
     for (int i = 0; i < list.getChildCount(); i++) {
       View child = list.getChildAt(i);
-      if (child instanceof FileCell && !((FileCell) child).tile) ((FileCell) child).updateMetadata();
+      if (child instanceof FileCell) ((FileCell) child).updateMetadata();
     }
   }
 
   boolean active(FileCell cell) {
-    return enabled && !cell.tile && m.page != 0;
+    return enabled && m.page != 0;
   }
+
+  boolean showSize() { return enabled && fields.contains("Size"); }
+
+  int tileLines() { return Math.min(2, fields.size()); }
 
   boolean showTags() { return fields.contains("Tags"); }
 
@@ -87,9 +107,11 @@ final class ListDetails {
     for (String key : fields) {
       String value = null;
       switch (key) {
-        case "Size": value = folder ? "Folder" : m.size(length); break;
+        case "Size":
+          value = folder && length < 0 ? (length == -1 ? "…" : "Unavailable") : m.size(length);
+          break;
         case "Type":
-          value = folder ? (fields.contains("Size") ? null : "Folder")
+          value = folder ? "Folder"
               : Disk.ext(f).toUpperCase(Locale.ROOT);
           break;
         case "Modified":
@@ -118,19 +140,26 @@ final class ListDetails {
     boolean dimensions = fields.contains("Dimensions"), tracks = readTracks, metadata = readTags;
     boolean read = embedded && !folder && !cell.secure && (kind == 0 ? dimensions || metadata
         : kind == 1 || kind == 2 || (metadata && (kind == 3 || kind == 4)));
-    String key = read ? f.getPath() + ":" + time + ":" + length + ":" + tags : null;
+    boolean measure = folder && showSize();
+    String key = read || measure ? f.getPath() + ":" + time + ":" + length + ":" + tags
+        + (measure ? ":" + m.epoch : "") : null;
     String ready = read ? cache.get(key) : null;
-    cell.customLine(ready != null ? ready : format(f,folder,time,length,tags,null));
-    if (!read || ready != null) return;
+    cell.customLine(ready != null ? ready : format(f,folder,time,measure ? -1 : length,tags,null));
+    if (key == null || ready != null) return;
     int revision = version;
     cell.loadDetails = () -> {
       if (!cell.isAttachedToWindow() || version != revision || m.isDestroyed()) return;
-      cell.detailJob = worker.submit(() -> {
-        FileMetadata data = FileMetadata.read(f,dimensions,tracks,metadata,false);
+      ThreadPoolExecutor queue = measure ? folders : worker;
+      queue.purge();
+      cell.detailJob = queue.submit(() -> {
+        SelectionDetails.Total total = measure
+            ? new SelectionDetails(Collections.singletonList(f),null).measure() : null;
+        FileMetadata data = read ? FileMetadata.read(f,dimensions,tracks,metadata,false) : null;
         if (Thread.currentThread().isInterrupted()) return;
         m.ui.post(() -> {
           if (m.isDestroyed() || version != revision) return;
-          String text = format(f,false,time,length,tags,data);
+          long bytes = total == null ? length : total.skipped > 0 ? -2 : total.bytes;
+          String text = format(f,folder,time,bytes,tags,data);
           cache.put(key,text);
           if (cell.isAttachedToWindow() && f.equals(cell.file) && key.equals(cell.detailKey)) {
             cell.customLine(text);
@@ -144,7 +173,9 @@ final class ListDetails {
   }
 
   void show() {
-    LinearLayout box = m.sheet("List details");
+    boolean grid = m.grid;
+    LinearLayout box = m.sheet(grid ? "Grid details" : "List details");
+    FileInformation.hideScrollIndicator(box);
     LinearLayout toggle = m.add(box,m.row());
     m.pad(toggle,16,10);
     m.put(toggle,m.label("Custom details",16,m.fg,true),0,WRAP,1);
@@ -157,16 +188,15 @@ final class ListDetails {
     m.touch(toggle,m.raised,22,sw::toggle);
     m.gap(box,10);
     LinearLayout sample = m.add(box,m.row());
-    sample.setBackground(m.shape(m.raised,22));
-    m.pad(sample,14,14);
-    m.put(sample,m.icon(ic_article_fill,m.accent),36,36,0);
-    m.gap(sample,12);
-    LinearLayout labels = m.put(sample,m.col(),0,WRAP,1);
-    m.add(labels,m.one("Morning light.mp4",16,m.fg,true));
-    TextView example = m.add(labels,m.label("",12,m.sub,false));
-    example.setMaxLines(3);
-    example.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    m.hint(box,"List view only. Tap fields in the order you want them shown.");
+    sample.setGravity(Gravity.CENTER);
+    TextView example = preview(sample,grid,false);
+    TextView directory = null;
+    if (grid) {
+      m.gap(sample,8);
+      directory = preview(sample,true,true);
+    }
+    final TextView folderExample = directory;
+    m.hint(box,"Tap fields in display order. Applies to lists and grids.");
     LinearLayout choices = m.add(box,m.col());
     Map<String,LinearLayout> buttons = new LinkedHashMap<>();
     group(choices,buttons,"File",BASIC);
@@ -183,9 +213,16 @@ final class ListDetails {
         for (int i = 0; i < names.length; i++) demo.tags.put(TAGS[i],names[i]);
         demo.camera.put("Model","Pixel");
         String line = enabled ? format(new File(m.root,"Movies/Morning light.mp4"),false,
-            System.currentTimeMillis(),12400000,"#Travel",demo) : "12.4 MB   ·   Jan 12";
+            System.currentTimeMillis(),12400000,"#Travel",demo) : grid ? "12.4 MB" : "12.4 MB   ·   Jan 12";
+        if (grid) {
+          folderExample.setText(enabled ? format(new File(m.root,"Movies/Trips"),true,
+              System.currentTimeMillis(),82000000,"",null) : "Folder");
+          folderExample.setVisibility(enabled && fields.isEmpty() ? View.GONE : View.VISIBLE);
+          example.setLines(enabled ? Math.max(1,tileLines()) : 1);
+          folderExample.setLines(enabled ? Math.max(1,tileLines()) : 1);
+        }
         example.setText(line);
-        example.setVisibility(line.isEmpty() ? View.GONE : View.VISIBLE);
+        example.setVisibility(line.isEmpty() && (!grid || fields.isEmpty()) ? View.GONE : View.VISIBLE);
         List<String> order = new ArrayList<>(fields);
         for (Map.Entry<String,LinearLayout> entry : buttons.entrySet()) {
           String field = entry.getKey();
@@ -203,7 +240,7 @@ final class ListDetails {
             if (!fields.remove(field)) fields.add(field);
             save();
             draw();
-            Motion.fade(example);
+            Motion.fade(sample);
           });
         }
       }
@@ -219,14 +256,14 @@ final class ListDetails {
       save();
       editor.draw();
       if (on) Motion.enter(choices,0,m.dp(8));
-      Motion.fade(example);
+      Motion.fade(sample);
     });
     m.optionRow(choices,ic_refresh,"Reset fields",() -> {
       fields.clear();
       Collections.addAll(fields,DEFAULT.split(","));
       save();
       editor.draw();
-      Motion.fade(example);
+      Motion.fade(sample);
     });
     if (m.page == 1 && (m.dock == null || !Dock.contains(m.dock.ids,14)))
       m.option(box,ic_folder_open,"Folder options",m::options);
@@ -234,6 +271,27 @@ final class ListDetails {
     editor.draw();
   }
 
+
+  private TextView preview(LinearLayout host, boolean tile, boolean folder) {
+    LinearLayout card = m.put(host,tile ? m.col() : m.row(),0,WRAP,1);
+    card.setGravity(Gravity.CENTER);
+    card.setBackground(m.shape(m.raised,tile ? 22 : 16));
+    m.pad(card, tile ? 8 : 14, 12);
+    m.put(card,m.icon(folder ? ic_folder_fill : m.symbols[1],m.accent),tile ? 48 : 36,tile ? 48 : 36,0);
+    m.gap(card,tile ? 6 : 12);
+    LinearLayout labels = tile ? m.add(card,m.col()) : m.put(card,m.col(),0,WRAP,1);
+    TextView title = m.add(labels,m.one(folder ? "Trips" : "Morning light.mp4",tile ? 13 : 16,m.fg,true));
+    m.gap(labels,4);
+    TextView example = m.add(labels,m.label("",12,m.sub,false));
+    example.setMaxLines(tile ? 2 : 3);
+    example.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    if (tile) {
+      title.setGravity(Gravity.CENTER);
+      title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+      example.setGravity(Gravity.CENTER);
+    }
+    return example;
+  }
 
   private void group(LinearLayout parent, Map<String,LinearLayout> buttons, String title, String[] keys) {
     m.gap(parent,10);

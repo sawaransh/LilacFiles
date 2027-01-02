@@ -1,0 +1,3 @@
+- See the size of one item or the total for a selection, with smoother transitions as you add or remove files.
+- Customize both list rows and grid tiles with live previews. Enable Size to see folder totals. Category folders count only matching files.
+- Dual panel now sits between Layout and Refresh. Details and file information panels keep scrolling without the grey scrollbar.

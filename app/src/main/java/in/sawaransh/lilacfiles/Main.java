@@ -1790,12 +1790,9 @@ public class Main extends Activity {
                 this::changeLayout);
         if (folderCategory()) addCategoryFolderToggle(actions);
       }
-      if (page == 1) {
-        button(
-            actions,
-            navx.dual() ? ic_close_fullscreen : ic_vertical_split,
-            "Dual panel",
-            navx::dualToggle);
+      if (page == 1 && side.shortWindow()) {
+        dualButton(actions);
+        button(actions, ic_refresh, "Refresh", this::refreshFiles);
       }
       if (page == 3) button(actions, ic_settings, "Settings", this::settings);
       else if (page == 1 || page == 4) {
@@ -1850,18 +1847,19 @@ public class Main extends Activity {
       sortButton.setContentDescription(txt);
       LinearLayout views = actionGroup(tools);
       if (folderCategory()) addCategoryFolderToggle(views);
-      layoutToggle =
-          button(
-              views,
-              grid ? ic_view_list : ic_grid_view,
-              grid ? "List view" : "Grid view",
-              this::changeLayout);
       if (page == 1 && !navx.pref("pullHidden", true)) {
         ImageView reveal =
             button(views, hidden ? ic_visibility : ic_visibility_off, "Hidden files", navx::hidden);
         reveal.setSelected(hidden);
         reveal.setColorFilter(hidden ? accent : fg);
       }
+      layoutToggle =
+          button(
+              views,
+              grid ? ic_view_list : ic_grid_view,
+              grid ? "List view" : "Grid view",
+              this::changeLayout);
+      if (page == 1) dualButton(views);
       button(views, ic_refresh, "Refresh", this::refreshFiles);
     }
     if (showTabs && tabs.size() > 1) navx.bars();
@@ -2159,6 +2157,7 @@ public class Main extends Activity {
   }
 
   void refreshFiles() {
+    listDetails.invalidateFolders();
     if (page != 1 || listView == null || !valid(dir) || !dir.isDirectory()) {
       refresh();
       return;
@@ -2342,6 +2341,8 @@ public class Main extends Activity {
     boolean externalSearch = p == 5 && !scope.toPath().startsWith(root.toPath());
     if (p == 5 && !byTag && !externalSearch) homeIndex.request(this);
     boolean recentOnly = p == 4 && k < 0;
+    boolean groupAsFolders = p == 4 && categoryFolders() && albumDir == null;
+    Map<File,Long> folderBytes = groupAsFolders ? new HashMap<>() : null;
     List<File> recentRoots = recentOnly ? volumes.roots() : null;
     HomeIndex.Result snapshot = p == 4 && !recentOnly ? homeIndex.current(this) : homeIndex.searchable;
     if (p == 5 && !byTag && !externalSearch && snapshot == null) return;
@@ -2393,7 +2394,7 @@ public class Main extends Activity {
                       data,
                       meta,
                       dirs,
-                      mode % 4);
+                      mode % 4, folderBytes);
                 } else if (p == 5) {
                   if (byTag) {
                     File origin = externalSearch ? scope : base;
@@ -2418,6 +2419,17 @@ public class Main extends Activity {
                 } else if (!recentOnly)
                   for (File f : data) {
                     if (Thread.currentThread().isInterrupted()) return;
+                    if (groupAsFolders) {
+                      try {
+                        java.nio.file.attribute.BasicFileAttributes attrs = Files.readAttributes(
+                            f.toPath(), java.nio.file.attribute.BasicFileAttributes.class);
+                        folderBytes.merge(f.getParentFile(),attrs.size(),Long::sum);
+                        meta.put(f,mode % 4 == 2 ? attrs.size() : attrs.lastModifiedTime().toMillis());
+                      } catch (IOException | SecurityException missing) {
+                        meta.put(f,0L);
+                      }
+                      continue;
+                    }
                     if (f.isDirectory()) dirs.add(f);
                     if (mode % 4 == 1 || mode % 4 == 2)
                       meta.put(
@@ -2449,10 +2461,18 @@ public class Main extends Activity {
                         .thenComparing(File::getPath));
                 List<File> folders = needTree ? new ArrayList<>(dirs) : null;
                 if (needTree) folders.sort(name);
-                boolean groupAsFolders = p == 4 && categoryFolders() && albumDir == null;
+                int indexed = data.size();
                 boolean insideAlbum = p == 4 && albumDir != null;
                 if (p == 4 && !show && (groupAsFolders || insideAlbum)) {
                   AlbumRows.appendKnownDotClutter(base, k, data, meta);
+                }
+                if (groupAsFolders) {
+                  // Only unindexed files require a separate size lookup.
+                  for (int i = indexed; i < data.size(); i++) {
+                    if (Thread.currentThread().isInterrupted()) return;
+                    File item = data.get(i);
+                    folderBytes.merge(item.getParentFile(), item.length(), Long::sum);
+                  }
                 }
                 File targetAlbum = albumDir;
                 if (insideAlbum) {
@@ -2497,7 +2517,7 @@ public class Main extends Activity {
                       dockMotion.watch(g);
                       g.setSelector(new ColorDrawable(0));
                       if (groupAsFolders) {
-                        g.setAdapter(new AlbumRows(this, grouped.main, grouped.clutter, k));
+                        g.setAdapter(new AlbumRows(this, grouped.main, grouped.clutter, k, folderBytes));
                       } else {
                         g.setAdapter(new FileRows(this, data, false, folderStamp));
                         if (reveal != null) {
@@ -2615,6 +2635,11 @@ public class Main extends Activity {
     g.setHorizontalSpacing(dp(insideGalleryAlbum ? 3 : albumMode ? 9 : gallery() ? 4 : 7));
     g.setVerticalSpacing(
         dp(grid ? (insideGalleryAlbum ? 3 : albumMode ? 9 : gallery() ? 4 : 7) : 4));
+  }
+
+  private void dualButton(LinearLayout actions) {
+    button(actions, navx.dual() ? ic_close_fullscreen : ic_vertical_split,
+        "Dual panel", navx::dualToggle);
   }
 
   void changeLayout() {
@@ -4590,6 +4615,7 @@ public class Main extends Activity {
       return;
     }
     if (!removed.isEmpty()) {
+      listDetails.invalidateFolders();
       history.forget(removed);
       ++recentRequest;
       homeIndex.invalidate();

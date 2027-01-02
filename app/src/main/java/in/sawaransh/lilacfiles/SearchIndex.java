@@ -93,6 +93,12 @@ final class SearchIndex {
       Map<File, Long> meta,
       Set<File> dirs,
       int mode) {
+    search(root,scope,recursive,query,types,min,days,preset,out,meta,dirs,mode,null);
+  }
+
+  void search(File root, File scope, boolean recursive, String query, int types, long min,
+      int days, int preset, List<File> out, Map<File,Long> meta, Set<File> dirs,
+      int mode, Map<File,Long> folderBytes) {
     String prefix =
         root.equals(scope) ? "" : scope.getPath().substring(root.getPath().length() + 1) + "/";
     // Tag queries already supply a list of matching paths, including folders.
@@ -123,6 +129,7 @@ final class SearchIndex {
       File f = new File(root, i.path);
       out.add(f);
       if (i.kind < 0) dirs.add(f);
+      else if (folderBytes != null) folderBytes.merge(f.getParentFile(),i.size,Long::sum);
       if (mode == 1 || mode == 2) meta.put(f, mode == 1 ? i.time : i.size);
     }
   }

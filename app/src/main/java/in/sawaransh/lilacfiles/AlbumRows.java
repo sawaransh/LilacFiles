@@ -163,12 +163,19 @@ final class AlbumRows extends BaseAdapter {
   final List<Album> visible = new ArrayList<>();
   final int category;
   final boolean hasToggle;
+  final Map<File,Long> folderBytes;
 
   AlbumRows(Main m, List<Album> albums, int category) {
     this(m, albums, Collections.emptyList(), category);
   }
 
   AlbumRows(Main m, List<Album> mainAlbums, List<Album> clutterAlbums, int category) {
+    this(m,mainAlbums,clutterAlbums,category,Collections.emptyMap());
+  }
+
+  AlbumRows(Main m, List<Album> mainAlbums, List<Album> clutterAlbums, int category,
+      Map<File,Long> folderBytes) {
+    this.folderBytes = folderBytes;
     this.m = m;
     this.mainAlbums = mainAlbums;
     this.clutterAlbums = clutterAlbums;
@@ -551,8 +558,8 @@ final class AlbumRows extends BaseAdapter {
 
     card.setTag(album.folder); // Key used by GridMotion.capture/reflow
     name.setText(m.title(album.folder));
-    count.setText(countLabel(album.count));
-    card.setContentDescription(m.title(album.folder) + ", " + countLabel(album.count));
+    count.setText(albumSummary(album));
+    card.setContentDescription(m.title(album.folder) + ", " + albumSummary(album));
     card.setOnClickListener(v -> m.openAlbum(album.folder));
     Motion.press(card, .97f);
 
@@ -585,8 +592,14 @@ final class AlbumRows extends BaseAdapter {
     return card;
   }
 
-  private String folderDetail(Album album) {
+  private String albumSummary(Album album) {
+    Long bytes = folderBytes.get(album.folder);
     String count = countLabel(album.count);
+    return m.listDetails.showSize() && bytes != null ? m.size(bytes) + " · " + count : count;
+  }
+
+  private String folderDetail(Album album) {
+    String count = albumSummary(album);
     File parent = album.folder.getParentFile();
     if (category < 3 || parent == null || album.folder.equals(m.root) || parent.equals(m.root))
       return count;

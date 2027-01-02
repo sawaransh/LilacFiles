@@ -348,6 +348,10 @@ final class FileCell extends LinearLayout {
     stopDetails();
     if (m.listDetails.active(this)) {
       custom = true;
+      if (tile) {
+        desc.setVisibility(VISIBLE);
+        iconGap.setVisibility(VISIBLE);
+      }
       String tagText = tags.isEmpty() ? "" : "#" + String.join("  #", tags);
       detail.setTextColor(tags.isEmpty() || !m.listDetails.showTags() ? m.sub : m.accent);
       m.listDetails.bind(this, folder, previewModified, previewLength, tagText);
@@ -355,6 +359,10 @@ final class FileCell extends LinearLayout {
     }
     if (custom) {
       custom = false;
+      if (galleryGrid) {
+        desc.setVisibility(GONE);
+        iconGap.setVisibility(GONE);
+      }
       detail.setSingleLine(true);
       detail.setHorizontallyScrolling(false);
       detail.setEllipsize(m.page == 5 ? TextUtils.TruncateAt.MIDDLE : TextUtils.TruncateAt.END);
@@ -370,10 +378,12 @@ final class FileCell extends LinearLayout {
 
   void customLine(String line) {
     detail.setSingleLine(false);
-    detail.setMaxLines(3);
+    int lines = m.listDetails.tileLines();
+    if (tile) detail.setLines(Math.max(1,lines));
+    else detail.setMaxLines(3);
     detail.setEllipsize(TextUtils.TruncateAt.END);
     detail.setText(line);
-    detailGap.setVisibility(line.isEmpty() ? GONE : VISIBLE);
+    detailGap.setVisibility((tile ? lines == 0 : line.isEmpty()) ? GONE : VISIBLE);
     detail.setVisibility(detailGap.getVisibility());
   }
 
@@ -542,8 +552,8 @@ final class FileCell extends LinearLayout {
     cornerBR = br;
     cornerBL = bl;
     if (insideAlbum) {
-      desc.setVisibility(GONE);
-      iconGap.setVisibility(GONE);
+      desc.setVisibility(custom ? VISIBLE : GONE);
+      iconGap.setVisibility(desc.getVisibility());
       surface.setCornerRadius(0);
       rippleMask.setCornerRadius(0);
       if (!checked) imageRadiusPx = 0f;

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.1.5](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.5) · 2027-01-02
+
+- See the size of one item or the total for a selection, with smoother transitions as you add or remove files.
+- Customize both list rows and grid tiles with live previews. Enable Size to see folder totals. Category folders count only matching files.
+- Dual panel now sits between Layout and Refresh. Details and file information panels keep scrolling without the grey scrollbar.
+
 ## [3.1.4](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.4) · 2027-01-02
 
 - Tap the info icon in folders or categories to customize list rows. Pick fields in display order and preview the result. Turn custom details off to restore the original layout. Grid cards stay unchanged.

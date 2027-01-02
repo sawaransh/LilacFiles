@@ -16,7 +16,7 @@ final class SelectionSize {
   private final Runnable pending = this::pending;
 
   private void pending() {
-    m.selectionBytes.setText("Calculating…");
+    reveal("Calculating…");
   }
 
   SelectionSize(Main m) {
@@ -36,16 +36,39 @@ final class SelectionSize {
     TextView label = m.selectionBytes;
     if (label == null) return;
     label.animate().cancel();
-    if (!m.selecting || m.selected.size() < 2) {
+    if (!m.selecting || m.selected.isEmpty()) {
+      label.setText("");
       label.setVisibility(View.GONE);
       return;
     }
-    label.setText("");
-    label.setAlpha(1);
-    m.ui.postDelayed(pending, 280);
+    boolean entering = label.getVisibility() != View.VISIBLE;
     label.setVisibility(View.VISIBLE);
+    if (!Motion.enabled()) {
+      label.setText("");
+    } else if (entering) {
+      label.setAlpha(0f);
+      label.setTranslationY(m.dp(4));
+    } else {
+      label.animate().alpha(0f).translationY(-m.dp(3)).setDuration(80)
+          .setInterpolator(Motion.EASE).start();
+    }
+    m.ui.postDelayed(pending, 280);
     // Coalesce range drags before copying a potentially very large selection.
-    m.ui.postDelayed(start, 90);
+    m.ui.postDelayed(start, entering ? 24 : 90);
+  }
+
+  private void reveal(String value) {
+    TextView label = m.selectionBytes;
+    label.animate().cancel();
+    label.setText(value);
+    if (!Motion.enabled()) {
+      label.setAlpha(1);
+      label.setTranslationY(0);
+      return;
+    }
+    label.setAlpha(0f);
+    label.setTranslationY(m.dp(4));
+    label.animate().alpha(1f).translationY(0).setDuration(165).setInterpolator(Motion.EASE).start();
   }
 
   private void measure() {
@@ -57,10 +80,8 @@ final class SelectionSize {
       m.ui.post(() -> {
         if (ticket != generation || !m.selecting || m.isDestroyed()) return;
         m.ui.removeCallbacks(pending);
-        TextView label = m.selectionBytes;
         String size = m.size(total.bytes);
-        label.setText(total.skipped == 0 ? size : total.files == 0 ? "Size unavailable" : size + " · partial");
-        if (Motion.enabled()) Motion.fade(label);
+        reveal(total.skipped == 0 ? size : total.files == 0 ? "Size unavailable" : size + " · partial");
       });
     });
   }

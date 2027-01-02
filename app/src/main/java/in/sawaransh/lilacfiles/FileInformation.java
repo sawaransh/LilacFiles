@@ -19,7 +19,17 @@ final class FileInformation {
     m.option(host, ic_folder_open, "Show in folder", () -> m.openDir(file.getParentFile()));
   }
 
+  static void hideScrollIndicator(View host) {
+    for (ViewParent p = host.getParent(); p != null; p = p.getParent()) {
+      if (p instanceof ScrollView) {
+        ((ScrollView) p).setVerticalScrollBarEnabled(false);
+        return;
+      }
+    }
+  }
+
   static void bind(Main m, LinearLayout host, File file) {
+    hideScrollIndicator(host);
     Dialog owner = m.dialog;
     host.removeAllViews();
     LinearLayout header = m.add(host, m.row());

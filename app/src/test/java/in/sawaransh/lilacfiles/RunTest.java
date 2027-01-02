@@ -825,7 +825,7 @@ public class RunTest {
     captureWindow(m.dialog.getWindow().getDecorView(),"listFields");
     Assert.assertEquals(m.size(7) + "  ·  TXT",row.detail.getText().toString());
     tile.updateMetadata();
-    Assert.assertEquals(original,tile.detail.getText().toString());
+    Assert.assertEquals(row.detail.getText().toString(),tile.detail.getText().toString());
     m.close();
     ListDetails previous = m.listDetails;
     m.listDetails = new ListDetails(m);
@@ -836,6 +836,8 @@ public class RunTest {
     action(m.header,"List details").performClick();
     click(m,"Custom details");
     m.close();
+    tile.updateMetadata();
+    Assert.assertEquals(original,tile.detail.getText().toString());
     Assert.assertEquals(standard,row.detail.getText().toString());
     Assert.assertEquals(1,row.detail.getMaxLines());
   }
@@ -867,6 +869,66 @@ public class RunTest {
     Assert.assertFalse(cell.detail.getText().toString().contains("40 × 30"));
   }
 
+  private android.widget.ScrollView scrollParent(View child) {
+    for (ViewParent p = child.getParent(); p != null; p = p.getParent())
+      if (p instanceof android.widget.ScrollView) return (android.widget.ScrollView)p;
+    throw new AssertionError("Missing scroll container");
+  }
+
+  private void awaitSize(Main m, long bytes) throws Exception {
+    for (int i = 0; i < 80 && !m.size(bytes).contentEquals(m.selectionBytes.getText()); i++) {
+      idle();
+      Thread.sleep(12);
+    }
+    idle();
+    Assert.assertEquals(View.VISIBLE,m.selectionBytes.getVisibility());
+    Assert.assertEquals(m.size(bytes),m.selectionBytes.getText().toString());
+    Assert.assertEquals(1f,m.selectionBytes.getAlpha(),.01f);
+  }
+
+  @Test
+  public void gridDetailsAndFolderTotals() throws Exception {
+    Main m = start();
+    File folder = new File(m.root,"Trips");
+    File nested = new File(folder,"Movies");
+    Assert.assertTrue(nested.mkdirs());
+    java.nio.file.Files.write(new File(nested,"a.mp4").toPath(),new byte[2000]);
+    java.nio.file.Files.write(new File(folder,"b.txt").toPath(),new byte[3500]);
+    java.nio.file.Files.write(new File(m.root,"Example.txt").toPath(),new byte[1000]);
+    m.prefs.edit().putBoolean("grid",true).apply();
+    m.openDir(m.root);
+    snap(m,"gridBefore");
+    Assert.assertNull(action(m.header,"Dual panel"));
+    View dual = action(m.sortRow,"Dual panel");
+    ViewGroup bar = (ViewGroup)dual.getParent();
+    Assert.assertEquals(bar.indexOfChild(m.layoutToggle)+1,bar.indexOfChild(dual));
+    Assert.assertEquals(bar.indexOfChild(dual)+1,bar.indexOfChild(action(bar,"Refresh")));
+    action(m.header,"Grid details").performClick();
+    click(m,"Custom details");
+    idle();
+    captureWindow(m.dialog.getWindow().getDecorView(),"gridDetailsPreview");
+    View control = action(m.dialog.getWindow().getDecorView(),"Custom details");
+    android.widget.ScrollView settings = scrollParent(control);
+    Assert.assertFalse(settings.isVerticalScrollBarEnabled());
+    settings.fullScroll(View.FOCUS_DOWN);
+    idle();
+    Assert.assertTrue(settings.getScrollY() > 0);
+    click(m,"Close");
+    FileCell row = (FileCell)m.listView.getChildAt(0);
+    Assert.assertTrue(row.tile);
+    for (int i=0; i<80 && !row.detail.getText().toString().contains(m.size(5500)); i++) {
+      idle();
+      Thread.sleep(10);
+    }
+    Assert.assertTrue(row.detail.getText().toString(),row.detail.getText().toString().contains(m.size(5500)));
+    snap(m,"gridWithDetails");
+    m.changeLayout();
+    snap(m,"listWithDetails");
+    Assert.assertNotNull(action(m.header,"List details"));
+    FileCell item = (FileCell)m.listView.getChildAt(0);
+    Assert.assertTrue(item.detail.getText().toString().contains(m.size(5500)));
+  }
+
   @Test
   public void selectionSizeIncludesFoldersAndCancelsOldTotals() throws Exception {
     Main m = start();
@@ -878,7 +940,7 @@ public class RunTest {
     m.openDir(m.root);
     snap(m,"sizeBefore");
     m.toggle(folder);
-    Assert.assertEquals(View.GONE,m.selectionBytes.getVisibility());
+    awaitSize(m,2000);
     m.toggle(other);
     m.toggle(nested);
     for (int i=0; i<80 && !m.size(5000).contentEquals(m.selectionBytes.getText()); i++) {
@@ -891,8 +953,9 @@ public class RunTest {
     m.toggle(other);
     m.toggle(folder);
     idle();
-    Assert.assertEquals(View.GONE,m.selectionBytes.getVisibility());
+    awaitSize(m,2000);
     m.clearSelection();
+    Assert.assertEquals(View.GONE,m.selectionBytes.getVisibility());
     Assert.assertEquals(View.GONE,m.selectionBar.getVisibility());
   }
 
@@ -1216,6 +1279,7 @@ public class RunTest {
     stage.information();
     waitFor(m, "Technical");
     captureWindow(stage.root,"mediaDetails");
+    Assert.assertFalse(stage.infoScroll.isVerticalScrollBarEnabled());
     Assert.assertEquals(View.VISIBLE, stage.info.getVisibility());
     stage.back();
     idle();
@@ -3655,6 +3719,8 @@ public class RunTest {
     waitFor(m,"Embedded metadata");
     waitFor(m, "Close");
     captureWindow(m.dialog.getWindow().getDecorView(),"metadataSheet");
+    Assert.assertFalse(scrollParent(action(m.dialog.getWindow().getDecorView(),"Embedded metadata"))
+        .isVerticalScrollBarEnabled());
     click(m,"Embedded metadata");
     idle();
     click(m,"Embedded metadata");
@@ -4502,8 +4568,8 @@ public class RunTest {
     for (String name : new String[]{"Work", "Personal"}) {
       File folder = new File(m.root, name + "/Documents");
       Assert.assertTrue(folder.mkdirs());
-      new File(folder, "notes.pdf").createNewFile();
-      new File(folder, "backup.zip").createNewFile();
+      java.nio.file.Files.write(new File(folder,"notes.pdf").toPath(),new byte[1250]);
+      java.nio.file.Files.write(new File(folder,"backup.zip").toPath(),new byte[8500]);
     }
     m.homeIndex.invalidate();
     for (int kind : new int[]{3, 4}) {
@@ -4514,6 +4580,8 @@ public class RunTest {
       Assert.assertEquals(2, m.listView.getCount());
       AlbumRows albums = (AlbumRows) m.listView.getAdapter();
       View row = albums.getView(0, null, m.listView);
+      Assert.assertEquals(Long.valueOf(kind == 3 ? 1250 : 8500),
+          albums.folderBytes.get(albums.getItem(0).folder));
       Assert.assertTrue(row.getContentDescription().toString().contains(albums.getItem(0).folder.getParentFile().getName()));
       Assert.assertTrue(row.getContentDescription().toString().contains(kind == 3 ? "1 document" : "1 archive"));
       row.performClick();
