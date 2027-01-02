@@ -3836,15 +3836,32 @@ public class Main extends Activity {
       option(l, ic_manage_search, "Inspect format", () -> UniversalInspector.show(this, f));
       option(l, ic_code, "Hex viewer", () -> viewers.hex(f, 0));
       option(l, ic_fingerprint, "Checksums", () -> tools.hash(f));
-      if (Disk.ext(f).equals("zip"))
-        option(l, ic_folder_zip, "Browse archive", () -> viewers.archive(f, ""));
-      if (TarArchive.isTar(f))
-        option(l, ic_folder_zip, "Browse archive", () -> viewers.tarArchive(f));
-      if (Disk.ext(f).equals("zip") || TarArchive.isTar(f))
-        option(l, ic_unarchive, "Extract here", () -> extract(f));
-      if (EncryptedArchive.isEncrypted(f))
-        option(l, ic_unarchive, "Decrypt & extract", () -> viewers.extractEncrypted(f));
-      option(l, ic_compress, "Compress to GZIP", () -> viewers.gzip(f, false));
+      if (Archives.isBrowsableArchive(f)) {
+        option(l, ic_folder_zip, "Browse archive", () -> Archives.browse(this, f));
+        option(l, ic_unarchive, "Extract here", () -> Archives.extractHere(this, f));
+        option(
+            l,
+            ic_compress,
+            "Extract in place (save space)",
+            () -> Archives.confirmInPlace(this, f, null));
+      } else if (Archives.isSingleStreamCompressed(f)) {
+        option(l, ic_unarchive, "Decompress here", () -> Archives.extractHere(this, f));
+        option(
+            l,
+            ic_compress,
+            "Decompress in place (save space)",
+            () -> Archives.confirmInPlace(this, f, null));
+      }
+      if (EncryptedArchive.isEncrypted(f)) {
+        option(l, ic_unarchive, "Decrypt & extract", () -> Archives.extractHere(this, f));
+        option(
+            l,
+            ic_compress,
+            "Decrypt in place (save space)",
+            () -> Archives.confirmInPlace(this, f, null));
+      }
+      if (!Archives.isExtractable(f))
+        option(l, ic_compress, "Compress to GZIP", () -> viewers.gzip(f, false));
     } else if (Modules.installed(this, Modules.COMPARE)) {
       option(l, ic_compare_arrows, "Compare folder…", () -> FolderCompare.open(this, f));
     }
@@ -4178,12 +4195,22 @@ public class Main extends Activity {
     File source = items.get(0).getParentFile();
     boolean extended = Modules.installed(this, Modules.ARCHIVES);
     LinearLayout b = sheet(extended ? "Create archive" : "Create ZIP");
-    hint(
-        b,
-        items.size() + (items.size() == 1 ? " item" : " items") + "  ·  Originals stay in place");
+    TextView subHint =
+        add(
+            b,
+            label(
+                items.size()
+                    + (items.size() == 1 ? " item" : " items")
+                    + "  ·  Originals stay in place",
+                13,
+                sub,
+                false));
+    gap(b, 8);
 
-    int[] fmt = {0};
-    String[] suffixes = {".zip", ".tar.gz", ".lzip"};
+    int[] fmt = {0}; // 0=ZIP, 1=TAR.GZ, 2=TAR.XZ, 3=TAR, 4=Encrypted (.lzip)
+    int[] zipLevel = {6}; // 1=Fast, 6=Balanced, 9=Maximum
+    boolean[] deleteOriginals = {false};
+    String[] suffixes = {".zip", ".tar.gz", ".tar.xz", ".tar", ".lzip"};
     String stem = items.size() == 1 ? items.get(0).getName() : "Archive";
 
     LinearLayout fmtRow = extended ? add(b, row()) : null;
@@ -4204,6 +4231,36 @@ public class Main extends Activity {
     name.setText(stem + ".zip");
     name.setSelection(0, stem.length());
 
+    LinearLayout levelWrap = add(b, col());
+    ((LinearLayout.LayoutParams) levelWrap.getLayoutParams()).topMargin = dp(8);
+    LinearLayout levelRow = add(levelWrap, row());
+    levelRow.setBackground(shape(raised, 20));
+    pad(levelRow, 4, 4);
+    int[] levels = {1, 6, 9};
+    String[] levelNames = {"Fast", "Balanced", "Maximum"};
+    Runnable renderLevels =
+        new Runnable() {
+          public void run() {
+            levelRow.removeAllViews();
+            for (int i = 0; i < levels.length; i++) {
+              final int lv = levels[i];
+              boolean on = zipLevel[0] == lv;
+              TextView c = put(levelRow, one(levelNames[i], 12, on ? onAccent : sub, true), 0, 34, 1);
+              c.setGravity(Gravity.CENTER);
+              touch(
+                  c,
+                  on ? accent : 0,
+                  16,
+                  () -> {
+                    zipLevel[0] = lv;
+                    run();
+                  });
+              if (i + 1 < levels.length) gap(levelRow, 4);
+            }
+          }
+        };
+    renderLevels.run();
+
     EditText pw = add(b, new EditText(this));
     pw.setSingleLine(true);
     pw.setTextColor(fg);
@@ -4217,7 +4274,7 @@ public class Main extends Activity {
     ((LinearLayout.LayoutParams) pw.getLayoutParams()).topMargin = dp(8);
 
     if (fmtRow != null) {
-      String[] labels = {"ZIP", "TAR.GZ", "Encrypted"};
+      String[] labels = {"ZIP", "TAR.GZ", "TAR.XZ", "TAR", "AES"};
       Runnable renderFmt =
           new Runnable() {
             public void run() {
@@ -4226,7 +4283,7 @@ public class Main extends Activity {
                 final int idx = i;
                 boolean on = fmt[0] == i;
                 TextView chipView =
-                    put(fmtRow, one(labels[i], 13, on ? onAccent : sub, true), 0, 38, 1);
+                    put(fmtRow, one(labels[i], 12, on ? onAccent : sub, true), 0, 38, 1);
                 chipView.setGravity(Gravity.CENTER);
                 touch(
                     chipView,
@@ -4245,17 +4302,43 @@ public class Main extends Activity {
                       fmt[0] = idx;
                       name.setText(cur + suffixes[idx]);
                       name.setSelection(0, cur.length());
-                      pw.setVisibility(idx == 2 ? View.VISIBLE : View.GONE);
+                      levelWrap.setVisibility(idx == 0 ? View.VISIBLE : View.GONE);
+                      pw.setVisibility(idx == 4 ? View.VISIBLE : View.GONE);
                       run();
                     });
-                if (i + 1 < labels.length) gap(fmtRow, 4);
+                if (i + 1 < labels.length) gap(fmtRow, 3);
               }
             }
           };
       renderFmt.run();
     }
 
-    gap(b, 12);
+    gap(b, 10);
+    LinearLayout inPlaceRow = add(b, row());
+    pad(inPlaceRow, 14, 10);
+    put(inPlaceRow, one("Remove originals after archiving", 14, fg, false), 0, WRAP, 1);
+    Switch delSwitch = put(inPlaceRow, new Switch(this), WRAP, WRAP, 0);
+    delSwitch.setClickable(false);
+    delSwitch.setFocusable(false);
+    delSwitch.setThumbTintList(ColorStateList.valueOf(sub));
+    delSwitch.setTrackTintList(ColorStateList.valueOf(chip));
+    touch(
+        inPlaceRow,
+        raised,
+        18,
+        () -> {
+          deleteOriginals[0] = !deleteOriginals[0];
+          delSwitch.setChecked(deleteOriginals[0]);
+          delSwitch.setThumbTintList(ColorStateList.valueOf(deleteOriginals[0] ? accent : sub));
+          subHint.setText(
+              items.size()
+                  + (items.size() == 1 ? " item" : " items")
+                  + (deleteOriginals[0]
+                      ? "  ·  Originals removed after verified archive"
+                      : "  ·  Originals stay in place"));
+        });
+
+    gap(b, 10);
     RadioGroup destinations = add(b, new RadioGroup(this));
     ArrayList<File> folders = new ArrayList<>();
     for (File folder : new File[] {source, dir}) {
@@ -4287,8 +4370,8 @@ public class Main extends Activity {
                 name.setError("Enter a file name");
                 return;
               }
-              char[] password = fmt[0] == 2 ? pw.getText().toString().toCharArray() : null;
-              if (fmt[0] == 2 && (password == null || password.length == 0)) {
+              char[] password = fmt[0] == 4 ? pw.getText().toString().toCharArray() : null;
+              if (fmt[0] == 4 && (password == null || password.length == 0)) {
                 pw.setError("Enter a password");
                 return;
               }
@@ -4300,29 +4383,48 @@ public class Main extends Activity {
                   base.toLowerCase(Locale.ROOT).endsWith(sfx) ? base : base + sfx;
               File[] output = new File[1];
               int chosenFmt = fmt[0];
+              int chosenLevel = zipLevel[0];
+              boolean removeSrc = deleteOriginals[0];
               close();
               transfer(
                   chosenFmt == 1
                       ? "Creating TAR.GZ"
-                      : chosenFmt == 2 ? "Encrypting archive" : "Creating ZIP",
+                      : chosenFmt == 2
+                          ? "Creating TAR.XZ"
+                          : chosenFmt == 3
+                              ? "Creating TAR"
+                              : chosenFmt == 4 ? "Encrypting archive" : "Creating ZIP",
                   () -> {
                     output[0] = Disk.unique(folder, filename);
-                    if (chosenFmt == 1) TarArchive.create(items, output[0], true);
-                    else if (chosenFmt == 2) {
+                    if (chosenFmt == 1)
+                      TarArchive.create(items, output[0], TarArchive.COMP_GZIP);
+                    else if (chosenFmt == 2)
+                      TarArchive.create(items, output[0], TarArchive.COMP_XZ);
+                    else if (chosenFmt == 3)
+                      TarArchive.create(items, output[0], TarArchive.COMP_NONE);
+                    else if (chosenFmt == 4) {
                       EncryptedArchive.create(items, output[0], password);
                       Arrays.fill(password, '\0');
-                    } else Disk.zip(items, output[0]);
+                    } else {
+                      Archives.createZip(items, output[0], chosenLevel);
+                    }
+                    if (removeSrc && output[0].isFile() && output[0].length() > 0) {
+                      for (File srcFile : items) {
+                        if (!srcFile.equals(output[0])) Disk.erase(srcFile);
+                      }
+                    }
                     return "Created " + output[0].getName();
                   },
                   () -> {
+                    clearSelection();
                     reveal(folder);
-                    if (chosenFmt == 0) viewers.archive(output[0], "");
+                    if (chosenFmt <= 3) Archives.browse(this, output[0]);
                   });
             }));
   }
 
   void extract(File f) {
-    extractTo(f, f.getParentFile());
+    Archives.extractHere(this, f);
   }
 
   void reveal(File folder) {
@@ -4385,18 +4487,7 @@ public class Main extends Activity {
   }
 
   void extractTo(File f, File folder) {
-    boolean tar = TarArchive.isTar(f);
-    File[] output = new File[1];
-    transfer(
-        tar ? "Extracting TAR" : "Extracting ZIP",
-        () -> {
-          String name = tar ? TarArchive.baseName(f) : f.getName().substring(0, f.getName().lastIndexOf('.'));
-          File dest = output[0] = Disk.unique(folder, name);
-          if (tar) TarArchive.extractAll(f, dest);
-          else Disk.unpack(f, dest);
-          return "Extracted to " + dest.getName();
-        },
-        () -> reveal(output[0]));
+    Archives.extractTo(this, f, folder);
   }
 
   Deletion deletion;

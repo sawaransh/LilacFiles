@@ -33,7 +33,8 @@ final class Builtins {
     String x = ext.toLowerCase(Locale.ROOT);
     if (x.matches(
         "pdf|lzip|epub|cbz|md|markdown|mdx|svg|svgz|vcf|ics|pem|crt|cer|der|obj|stl"
-            + "|zip|jar|tar|ttf|otf|db|sqlite|sqlite3|db3|gz|tgz|apk|apks|apkm|xapk")) return true;
+            + "|zip|jar|war|ear|xpi|tar|tgz|txz|tbz2|tbz|7z|rar|xz|bz2"
+            + "|ttf|otf|db|sqlite|sqlite3|db3|gz|apk|apks|apkm|xapk")) return true;
     if (x.matches(OfficeLayout.EXT_REGEX)) return true;
     File probe = new File("sample." + x);
     int k = Disk.fileKind(probe);
@@ -57,16 +58,28 @@ final class Builtins {
       else if (x.matches("pem|crt|cer|der")) ExtraViewers.showCertificate(m, f);
       else if (x.matches("obj|stl")) ExtraViewers.show3dModel(m, f);
       else if (x.matches("apks|apkm|xapk")) SplitApkInstaller.show(m, f);
-      else if (x.matches("zip|jar")) archive(f, "");
-      else if (x.equals("tar") || TarArchive.isTar(f)) tarArchive(f);
+      else if (TarArchive.isTar(f)
+          || x.matches("zip|jar|war|ear|xpi|tar|tgz|txz|tbz2|tbz|7z|rar"))
+        Archives.browse(m, f);
       else if (x.matches("ttf|otf")) font(f);
       else if (x.matches("db|sqlite|sqlite3|db3")) new Tables(m).browse(f, null, 0);
-      else if (x.matches("gz|tgz"))
-        m.confirm(
-            "Decompress GZIP?",
-            f.getName() + " will be expanded next to the original file.",
-            "Decompress",
-            () -> gzip(f, true));
+      else if (x.matches("gz|xz|bz2")) {
+        LinearLayout s = m.sheet(f.getName());
+        m.hint(s, x.toUpperCase(Locale.ROOT) + " compressed file  ·  " + m.size(f.length()));
+        m.option(s, ic_unarchive, "Decompress here", () -> Archives.extractHere(m, f));
+        m.option(
+            s,
+            ic_compress,
+            "Decompress in place (save space)",
+            () -> Archives.confirmInPlace(m, f, null));
+        m.option(
+            s,
+            ic_folder_open,
+            "Decompress to…",
+            () ->
+                Folders.choose(
+                    m, "Decompress to", "Decompress here", dest -> Archives.extractTo(m, f, dest)));
+      }
       else if (x.equals("apk")) m.installApk(f);
       else if (x.matches(OfficeLayout.EXT_REGEX)) Documents.text(m, f);
       else {
@@ -602,6 +615,8 @@ final class Builtins {
       m.button(bar, ic_zoom_out, "Zoom out", () -> canvas.smoothZoom(.67f));
       m.button(bar, ic_zoom_in, "Zoom in", () -> canvas.smoothZoom(1.5f));
       m.button(bar, ic_rotate_right, "Rotate", canvas::rotate);
+      if (Modules.installed(m, Modules.PDF) && cleanup == null)
+        m.button(bar, ic_tune, "PDF Toolbox", () -> PdfTools.open(m, file, Math.max(0, index)));
       next = m.button(bar, ic_chevron_right, "Next", () -> show(index + 1));
       owner.setOnDismissListener(
           dialog -> {

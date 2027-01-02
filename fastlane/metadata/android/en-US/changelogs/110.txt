@@ -1,0 +1,3 @@
+- Enhanced archives (#80): native browsing & extraction for ZIP, 7z (including AES-256), RAR (RAR5 & RAR4), TAR, TAR.GZ, TAR.XZ, TAR.BZ2, and GZ/XZ/BZ2.
+- Space-saving in-place extraction shrinks and frees archive disk blocks as files stream out, plus ZIP/TAR/TAR.GZ/TAR.XZ/AES creation.
+- Overhauled PDF Toolbox into a full visual workspace with page thumbnails, multi-folder merge, live-page draggable signatures, live watermarks, and PDF compression.

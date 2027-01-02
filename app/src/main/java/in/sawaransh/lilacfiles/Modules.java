@@ -60,12 +60,12 @@ final class Modules {
           new Module(
               ARCHIVES,
               "Extended archives",
-              "TAR, TGZ, TAR.GZ, and encrypted AES-256 (.lzip) archives",
-              "Create and extract TAR, TGZ, TAR.GZ, and password-protected AES-256 (.lzip) archives.",
+              "ZIP, 7z, RAR, TAR, XZ, BZ2, GZ, in-place extraction & AES-256 (.lzip)",
+              "Browse, create, and extract ZIP, 7z, RAR, TAR, TAR.GZ, TAR.XZ, TAR.BZ2, and AES-256 (.lzip) archives — including space-saving in-place extraction.",
               ic_folder_zip,
               "Browse archives",
               "Built-in · Offline",
-              "Runs 100% offline using Java NIO & AES-256-GCM; adds archive options to file menus."),
+              "Runs 100% offline in pure Java with streaming & tail-truncating in-place extraction."),
           new Module(
               COMPARE,
               "Folder comparison",
@@ -200,27 +200,7 @@ final class Modules {
         new AppManager(m).open(false);
         break;
       case PDF:
-        LinearLayout pdf = m.sheet("PDF Toolbox");
-        m.hint(
-            pdf,
-            "Select a PDF to merge, split, sign, watermark, or export pages — or select multiple"
-                + " images in Images to create a PDF.");
-        m.option(
-            pdf,
-            ic_picture_as_pdf,
-            "Browse Documents & PDFs",
-            () -> {
-              m.category = 3;
-              m.go(4);
-            });
-        m.option(
-            pdf,
-            ic_image_fill,
-            "Browse Images (select images → More → Images to PDF)",
-            () -> {
-              m.category = 0;
-              m.go(4);
-            });
+        PdfTools.hub(m);
         break;
       case MEDIA:
         LinearLayout media = m.sheet("Media Studio");
@@ -249,7 +229,8 @@ final class Modules {
         LinearLayout arch = m.sheet("Extended archives");
         m.hint(
             arch,
-            "Create or extract TAR, TGZ, TAR.GZ, and password-protected AES-256 (.lzip) archives.");
+            "Browse and extract ZIP, 7z, RAR, TAR, TAR.GZ, TAR.XZ, TAR.BZ2, GZ/XZ/BZ2, and"
+                + " AES-256 (.lzip) archives — with space-saving in-place extraction.");
         m.option(
             arch,
             ic_folder_zip,
@@ -261,7 +242,7 @@ final class Modules {
         m.option(
             arch,
             ic_folder_zip_fill,
-            "Compress a folder…",
+            "Create archive from folder…",
             () ->
                 Folders.choose(
                     m,

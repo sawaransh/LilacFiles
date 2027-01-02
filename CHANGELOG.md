@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.1.9](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.9) · 2027-01-02
+
+- **Extended Archive Engine & In-Place Extraction (#80):** Browse and extract ZIP, 7z (including password-protected AES-256 7z), RAR (RAR5 & RAR4), TAR, TAR.GZ, TAR.XZ, TAR.BZ2, GZ, XZ, BZ2, and AES-256 `.lzip` archives offline. Added space-saving **Extract in place** using disk-backed streaming and progressive file truncation to free archive disk blocks as extraction progresses, plus multi-format archive creation (`ZIP` with compression levels, `TAR.GZ`, `TAR.XZ`, `TAR`, and `AES`) with optional original cleanup.
+- **Redesigned Visual PDF Toolbox:** Overhauled PDF Toolbox into a cohesive full-screen workspace accessible directly from Toolbox, PDF menus, and the built-in PDF reader — featuring a visual page organizer/rotator/splitter grid, multi-folder PDF merger, live-page draggable & resizable signatures with ink colors, live-preview watermarks & page numbering, PDF size reduction presets, and visual Images ↔ PDF converters.
+
 ## [3.1.8](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.8) · 2027-01-02
 
 - **Smart Recent files (#112, #113):** Recent files now surfaces new downloads, screenshots, documents, APKs, and received WhatsApp/Telegram media while automatically filtering out stickers, `.nomedia` folders, `Sent`/`Private` clutter, caches, and temp files.
