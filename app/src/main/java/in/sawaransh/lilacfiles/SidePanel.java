@@ -49,7 +49,7 @@ final class SidePanel {
 
   int width() {
     if (!wide()) return 0;
-    return expanded() ? Math.min(224, m.getResources().getConfiguration().screenWidthDp - 416) : 68;
+    return expanded() ? Math.min(200, m.getResources().getConfiguration().screenWidthDp - 416) : 64;
   }
 
   int contentWidth() {
@@ -184,9 +184,6 @@ final class SidePanel {
       name.setAutoSizeTextTypeUniformWithConfiguration(12, 17, 1, 2);
     }
     m.button(bar, expanded() ? ic_right_panel_open : ic_left_panel_open, action, this::toggle);
-    LinearLayout gear = expanded() ? bar : m.add(rail, m.row());
-    if (!expanded()) gear.setGravity(Gravity.CENTER);
-    m.button(gear, ic_settings, "Settings", settings ? m.settingsUi::back : m::settings);
     scroll = m.put(rail, new ScrollView(m), MATCH, 0, 1);
     links = m.col();
     m.pad(links, 10, 2);
@@ -365,6 +362,25 @@ final class SidePanel {
     }
     ScrollView currentScroll = scroll;
     currentScroll.post(() -> currentScroll.scrollTo(0, y));
+    m.put(rail, new View(m), MATCH, 1, 0).setBackgroundColor(m.line);
+    LinearLayout bottomBar = m.add(rail, m.row());
+    m.pad(bottomBar, 10, 8);
+    Runnable openSettings = settings ? m.settingsUi::back : m::settings;
+    if (expanded()) {
+      LinearLayout settingsBtn = m.pill(ic_settings, "Settings", m.chip, m.onChip, openSettings);
+      settingsBtn.setContentDescription("Settings");
+      settingsBtn.setTooltipText("Settings");
+      bottomBar.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+      bottomBar.addView(settingsBtn, new LinearLayout.LayoutParams(WRAP, WRAP));
+    } else {
+      bottomBar.setGravity(Gravity.CENTER);
+      ImageView settingsBtn = m.put(bottomBar, m.icon(ic_settings, m.accent), 48, 48, 0);
+      m.pad(settingsBtn, 12, 12);
+      settingsBtn.setContentDescription("Settings");
+      settingsBtn.setTooltipText("Settings");
+      m.touch(settingsBtn, m.chip, 24, openSettings);
+      Motion.press(settingsBtn, .95f);
+    }
   }
 
   void updateShortcut(Shortcut shortcut) {

@@ -1630,7 +1630,7 @@ public class Main extends Activity {
       if (!Dock.contains(actions, 7))
         button(selectionBar, ic_select_all, "Select all", this::selectAll);
       if (page != 0 && !Dock.contains(actions, 17))
-        button(selectionBar, ic_sync, "Invert", tools::invert);
+        button(selectionBar, ic_target, "Invert", tools::invert);
     }
     if (page != 3 && !Dock.contains(actions, 14)) {
       ImageView more = button(selectionBar, ic_more_vert, "Selection options", () -> {});
@@ -1823,7 +1823,7 @@ public class Main extends Activity {
         tonalButton(rangeRow, ic_select_all, "Select all", this::selectAll, true);
       if (!Dock.contains(actions, 17)) {
         gap(rangeRow, 8);
-        tonalButton(rangeRow, ic_sync, "Invert selection", this.tools::invert, true);
+        tonalButton(rangeRow, ic_target, "Invert selection", this.tools::invert, true);
       }
       tools.setVisibility(selecting ? View.GONE : View.VISIBLE);
       rangeRow.setVisibility(selecting ? View.VISIBLE : View.GONE);
@@ -3015,7 +3015,7 @@ public class Main extends Activity {
     } else if (page == 3) {
       option(items, ic_history, "Restore", () -> restore(files));
       option(items, ic_delete_forever, "Delete permanently", () -> remove(files, true));
-      option(items, ic_select_all, "Invert selection", tools::invert);
+      option(items, ic_target, "Invert selection", tools::invert);
       option(items, ic_info, "Details", () -> SelectionDetails.show(this, files));
     } else {
       tools.populateBatch(items, files, true);
@@ -3165,6 +3165,8 @@ public class Main extends Activity {
     if (folder == null) close();
     boolean fromEnd = !drawer && SideSheet.landscape(this);
     ScrollView sc = new ScrollView(this);
+    LinearLayout drawerRoot = drawer ? col() : null;
+    View sheetSurface = drawer ? drawerRoot : sc;
     View shade = new View(this);
     Dialog owner =
         new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar) {
@@ -3185,9 +3187,9 @@ public class Main extends Activity {
                   });
               return;
             }
-            sc.animate()
-                .translationX(drawer ? side * sc.getWidth() : 0)
-                .translationY(drawer ? 0 : sc.getHeight())
+            sheetSurface.animate()
+                .translationX(drawer ? side * sheetSurface.getWidth() : 0)
+                .translationY(drawer ? 0 : sheetSurface.getHeight())
                 .setDuration(180)
                 .setInterpolator(Motion.EASE)
                 .withEndAction(
@@ -3243,10 +3245,10 @@ public class Main extends Activity {
       float r = dp(30);
       surface.setCornerRadii(
           drawer ? new float[] {0, 0, r, r, r, r, 0, 0} : new float[] {r, r, r, r, 0, 0, 0, 0});
-      sc.setBackground(surface);
-      sc.setElevation(dp(10));
-      sc.setClipToOutline(true);
-      sc.setClickable(true);
+      sheetSurface.setBackground(surface);
+      sheetSurface.setElevation(dp(10));
+      sheetSurface.setClipToOutline(true);
+      sheetSurface.setClickable(true);
       FrameLayout.LayoutParams lp =
           new FrameLayout.LayoutParams(
               Math.min(dp(550), getResources().getDisplayMetrics().widthPixels),
@@ -3254,7 +3256,27 @@ public class Main extends Activity {
               Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
       lp.bottomMargin = 0;
       lp.topMargin = dp(36);
-      scrim.addView(sc, lp);
+      if (drawer) {
+        put(drawerRoot, sc, MATCH, 0, 1);
+        put(drawerRoot, new View(this), MATCH, 1, 0).setBackgroundColor(line);
+        LinearLayout drawerFooter = add(drawerRoot, row());
+        drawerFooter.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        pad(drawerFooter, 16, 10);
+        LinearLayout settingsBtn =
+            pill(
+                ic_settings,
+                "Settings",
+                chip,
+                onChip,
+                () -> {
+                  close();
+                  settings();
+                });
+        settingsBtn.setContentDescription("Settings");
+        settingsBtn.setTooltipText("Settings");
+        drawerFooter.addView(settingsBtn, new LinearLayout.LayoutParams(WRAP, WRAP));
+      }
+      scrim.addView(sheetSurface, lp);
       scrim.setOnApplyWindowInsetsListener(
           (v, i) -> {
             Insets a =
@@ -3263,7 +3285,7 @@ public class Main extends Activity {
                         | WindowInsets.Type.ime()
                         | WindowInsets.Type.displayCutout());
             v.setPadding(0, drawer ? 0 : a.top, 0, 0);
-            sc.setPadding(a.left, drawer ? a.top : 0, a.right, a.bottom);
+            sheetSurface.setPadding(a.left, drawer ? a.top : 0, a.right, a.bottom);
             return i;
           });
       if (!drawer) {
@@ -3278,11 +3300,7 @@ public class Main extends Activity {
     TextView name = put(h, label(title, 21, fg, true), 0, WRAP, 1);
     name.setMaxLines(2);
     name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-    if (drawer) button(h, ic_settings, "Settings", () -> {
-      close();
-      settings();
-    });
-    else button(h, ic_close, "Close", owner::cancel);
+    if (!drawer) button(h, ic_close, "Close", owner::cancel);
     gap(b, 6);
     owner.setContentView(scrim);
     w.setLayout(MATCH, MATCH);
@@ -3301,12 +3319,15 @@ public class Main extends Activity {
     systemBars(w);
     if (fromEnd) return b;
     int side = frame.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? 1 : -1;
-    sc.addOnLayoutChangeListener(
+    sheetSurface.addOnLayoutChangeListener(
         new View.OnLayoutChangeListener() {
           public void onLayoutChange(
               View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
             v.removeOnLayoutChangeListener(this);
-            Motion.enter(sc, drawer ? side * sc.getWidth() : 0, drawer ? 0 : sc.getHeight());
+            Motion.enter(
+                sheetSurface,
+                drawer ? side * sheetSurface.getWidth() : 0,
+                drawer ? 0 : sheetSurface.getHeight());
           }
         });
     return b;

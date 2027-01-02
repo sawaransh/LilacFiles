@@ -175,7 +175,7 @@ final class Tools {
     }
     if (!compact) m.hint(l, "Selection");
     if (m.page == 0 || m.selectionScope() != null)
-      m.option(l, ic_select_all, "Invert selection", this::invert);
+      m.option(l, ic_target, "Invert selection", this::invert);
     m.option(l, ic_info, "Details", () -> SelectionDetails.show(m, files));
   }
 

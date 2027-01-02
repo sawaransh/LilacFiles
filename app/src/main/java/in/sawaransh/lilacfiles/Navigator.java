@@ -428,13 +428,13 @@ final class Navigator {
     }
     LinearLayout b = m.sheet("Locations", true);
     FrameLayout.LayoutParams lp =
-        (FrameLayout.LayoutParams) ((View) b.getParent()).getLayoutParams();
+        (FrameLayout.LayoutParams) ((View) b.getParent().getParent()).getLayoutParams();
     lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-    lp.width = Math.min(m.dp(342), (int) (m.getResources().getDisplayMetrics().widthPixels * .87));
+    lp.width = Math.min(m.dp(276), (int) (m.getResources().getDisplayMetrics().widthPixels * .75));
     lp.height = MATCH;
     lp.topMargin = 0;
 
-    ((View) b.getParent()).setLayoutParams(lp);
+    ((View) b.getParent().getParent()).setLayoutParams(lp);
     SidebarLayout layout = new SidebarLayout(m);
     FolderOrder headings = layout.drag(null, SidebarLayout.ORDER, layout.order);
     for (int sec : layout.order) {

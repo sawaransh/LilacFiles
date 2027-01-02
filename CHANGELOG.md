@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.1.7](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.7) · 2027-01-02
+
+- Replaced the Invert selection icon with a distinct target icon (#110) so it is no longer confused with Refresh.
+- Reduced the width of the side panel for cleaner proportions and more content space.
+- Moved the Settings button to a dedicated, accessible pill at the bottom-left corner of the side panel.
+
 ## [3.1.6](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.6) · 2027-01-02
 
 - Dragging now takes an extra 750 ms after selection. Adjust the delay from 500 ms to 2 seconds or turn dragging off in Settings → Behaviour → Drag and drop.

@@ -42,7 +42,7 @@ final class Dock extends LinearLayout {
     ic_more_horiz,
     ic_drive_file_move,
     ic_close,
-    ic_sync,
+    ic_target,
     ic_history,
     ic_delete_forever,
     ic_check_box,

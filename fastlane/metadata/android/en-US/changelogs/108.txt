@@ -1,0 +1,3 @@
+- Replaced the Invert selection icon with a distinct target icon (#110) so it is no longer confused with Refresh.
+- Slimmed down the side panel width for better proportions.
+- Moved the Settings button to a dedicated, accessible pill at the bottom-left corner of the side panel.
