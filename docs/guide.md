@@ -26,7 +26,11 @@ Tap **Choose folder** to browse internal storage or a mounted drive. You can als
 
 In single-pane **Browse**, landscape windows with at least 416 dp available beside the sidebar show a folder tree by default. The tree follows your current storage drive. An arrow appears only when Lilac finds at least one visible subfolder. Tap an arrow to expand or collapse a branch without changing the file list. Tap a folder name to open it on the right. The two sides scroll independently. When copying or moving, tap a shortcut in **Starred folders** to jump to a saved folder.
 
-Hold a file, folder or selected item still for 350 ms beyond the usual long press, then drag to a visible folder. Holding a selected item lifts the entire selection. Hover briefly over a folder, tab or **Up** to navigate. Hover over **Locations** for storage, open tabs and starred folders. Release on a folder or **Drop here**. Confirm **Copy here** or **Move here**. Start sliding sooner to select a range instead. In split screen, drag files to an upload area in a browser that supports Android drops. Folder uploads depend on the receiving app. Selections over 250 items and folders on removable drives stay inside Lilac.
+Long-press to select, then slide to select a range. To drag the selection, hold still for another 750 ms. In **Settings → Behaviour → Drag and drop**, choose an extra hold of 500–2,000 ms or turn dragging off.
+
+Drop on a folder or **Drop here**. Hover over **Locations** for storage, open tabs and starred folders. Check the destination, tap **Move** to switch to **Copy** if needed, then choose **Confirm** or **Cancel**. Items already in that folder are skipped. After a transfer, tap **Show folder** to see the new items marked with a glowing dot.
+
+In split screen, drag files to an upload area in a browser that supports Android drops. Folder uploads depend on the receiving app. Selections over 250 items and folders on removable drives stay inside Lilac.
 
 Choose the layout in **Settings → Behaviour → Landscape**. The two switches work independently.
 

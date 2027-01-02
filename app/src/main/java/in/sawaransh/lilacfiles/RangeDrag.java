@@ -12,7 +12,12 @@ import java.util.*;
  * swipes remain free for normal scrolling.
  */
 final class RangeDrag {
-  static final long TRANSFER_DELAY = 350;
+  static final int TRANSFER_DELAY = 750;
+  static final String ENABLED = "fileDragEnabled", DELAY = "fileDragDelayMs";
+
+  int delay() {
+    return Math.max(500, Math.min(2000, m.prefs.getInt(DELAY, TRANSFER_DELAY)));
+  }
   final Main m;
   FileCell held;
   File heldFile;
@@ -38,16 +43,16 @@ final class RangeDrag {
     pendingGrid = null;
     pendingAnchor = -1;
     startRange(parent, position, cell.file, false);
-    if (m.page != 3 && m.page != 6 && m.all && !m.busy) {
+    if (m.page != 3 && m.page != 6 && m.all && !m.busy && m.prefs.getBoolean(ENABLED, true)) {
       held = cell;
       heldFile = cell.file;
-      m.ui.postDelayed(transfer, TRANSFER_DELAY);
+      m.ui.postDelayed(transfer, delay());
     }
     return true;
   }
 
   private void lift() {
-    if (!down || dragging || grid == null || held == null || !held.isShown()
+    if (!m.prefs.getBoolean(ENABLED, true) || !down || dragging || grid == null || held == null || !held.isShown()
         || held.getParent() != grid || !heldFile.equals(held.file)
         || m.dialog != null || m.busy || m.paused) return;
     FileCell cell = held;

@@ -303,6 +303,21 @@ final class Preferences {
     m.put(link, m.icon(ic_open_in_new, m.sub), 18, 18, 0);
   }
 
+  private static final Uri DISCORD = Uri.parse("https://discord.gg/Cpq9hnkN78");
+
+  private void openDiscord() {
+    try {
+      m.startActivity(new Intent(Intent.ACTION_VIEW, DISCORD));
+    } catch (ActivityNotFoundException | SecurityException unavailable) {
+      m.toast("Couldn’t open Discord. Check your browser settings.");
+    }
+  }
+
+  void discord() {
+    LinearLayout link = item(ic_discord, "Join Discord", 0, this::openDiscord);
+    m.put(link, m.icon(ic_open_in_new, m.sub), 18, 18, 0);
+  }
+
   private void support() {
     TextView notice = m.label("", 14, m.accent, true);
     notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -539,6 +554,7 @@ final class Preferences {
 
       group(Updates.STORE ? m.getString(R.string.group_about) : m.getString(R.string.about_updates));
       item(ic_swipe, m.getString(R.string.guide_title), 1, () -> QuickTour.replay(m));
+      discord();
       link(
           ic_info,
           Updates.STORE
@@ -938,6 +954,7 @@ final class Preferences {
           support();
           group("Other ways to help");
           item(ic_star, "Star the project on GitHub", 1, () -> m.updates.browse(""));
+          discord();
           item(ic_edit, "Share feedback", 2, () -> show(12));
           break;
         case 12:
@@ -1018,6 +1035,8 @@ final class Preferences {
       Arrays.asList(
           new SearchEntry(ic_home, "Start page", "General", "startup last folder launch", 22),
           new SearchEntry(ic_tune, "Browse tools", "Navigation bars", "toolbar folder actions", 9),
+          new SearchEntry(ic_discord, "Join Discord", "Community", "chat server support invite feedback", -2),
+          new SearchEntry(ic_schedule, "Drag and drop", "Behaviour", "delay hold time gesture selection files", 10),
           new SearchEntry(ic_swipe, "Quick tour", "About", "welcome onboarding setup getting started permissions", -1),
           new SearchEntry(ic_palette, "Theme (System, Light, Dark, AMOLED)", "Look & Feel", "monochrome black night mode", 4),
           new SearchEntry(ic_palette, "Accent colour & Phone colours", "Look & Feel", "dynamic material you lilac ocean emerald rose amber coral indigo teal", 4),
@@ -1090,7 +1109,8 @@ final class Preferences {
       row.setOnClickListener(
           v -> {
             m.hideKeyboard();
-            if (e.page == -1) QuickTour.replay(m);
+            if (e.page == -2) openDiscord();
+            else if (e.page == -1) QuickTour.replay(m);
             else show(e.page);
           });
       m.gap(holder, 4);

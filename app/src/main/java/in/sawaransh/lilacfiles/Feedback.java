@@ -175,6 +175,7 @@ final class Feedback {
     m.add(box, m.pill(ic_open_in_new, "Review on GitHub", m.accent, m.onAccent, actions[0]));
     m.add(box, notice);
     p.item(ic_content_copy, "Copy draft", 1, actions[1]);
+    p.discord();
     p.item(ic_search, "Browse existing issues", 0, () -> m.updates.browse("/issues"));
     p.item(
         ic_close,

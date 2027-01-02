@@ -326,6 +326,34 @@ final class Navigator {
             + " landscape.");
     toggle(b, "splitTree", "Split folder tree", true);
     toggle(b, "autoDual", "Dual panel in wide landscape windows", true);
+    m.settingsUi.group("Drag and drop",
+        "Keep holding after selection to start dragging. Slide sooner to select a range.");
+    LinearLayout timing = m.row();
+    toggle(b, RangeDrag.ENABLED, "Drag files and folders", true,
+        on -> timing.setVisibility(on ? View.VISIBLE : View.GONE));
+    m.add(b, timing);
+    timing.setVisibility(pref(RangeDrag.ENABLED, true) ? View.VISIBLE : View.GONE);
+    timing.setBackground(m.shape(m.panel,18));
+    m.pad(timing,13,8);
+    m.put(timing,m.label("Extra hold time",15,m.fg,false),0,WRAP,1);
+    ImageView less = m.button(timing,ic_chevron_left,"Shorter hold",() -> {});
+    TextView delay = m.put(timing,m.one("",14,m.accent,true),WRAP,WRAP,0);
+    delay.setGravity(Gravity.CENTER);
+    delay.setMinimumWidth(m.dp(62));
+    ImageView more = m.button(timing,ic_chevron_right,"Longer hold",() -> {});
+    java.util.function.IntConsumer adjust = delta -> {
+      int ms = Math.max(500, Math.min(2000, m.rangeDrag.delay() + delta));
+      if (delta != 0) m.prefs.edit().putInt(RangeDrag.DELAY, ms).apply();
+      delay.setText(ms + " ms");
+      less.setEnabled(ms > 500);
+      more.setEnabled(ms < 2000);
+      less.setAlpha(ms > 500 ? 1f : .35f);
+      more.setAlpha(ms < 2000 ? 1f : .35f);
+      if (delta != 0) Motion.fade(delay);
+    };
+    less.setOnClickListener(v -> adjust.accept(-250));
+    more.setOnClickListener(v -> adjust.accept(250));
+    adjust.accept(0);
     m.settingsUi.group("File names");
     toggle(b, "extension", "Show file extensions", true);
     toggle(b, "fullName", "Wrap long names", false);
@@ -887,7 +915,14 @@ final class Navigator {
         return;
       }
     }
-    m.transferTo(files, true, dest);
+    List<File> batch = new ArrayList<>(m.top(files));
+    // A drop within the source folder is never a request to duplicate a file.
+    batch.removeIf(f -> dest.equals(f.getParentFile()));
+    if (batch.isEmpty()) {
+      m.notice("Already in this folder", false);
+      return;
+    }
+    m.confirmDrop(List.copyOf(batch), dest);
   }
 
   void chooseTransfer(List<File> files, File dest) {

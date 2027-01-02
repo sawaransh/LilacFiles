@@ -274,6 +274,7 @@ public class Main extends Activity {
 
   @Override
   protected void onPause() {
+    cancelDrop();
     paused = true;
     prefs.unregisterOnSharedPreferenceChangeListener(binChanges);
     rangeDrag.stop();
@@ -422,7 +423,7 @@ public class Main extends Activity {
     noticeBar.setGravity(Gravity.CENTER_VERTICAL);
     noticeBar.setVisibility(View.GONE);
     noticeBar.addView(noticeText, new LinearLayout.LayoutParams(WRAP, WRAP));
-    noticeAction = one("Open folder", 14, fg, true);
+    noticeAction = one("Show folder", 14, fg, true);
     noticeAction.setGravity(Gravity.CENTER);
     noticeAction.setVisibility(View.GONE);
     put(noticeBar, noticeAction, WRAP, 48, 0);
@@ -670,6 +671,7 @@ public class Main extends Activity {
 
   @Override
   public void onDestroy() {
+    ui.removeCallbacks(clearArrivals);
     selectionSize.close();
     if (listDetails != null) listDetails.close();
     if (navx.menu != null) navx.menu.finish();
@@ -987,6 +989,10 @@ public class Main extends Activity {
   }
 
   void back() {
+    if (dropPanel != null) {
+      dismissDrop();
+      return;
+    }
     if (providers.awaitingFolder()) return;
     if (browseFab.isOpen()) {
       browseFab.close(true);
@@ -1033,6 +1039,7 @@ public class Main extends Activity {
   }
 
   void render() {
+    cancelDrop();
     selectionSize.cancel();
     detailButton = null;
     rangeDrag.stop();
@@ -2834,6 +2841,7 @@ public class Main extends Activity {
   }
 
   void selectionChanged(boolean active) {
+    cancelDrop();
     if (selecting != active) {
       selecting = active;
       dockMotion.show();
@@ -3919,6 +3927,8 @@ public class Main extends Activity {
                 t.finish(error == null);
                 if (target == null || target.isDestroyed()) return;
                 target.busy = false;
+                if (receipt != null && !receipt.destinations.isEmpty())
+                  target.markArrivals(receipt.destinations);
                 boolean move = title.startsWith("Moving");
                 target.homeIndex.invalidate();
                 target.cache.evictAll();
@@ -4063,6 +4073,7 @@ public class Main extends Activity {
               }
               if (receipt.first == null) receipt.first = target;
               receipt.count++;
+              receipt.destinations.add(target);
               if (cut) {
                 relink(f, target);
                 changes.add(new Undo.Change(f, target));
@@ -4310,9 +4321,128 @@ public class Main extends Activity {
   Duplicates comparing;
   FolderCompare activeCompare;
 
+  // The receipt records actual destinations, including any collision suffixes.
+  final Set<File> arrivals = new HashSet<>();
+  final Runnable clearArrivals = () -> {
+    arrivals.clear();
+    invalidateArrivalRows();
+  };
+
+  private void invalidateArrivalRows() {
+    for (ViewGroup host : new ViewGroup[]{listView,navx.second,homeRecent}) {
+      if (host == null) continue;
+      for (int i=0; i<host.getChildCount(); i++) host.getChildAt(i).invalidate();
+    }
+  }
+
+  private void markArrivals(Set<File> destinations) {
+    arrivals.addAll(destinations);
+    ui.removeCallbacks(clearArrivals);
+    ui.postDelayed(clearArrivals, 60000);
+    invalidateArrivalRows();
+  }
+
+  LinearLayout dropPanel;
+
+  private void dismissDrop() {
+    // Remove hit targets immediately. Only the visual panel remains during the fade.
+    LinearLayout panel = dropPanel;
+    if (panel != null && panel.isLaidOut() && Motion.enabled()
+        && noticeBar.getParent() instanceof ViewGroup) {
+      ViewGroupOverlay overlay = ((ViewGroup) noticeBar.getParent()).getOverlay();
+      panel.animate().cancel();
+      overlay.add(panel);
+      panel.animate().alpha(0).translationY(dp(5)).setDuration(120)
+          .setInterpolator(Motion.EASE).withEndAction(() -> overlay.remove(panel)).start();
+    }
+    cancelDrop();
+  }
+
+  void cancelDrop() {
+    if (dropPanel == null) return;
+    noticeBar.removeView(dropPanel);
+    dropPanel = null;
+    noticeText.setVisibility(View.VISIBLE);
+    noticeBar.setVisibility(View.GONE);
+  }
+
+  void confirmDrop(List<File> files, File dest) {
+    if (paused || busy || dialog != null || files.isEmpty() || isDestroyed()) return;
+    ui.removeCallbacks(hideStatus);
+    hideStatus.run();
+    positionFeedback();
+    LinearLayout panel = dropPanel = col();
+    int width = Math.min(390, side.contentWidth() - 28);
+    put(noticeBar, panel, width, WRAP, 0);
+    noticeBar.setPadding(0,0,0,0);
+    noticeBar.setBackground(null);
+    panel.setBackground(shape(chip,26));
+    panel.setClickable(true);
+    panel.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    noticeText.setVisibility(View.GONE);
+    pad(panel,10,10);
+    String what = files.size() == 1 ? files.get(0).getName() : files.size() + " items";
+    TextView summary = add(panel, one(what,15,onChip,true));
+    summary.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+    pad(summary,8,3);
+    TextView path = add(panel, one("To " + volumes.relative(dest),13,onChip,false));
+    path.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+    pad(path,8,3);
+    gap(panel,8);
+    LinearLayout actions = add(panel,row());
+    boolean copyOnly = false;
+    for (File file : files) {
+      Volumes.Drive drive = volumes.mounted.get(volumes.rootFor(file));
+      if (drive != null && drive.readOnly) { copyOnly = true; break; }
+    }
+    boolean[] move = {!copyOnly};
+    TextView mode = put(actions,one("",14,onChip,true),0,48,1);
+    mode.setGravity(Gravity.CENTER);
+    Runnable sync = () -> {
+      mode.setText(move[0] ? "Move" : "Copy");
+      mode.setContentDescription(move[0] ? "Move, switch to copy" : "Copy, switch to move");
+      mode.setCompoundDrawablesRelativeWithIntrinsicBounds(0,0,ic_keyboard_arrow_down,0);
+      mode.setCompoundDrawableTintList(ColorStateList.valueOf(onChip));
+    };
+    sync.run();
+    if (copyOnly) {
+      mode.setContentDescription("Copy");
+      mode.setCompoundDrawables(null,null,null,null);
+    } else {
+      pad(mode,6,0);
+      touch(mode,blend(chip,onChip,.08f),22,() -> {
+        move[0] = !move[0];
+        sync.run();
+        Motion.fade(mode);
+      });
+    }
+    gap(actions,4);
+    TextView cancel = put(actions,one("Cancel",14,onChip,true),0,48,1);
+    cancel.setContentDescription("Cancel");
+    cancel.setGravity(Gravity.CENTER);
+    touch(cancel,0,24,() -> {
+      if (dropPanel != panel) return;
+      dismissDrop();
+    });
+    TextView confirm = put(actions,one("Confirm",14,onAccent,true),0,48,1.15f);
+    confirm.setContentDescription("Confirm");
+    confirm.setGravity(Gravity.CENTER);
+    touch(confirm,accent,24,() -> {
+      if (dropPanel != panel || paused || isDestroyed() || dialog != null || busy) return;
+      dismissDrop();
+      transferTo(files,move[0],dest);
+    });
+    Motion.press(cancel,.96f);
+    Motion.press(confirm,.96f);
+    noticeBar.setVisibility(View.VISIBLE);
+    Motion.fade(noticeBar);
+    Motion.enter(panel,0,dp(6));
+  }
+
   LinearLayout noticeBar;
   TextView noticeText, noticeAction;
   final Runnable hideStatus = () -> {
+    cancelDrop();
     noticeBar.setVisibility(View.GONE);
     noticeAction.setOnClickListener(null);
     noticeAction.setVisibility(View.GONE);
@@ -4320,6 +4450,7 @@ public class Main extends Activity {
 
   private static final class TransferReceipt {
     final boolean move;
+    final Set<File> destinations = new HashSet<>();
     File first;
     int count;
 
@@ -4419,6 +4550,7 @@ public class Main extends Activity {
   }
 
   void notice(String msg, boolean error) {
+    cancelDrop();
     ui.removeCallbacks(hideStatus);
     positionFeedback();
     noticeText.setTextColor(onChip);
@@ -4616,6 +4748,7 @@ public class Main extends Activity {
     }
     if (!removed.isEmpty()) {
       listDetails.invalidateFolders();
+      arrivals.removeIf(f -> Deletion.contains(removed,f));
       history.forget(removed);
       ++recentRequest;
       homeIndex.invalidate();

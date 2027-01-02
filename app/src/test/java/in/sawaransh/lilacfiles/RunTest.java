@@ -2024,6 +2024,13 @@ public class RunTest {
     Assert.assertNull(m.rangeDrag.held);
     finger(m, MotionEvent.ACTION_UP, next);
     Assert.assertTrue(m.selected.isEmpty());
+    m.prefs.edit().putBoolean(RangeDrag.ENABLED, false).apply();
+    finger(m, MotionEvent.ACTION_DOWN, cell);
+    cell.performLongClick();
+    Assert.assertNull(m.rangeDrag.held);
+    finger(m, MotionEvent.ACTION_MOVE, next);
+    finger(m, MotionEvent.ACTION_UP, next);
+    Assert.assertEquals(2, m.selected.size());
     android.content.ClipData clip = Reader.dragClip(m, java.util.List.of(a, b));
     Assert.assertEquals(2, clip.getItemCount());
     Assert.assertTrue(clip.getDescription().hasMimeType("text/plain"));
@@ -6780,7 +6787,7 @@ public class RunTest {
   }
 
   @Test
-  public void dragHoverDoesNotEnterFolderAndDropMovesFilesDirectly() throws Exception {
+  public void dragHoverDoesNotEnterFolderAndDropRequiresConfirmation() throws Exception {
     Main m = start();
     File targetDir = new File(m.root, "Target");
     Assert.assertTrue(targetDir.mkdirs());
@@ -6788,7 +6795,7 @@ public class RunTest {
     java.nio.file.Files.writeString(doc.toPath(), "hello");
 
     m.openDir(m.root);
-    idle();
+    snap(m, "dragSource");
     m.listView.measure(
         View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
         View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY));
@@ -6819,14 +6826,67 @@ public class RunTest {
 
     menu.clear();
     m.navx.dropTransfer(batch.files, targetDir);
-    // Progress banner is displayed immediately during move
+    menu.finish();
+    idle();
+    Assert.assertFalse(m.busy);
+    Assert.assertTrue(doc.exists());
+    View stale = action(m.dropPanel, "Confirm");
+    action(m.dropPanel, "Cancel").performClick();
+    Assert.assertNull(m.dropPanel);
+    stale.performClick();
+    Assert.assertFalse(m.busy);
+    m.navx.dropTransfer(batch.files, targetDir);
+    action(m.dropPanel, "Confirm").performClick();
     Assert.assertTrue(m.banner.running);
     Assert.assertTrue(m.banner.transferMode);
     Assert.assertEquals(View.VISIBLE, m.banner.bar.getVisibility());
     waitJob(m);
     Assert.assertFalse(doc.exists());
     Assert.assertTrue(new File(targetDir, "report.txt").isFile());
-    menu.finish();
+    Assert.assertTrue(m.arrivals.contains(new File(targetDir, "report.txt")));
+    Assert.assertEquals("Show folder", m.noticeAction.getText().toString());
+  }
+
+  @Test
+  public void dropSameFolderAndCopyConflict() throws Exception {
+    Main m = start();
+    File a = new File(m.root, "alpha.txt"), b = new File(m.root, "beta.txt");
+    File target = new File(m.root, "Other");
+    Assert.assertTrue(target.mkdirs());
+    File existing = new File(target, a.getName());
+    for (File f : java.util.List.of(a,b,existing)) java.nio.file.Files.writeString(f.toPath(), f.getPath());
+    m.navx.dropTransfer(java.util.List.of(a,b), m.root);
+    Assert.assertNull(m.dropPanel);
+    Assert.assertFalse(m.busy);
+    m.navx.dropTransfer(java.util.List.of(a,b), target);
+    action(m.dropPanel, "Move, switch to copy").performClick();
+    action(m.dropPanel, "Confirm").performClick();
+    waitJob(m);
+    Assert.assertTrue(a.exists() && b.exists());
+    Assert.assertEquals(existing.getPath(), java.nio.file.Files.readString(existing.toPath()));
+    Assert.assertEquals(3, target.list().length);
+    Assert.assertEquals(2, m.arrivals.size());
+    Assert.assertFalse(m.arrivals.contains(existing));
+  }
+
+  @Test
+  public void dropSettingsAndDiscord() throws Exception {
+    Main m = start();
+    m.settingsUi.open();
+    for (int page : new int[]{0,11,12}) {
+      if (page != 0) m.settingsUi.show(page);
+      click(m,"Join Discord");
+      Assert.assertEquals("https://discord.gg/Cpq9hnkN78",
+          Shadows.shadowOf(m).getNextStartedActivity().getDataString());
+    }
+    m.settingsUi.show(10);
+    Assert.assertEquals(750, m.rangeDrag.delay());
+    click(m,"Shorter hold");
+    Assert.assertEquals(500, new RangeDrag(m).delay());
+    click(m,"Longer hold");
+    Assert.assertEquals(750, m.rangeDrag.delay());
+    click(m,"Drag files and folders");
+    Assert.assertFalse(m.prefs.getBoolean(RangeDrag.ENABLED,true));
   }
 
   @Test

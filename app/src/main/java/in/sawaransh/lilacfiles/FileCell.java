@@ -415,6 +415,26 @@ final class FileCell extends LinearLayout {
     super.onDetachedFromWindow();
   }
 
+  private android.graphics.Paint arrivalPaint;
+
+  @Override
+  protected void dispatchDraw(android.graphics.Canvas canvas) {
+    super.dispatchDraw(canvas);
+    if (file == null || !m.arrivals.contains(file)) return;
+    if (arrivalPaint == null) arrivalPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    float x = getWidth() - m.dp(tile && picking ? 47 : 14);
+    float y = m.dp(tile && picking ? 19 : 12);
+    arrivalPaint.setColor(m.accent);
+    for (int radius = 10; radius >= 6; radius -= 2) {
+      arrivalPaint.setAlpha(22);
+      canvas.drawCircle(x,y,m.dp(radius),arrivalPaint);
+    }
+    arrivalPaint.setColor(m.panel);
+    canvas.drawCircle(x,y,m.dp(5),arrivalPaint);
+    arrivalPaint.setColor(m.accent);
+    canvas.drawCircle(x,y,m.dp(4),arrivalPaint);
+  }
+
   private void styleTileMark(boolean activePicking, boolean activePicked) {
     if (!tile) return;
     if (!activePicking) return;

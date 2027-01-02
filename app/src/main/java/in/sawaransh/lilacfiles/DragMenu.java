@@ -101,7 +101,7 @@ final class DragMenu {
           File dest = target == null ? null : target.destination.get();
           if (dest == null) {
             // Fallback: dropping anywhere in empty space inside the current Browse folder moves here.
-            if (m.page == 1 && m.body != null && m.body.getGlobalVisibleRect(bounds)
+            if (target == null && m.page == 1 && m.body != null && m.body.getGlobalVisibleRect(bounds)
                 && bounds.contains(x, y)) {
               dest = m.dir;
             } else {

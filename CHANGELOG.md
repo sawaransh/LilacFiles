@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.6](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.6) · 2027-01-02
+
+- Dragging now takes an extra 750 ms after selection. Adjust the delay from 500 ms to 2 seconds or turn dragging off in Settings → Behaviour → Drag and drop.
+- Review the destination, switch between Move and Copy, then confirm or cancel. Dropping items into their own folder skips them.
+- Tap Show folder after a transfer to find the new items marked with a glowing dot.
+- Join Discord from Settings, Support or Feedback.
+
 ## [3.1.5](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.5) · 2027-01-02
 
 - See the size of one item or the total for a selection, with smoother transitions as you add or remove files.
