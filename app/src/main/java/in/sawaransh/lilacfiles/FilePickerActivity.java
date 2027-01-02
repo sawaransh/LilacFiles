@@ -49,7 +49,7 @@ public final class FilePickerActivity extends Activity {
   private final LinkedHashSet<Entry> selected = new LinkedHashSet<>();
 
   private LinearLayout rootView, topChrome, chipsRow, crumbRow, bottomBar;
-  private TextView subtitleView, emptyView, doneBtnText;
+  private TextView subtitleView, emptyView, doneBtnText, pickerTitle;
   private LinearLayout doneBtn;
   private EditText createNameInput, search;
   private LinearLayout saveBtn;
@@ -404,6 +404,7 @@ public final class FilePickerActivity extends Activity {
             fg,
             true);
     titleBox.addView(title);
+    pickerTitle = title;
 
     subtitleView = makeLabel("", 12, sub, false);
     subtitleView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
@@ -1061,6 +1062,20 @@ public final class FilePickerActivity extends Activity {
     if (doneBtn == null || doneBtnText == null) return;
     int n = selected.size();
     doneBtnText.setText(n > 0 ? "Done (" + n + ")" : "Done");
+    String title = "Select files";
+    if (n > 1) {
+      long bytes = 0;
+      boolean partial = false;
+      for (Entry entry : selected) {
+        if (entry.size < 0) partial = true;
+        else bytes += entry.size;
+      }
+      title = partial && bytes == 0 ? "Size unavailable" : humanSize(bytes) + (partial ? " · partial" : "");
+    }
+    if (!title.contentEquals(pickerTitle.getText())) {
+      pickerTitle.setText(title);
+      Motion.fade(pickerTitle);
+    }
     doneBtn.setEnabled(n > 0);
     doneBtn.animate().alpha(n > 0 ? 1f : 0.45f).setDuration(140).start();
   }

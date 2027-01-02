@@ -90,7 +90,10 @@ public class Main extends Activity {
   int[] pastels, tints;
   LinearLayout frame, body, header, selectionBar, footer, sortRow, rangeRow;
   SearchControls searchChoices;
-  TextView selectionCount;
+  TextView selectionCount, selectionBytes;
+  final SelectionSize selectionSize = new SelectionSize(this);
+  ListDetails listDetails;
+  ImageView detailButton;
   ImageView layoutToggle;
   boolean selecting;
   int slideDirection;
@@ -305,6 +308,7 @@ public class Main extends Activity {
     restoredAudioIntent = state != null;
     prefs = getSharedPreferences("lilac", 0);
     history = new RecentFiles(this);
+    listDetails = new ListDetails(this);
     root = Environment.getExternalStorageDirectory().getAbsoluteFile();
     // Standard emulated storage is already absolute and canonical. Resolve OEM aliases.
     if (!root.getPath().matches("/storage/emulated/[0-9]+")) {
@@ -666,6 +670,8 @@ public class Main extends Activity {
 
   @Override
   public void onDestroy() {
+    selectionSize.close();
+    if (listDetails != null) listDetails.close();
     if (navx.menu != null) navx.menu.finish();
     tree.detach();
     volumes.stop();
@@ -1027,6 +1033,8 @@ public class Main extends Activity {
   }
 
   void render() {
+    selectionSize.cancel();
+    detailButton = null;
     rangeDrag.stop();
     dockMotion.reset();
     brand = null;
@@ -1604,8 +1612,11 @@ public class Main extends Activity {
     selectionBar.setMinimumHeight(dp(page == 5 ? 58 : 56));
     tonalButton(selectionBar, ic_close, "Cancel selection", this::clearSelection, true);
     gap(selectionBar, 8);
-    selectionCount =
-        put(selectionBar, one("", page == 0 ? 15 : 21, page == 0 ? onChip : fg, true), 0, WRAP, 1);
+    LinearLayout summary = put(selectionBar, col(), 0, WRAP, 1);
+    selectionCount = add(summary, one("", page == 0 ? 15 : 19, page == 0 ? onChip : fg, true));
+    selectionBytes = add(summary, one("", 12, page == 0 ? onChip : accent, true));
+    selectionBytes.setVisibility(View.GONE);
+    selectionBytes.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     selectionCount.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     int[] actions = Dock.selectionActions(this);
     if (side.shortWindow() || page == 5 || page == 0) {
@@ -1620,6 +1631,7 @@ public class Main extends Activity {
       more.setOnClickListener(this::selectionOptions);
     }
     showSelectionHeader();
+    selectionSize.update();
   }
 
   void showSelectionHeader() {
@@ -1786,7 +1798,10 @@ public class Main extends Activity {
             navx::dualToggle);
       }
       if (page == 3) button(actions, ic_settings, "Settings", this::settings);
-      else button(actions, ic_more_vert, "More options", this::options);
+      else if (page == 1 || page == 4) {
+        detailButton = button(actions, ic_info, "List details", listDetails::show);
+        listDetails.tint();
+      } else button(actions, ic_more_vert, "More options", this::options);
     }
     boolean showTabs = page == 1 && !navx.dual() && !side.shortWindow() && navx.pref("tabs", true);
     if (page == 5) {
@@ -2604,6 +2619,7 @@ public class Main extends Activity {
 
   void changeLayout() {
     grid = !grid;
+    listDetails.tint();
     prefs.edit().putBoolean(gallery() ? "mediaGrid" : "grid", grid).apply();
     layoutToggle.setImageResource(grid ? ic_view_list : ic_grid_view);
     layoutToggle.setContentDescription(grid ? "List view" : "Grid view");
@@ -2832,6 +2848,7 @@ public class Main extends Activity {
       View more = selectionBar.findViewWithTag("selectionMore");
       if (more != null) more.setVisibility(empty ? View.GONE : View.VISIBLE);
     }
+    selectionSize.update();
     if (page == 0) {
       updateCells(homeRecent);
       if (!active && homeIndex.result != null) bindHome(homeIndex.result);

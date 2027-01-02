@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.1.4](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.4) · 2027-01-02
+
+- Tap the info icon in folders or categories to customize list rows. Pick fields in display order and preview the result. Turn custom details off to restore the original layout. Grid cards stay unchanged.
+- Select multiple files to see their combined size below the count. Lilac measures folders in the background, avoids double-counting nested items and marks incomplete totals.
+
 ## [3.1.3](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.3) · 2027-01-02
 
 - File information now groups embedded tags, camera settings, technical details and file properties into collapsible sections. Long-press a value to copy it.

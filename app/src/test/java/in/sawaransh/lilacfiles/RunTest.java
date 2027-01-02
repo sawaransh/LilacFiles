@@ -804,6 +804,99 @@ public class RunTest {
   }
 
   @Test
+  public void listDetailsOptInAndRestore() throws Exception {
+    Main m = start();
+    File file = new File(m.root, "Example.txt");
+    java.nio.file.Files.writeString(file.toPath(),"Example");
+    m.grid = false;
+    m.openDir(m.root);
+    snap(m,"listDefault");
+    Assert.assertNull(action(m.header,"More options"));
+    FileCell row = (FileCell) m.listView.getChildAt(0);
+    String standard = row.detail.getText().toString();
+    Assert.assertEquals(row.details,standard);
+    FileCell tile = new FileCell(m,true,false).bind(file);
+    String original = tile.detail.getText().toString();
+    action(m.header,"List details").performClick();
+    click(m,"Custom details");
+    click(m,"Modified");
+    click(m,"Type");
+    idle();
+    captureWindow(m.dialog.getWindow().getDecorView(),"listFields");
+    Assert.assertEquals(m.size(7) + "  ·  TXT",row.detail.getText().toString());
+    tile.updateMetadata();
+    Assert.assertEquals(original,tile.detail.getText().toString());
+    m.close();
+    ListDetails previous = m.listDetails;
+    m.listDetails = new ListDetails(m);
+    FileCell restored = new FileCell(m,false,false).bind(file);
+    Assert.assertEquals(row.detail.getText().toString(),restored.detail.getText().toString());
+    m.listDetails.close();
+    m.listDetails = previous;
+    action(m.header,"List details").performClick();
+    click(m,"Custom details");
+    m.close();
+    Assert.assertEquals(standard,row.detail.getText().toString());
+    Assert.assertEquals(1,row.detail.getMaxLines());
+  }
+
+  @Test
+  @Config(qualifiers = "w320dp-h640dp-420dpi", sdk = 37)
+  public void listDetailsEmbeddedFieldsAndRecycling() throws Exception {
+    Main m = start();
+    File image = new File(m.root,"Sample.png");
+    try (FileOutputStream out = new FileOutputStream(image)) {
+      Bitmap.createBitmap(40,30,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG,100,out);
+    }
+    File other = new File(m.root,"Test.bin");
+    other.createNewFile();
+    m.grid = false;
+    m.openDir(m.root);
+    snap(m,"listDetailsNarrow");
+    action(m.header,"List details").performClick();
+    click(m,"Custom details");
+    click(m,"Dimensions");
+    click(m,"Close");
+    FileCell cell = (FileCell)m.listView.getChildAt(0);
+    for (int i = 0; i < 80 && !cell.detail.getText().toString().contains("40 × 30"); i++) {
+      idle();
+      Thread.sleep(10);
+    }
+    Assert.assertTrue(cell.detail.getText().toString().contains("40 × 30"));
+    cell.bind(other);
+    Assert.assertFalse(cell.detail.getText().toString().contains("40 × 30"));
+  }
+
+  @Test
+  public void selectionSizeIncludesFoldersAndCancelsOldTotals() throws Exception {
+    Main m = start();
+    File folder = new File(m.root,"Photos");
+    Assert.assertTrue(folder.mkdir());
+    File nested = new File(folder,"a.jpg"), other = new File(m.root,"note.txt");
+    java.nio.file.Files.write(nested.toPath(),new byte[2000]);
+    java.nio.file.Files.write(other.toPath(),new byte[3000]);
+    m.openDir(m.root);
+    snap(m,"sizeBefore");
+    m.toggle(folder);
+    Assert.assertEquals(View.GONE,m.selectionBytes.getVisibility());
+    m.toggle(other);
+    m.toggle(nested);
+    for (int i=0; i<80 && !m.size(5000).contentEquals(m.selectionBytes.getText()); i++) {
+      idle();
+      Thread.sleep(12);
+    }
+    Assert.assertEquals(m.size(5000),m.selectionBytes.getText().toString());
+    Assert.assertEquals("3 selected",m.selectionCount.getText().toString());
+    snap(m,"selectionTotal");
+    m.toggle(other);
+    m.toggle(folder);
+    idle();
+    Assert.assertEquals(View.GONE,m.selectionBytes.getVisibility());
+    m.clearSelection();
+    Assert.assertEquals(View.GONE,m.selectionBar.getVisibility());
+  }
+
+  @Test
   public void selectionDoesNotReloadOrLoseScroll() throws Exception {
     Main m = start();
     for (int i = 0; i < 90; i++) new File(m.root, "Note " + i + ".txt").createNewFile();
@@ -819,7 +912,7 @@ public class RunTest {
     int generation = m.epoch;
     FileCell cell = (FileCell) grid.getChildAt(1);
     File a = cell.file;
-    Assert.assertTrue(cell.image.performClick());
+    Assert.assertTrue(cell.image.performLongClick());
     idle();
     Assert.assertTrue(m.selected.contains(a));
     Assert.assertTrue(cell.isActivated());
@@ -845,7 +938,7 @@ public class RunTest {
     Assert.assertSame(grid, m.listView);
     FileCell tile = (FileCell) grid.getChildAt(0);
     Assert.assertTrue(tile.tile);
-    tile.image.performClick();
+    tile.performLongClick();
     FileCell other = (FileCell) grid.getChildAt(1);
     other.performClick();
     tile.performClick();
@@ -869,7 +962,7 @@ public class RunTest {
     snap(m, "selection_split");
     android.widget.GridView leftGrid = m.listView, rightGrid = m.navx.second;
     int generation = m.epoch;
-    ((FileCell) rightGrid.getChildAt(0)).image.performClick();
+    ((FileCell) rightGrid.getChildAt(0)).image.performLongClick();
     Assert.assertTrue(m.selected.contains(b));
     m.selectAll();
     Assert.assertEquals(java.util.Set.of(b), m.selected);
@@ -1918,6 +2011,7 @@ public class RunTest {
   public void rangeDragReversesAndPreservesEarlierSelections() throws Exception {
     Main m = start();
     for (int i = 0; i < 36; i++) new File(m.root, "Petal" + i + ".png").createNewFile();
+    m.prefs.edit().putBoolean("catFolders:0",false).apply();
     m.category = 0;
     m.go(4);
     m.scan.submit(() -> {}).get(5, TimeUnit.SECONDS);
@@ -2381,7 +2475,7 @@ public class RunTest {
     View panel = f.sortDialog.getWindow().getDecorView();
     action(panel, "Size").performClick();
     action(panel, "Ascending").performClick();
-    action(panel, "Apply sort").performClick();
+    action(panel, "Apply").performClick();
     idle();
     Assert.assertSame(f.dialog, m.dialog);
     Assert.assertEquals("i", f.search.getText().toString());
@@ -2396,7 +2490,7 @@ public class RunTest {
     Assert.assertTrue(action(panel, "Size").isSelected());
     action(panel, "Type").performClick();
     action(panel, "Descending").performClick();
-    action(panel, "Apply sort").performClick();
+    action(panel, "Apply").performClick();
     idle();
     Assert.assertSame(small, f.visible.get(1));
     Assert.assertEquals(7, f.sort);

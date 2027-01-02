@@ -1,0 +1,2 @@
+- Tap the info icon in folders or categories to customize list rows. Pick fields in display order and preview the result. Turn custom details off to restore the original layout. Grid cards stay unchanged.
+- Select multiple files to see their combined size below the count. Lilac measures folders in the background, avoids double-counting nested items and marks incomplete totals.

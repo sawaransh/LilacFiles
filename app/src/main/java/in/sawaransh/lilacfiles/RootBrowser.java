@@ -155,7 +155,20 @@ final class RootBrowser extends BaseAdapter {
 
   private void updateBatchBar() {
     batchBar.setVisibility(selecting && !selectedPaths.isEmpty() ? View.VISIBLE : View.GONE);
-    batchCount.setText(selectedPaths.size() + " selected");
+    String label = selectedPaths.size() + " selected";
+    if (selectedPaths.size() > 1) {
+      long bytes = 0;
+      boolean partial = false;
+      for (RootAccess.Entry entry : selectedEntries()) {
+        if (entry.dir || entry.size < 0) partial = true;
+        else bytes += entry.size;
+      }
+      label += "\n" + (partial && bytes == 0 ? "Size unavailable"
+          : m.size(bytes) + (partial ? " · partial" : ""));
+    }
+    batchCount.setSingleLine(false);
+    batchCount.setMaxLines(2);
+    batchCount.setText(label);
   }
 
   private void batchCopyOut() {

@@ -42,7 +42,12 @@ final class FileCell extends LinearLayout {
   private float imageRadiusPx;
   File file;
   String details;
-  int metadataRevision, listRevision;
+  int metadataRevision, listRevision, detailVersion;
+  Runnable loadDetails;
+  String detailKey;
+  java.util.concurrent.Future<?> detailJob;
+  private boolean custom;
+  private final View detailGap;
 
   FileCell(Main m, boolean tile, boolean secondary) {
     super(m);
@@ -134,7 +139,7 @@ final class FileCell extends LinearLayout {
       name.setMaxLines(4);
       name.setEllipsize(TextUtils.TruncateAt.END);
     }
-    m.gap(desc, 4);
+    detailGap = m.put(desc, new Space(m), 4, 4, 0);
     detail = m.add(desc, m.one("", 12, m.sub, false));
     if (gallery) {
       detail.setVisibility(GONE);
@@ -235,7 +240,7 @@ final class FileCell extends LinearLayout {
   FileCell bind(File f, HomeIndex.Entry metadata) {
     if (f.equals(file)) {
       if (previewKind >= 0 && thumbnail != null && thumbnail.isCancelled()) requestPreview();
-      if (metadataRevision != m.organize.revision) updateMetadata();
+      if (metadataRevision != m.organize.revision || detailVersion != m.listDetails.version) updateMetadata();
       updateSelection(false);
       return this;
     }
@@ -339,12 +344,65 @@ final class FileCell extends LinearLayout {
       }
     }
     java.util.Set<String> tags = m.organize.tags(file);
+    detailVersion = m.listDetails.version;
+    stopDetails();
+    if (m.listDetails.active(this)) {
+      custom = true;
+      String tagText = tags.isEmpty() ? "" : "#" + String.join("  #", tags);
+      detail.setTextColor(tags.isEmpty() || !m.listDetails.showTags() ? m.sub : m.accent);
+      m.listDetails.bind(this, folder, previewModified, previewLength, tagText);
+      return;
+    }
+    if (custom) {
+      custom = false;
+      detail.setSingleLine(true);
+      detail.setHorizontallyScrolling(false);
+      detail.setEllipsize(m.page == 5 ? TextUtils.TruncateAt.MIDDLE : TextUtils.TruncateAt.END);
+      detailGap.setVisibility(VISIBLE);
+    }
     detail.setVisibility(tags.isEmpty() && tile && m.gallery() ? GONE : VISIBLE);
     detail.setText(
         tags.isEmpty()
             ? details
             : "#" + String.join("  #", tags) + (tile ? "" : "  ·  " + details));
     detail.setTextColor(tags.isEmpty() ? m.sub : m.accent);
+  }
+
+  void customLine(String line) {
+    detail.setSingleLine(false);
+    detail.setMaxLines(3);
+    detail.setEllipsize(TextUtils.TruncateAt.END);
+    detail.setText(line);
+    detailGap.setVisibility(line.isEmpty() ? GONE : VISIBLE);
+    detail.setVisibility(detailGap.getVisibility());
+  }
+
+  private void stopDetails() {
+    if (loadDetails != null) removeCallbacks(loadDetails);
+    if (detailJob != null) detailJob.cancel(true);
+    if (detailKey != null) {
+      detail.animate().cancel();
+      detail.setAlpha(1);
+    }
+    loadDetails = null;
+    detailJob = null;
+    detailKey = null;
+  }
+
+  @Override
+  protected void onAttachedToWindow() {
+    super.onAttachedToWindow();
+    if (file != null && (detailVersion != m.listDetails.version || loadDetails != null))
+      updateMetadata();
+  }
+
+  @Override
+  protected void onDetachedFromWindow() {
+    if (detailKey != null) {
+      stopDetails();
+      detailVersion = -1;
+    }
+    super.onDetachedFromWindow();
   }
 
   private void styleTileMark(boolean activePicking, boolean activePicked) {

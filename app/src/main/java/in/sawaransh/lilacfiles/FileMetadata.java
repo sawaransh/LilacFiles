@@ -71,26 +71,31 @@ final class FileMetadata {
   }
 
   static FileMetadata read(File f) {
+    return read(f, true, true, true, true);
+  }
+
+  static FileMetadata read(File f, boolean dimensions, boolean tracks, boolean tags, boolean header) {
     FileMetadata data = new FileMetadata();
     int kind = Disk.fileKind(f);
     if (kind == 0) {
-      data.attempt(() -> data.image(f));
-      data.attempt(() -> data.exif(f));
-      if (Disk.ext(f).equals("png")) data.attempt(() -> data.png(f));
+      if (dimensions) data.attempt(() -> data.image(f));
+      if (tags) data.attempt(() -> data.exif(f));
+      if (tags && Disk.ext(f).equals("png")) data.attempt(() -> data.png(f));
     } else if (kind == 1 || kind == 2) {
       data.attempt(() -> data.media(f));
-      data.attempt(() -> data.tracks(f));
+      if (tracks) data.attempt(() -> data.tracks(f));
+      if (!tags) return data;
       data.attempt(() -> {
         try (FileInputStream in = new FileInputStream(f)) {
           AudioTags.parse(in, data);
         }
       });
       data.attempt(() -> data.mp4(f));
-    } else if (kind >= 3 && kind <= 5) {
+    } else if (tags && kind >= 3 && kind <= 5) {
       if (Disk.ext(f).equals("pdf")) data.attempt(() -> data.pdf(f));
       else data.attempt(() -> data.container(f));
     }
-    data.attempt(() -> {
+    if (header) data.attempt(() -> {
       FileTypeDetector.Result type = FileTypeDetector.detect(f);
       if (!type.extension.isEmpty())
         data.header = type.label + (type.extensionMatches ? "" : " · expected ." + type.extension);
