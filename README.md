@@ -3,7 +3,7 @@
   <p><strong>Android 12+</strong> · Works offline · <a href="LICENSE">MIT&nbsp;license</a></p>
   <p>
     <a href="https://github.com/sawaransh/LilacFiles/releases/latest"><img src="docs/showcase/download.svg" height="43" alt="Download APK"></a>
-    <a href="https://apps.obtainium.imranr.dev/redirect.html?r=obtainium%3A%2F%2Fadd%2Fhttps%3A%2F%2Fgithub.com%2Fsawaransh%2FLilacFiles"><img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" height="43" alt="Get it on Obtainium"></a>
+    <a href="https://apps.obtainium.imranr.dev/redirect.html?r=obtainium%3A%2F%2Fadd%2Fhttps%3A%2F%2Fgithub.com%2Fsawaransh%2FLilacFiles"><img src="docs/showcase/obtainium.svg" height="43" alt="Get it on Obtainium"></a>
     <a href="docs/guide.md"><img src="docs/showcase/guide.svg" height="43" alt="User guide"></a>
     <a href="https://github.com/sawaransh/LilacFiles/issues"><img src="docs/showcase/feedback.svg" height="43" alt="Feedback"></a>
     <a href="SUPPORT.md"><img src="docs/showcase/support.svg" height="43" alt="Support"></a>
