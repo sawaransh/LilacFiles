@@ -53,11 +53,15 @@ final class AudioTags {
   }
 
   static String parse(FileInputStream stream) throws IOException {
+    return parse(stream, null);
+  }
+
+  static String parse(FileInputStream stream, FileMetadata metadata) throws IOException {
     FileChannel channel = stream.getChannel();
     DataInputStream in = new DataInputStream(stream);
     int magic = in.readInt();
-    if (magic == 0x664c6143) return flac(in, channel);
-    if (magic == 0x4f676753) return oggLyrics(channel);
+    if (magic == 0x664c6143) return flac(in, channel, metadata);
+    if (magic == 0x4f676753) return oggLyrics(channel, metadata);
     int version = magic & 255;
     if (magic >>> 8 != 0x494433 || (version != 3 && version != 4)) return null;
     in.readByte();
@@ -71,7 +75,28 @@ final class AudioTags {
       int format = in.readUnsignedShort() & 255;
       long next = channel.position() + length;
       if (frame == 0 || length <= 0 || next > end) break;
-      if (frame == 0x55534c54 && format == 0 && length >= 6 && length <= 65536) {
+      if (metadata != null && format == 0 && length <= 65536
+          && (frame >>> 24 == 'T' || frame == 0x434f4d4d)) {
+        byte[] bytes = new byte[length];
+        in.readFully(bytes);
+        String key = new String(ByteBuffer.allocate(4).putInt(frame).array(), StandardCharsets.US_ASCII);
+        int encoding = bytes[0] & 255;
+        Charset[] encodings = {StandardCharsets.ISO_8859_1, StandardCharsets.UTF_16,
+            StandardCharsets.UTF_16BE, StandardCharsets.UTF_8};
+        if (encoding < encodings.length) {
+          int start = key.equals("COMM") ? 4 : 1;
+          if (start < length) {
+            String value = new String(bytes,start,length-start,encodings[encoding]);
+            int separator = value.indexOf(0);
+            if (separator >= 0 && (key.equals("COMM") || key.equals("TXXX"))) {
+              if (key.equals("TXXX")) key = value.substring(0,separator);
+              value = value.substring(separator+1).replace("\ufeff","");
+            }
+            metadata.tag(key,value);
+          }
+        }
+      }
+      if (metadata == null && frame == 0x55534c54 && format == 0 && length >= 6 && length <= 65536) {
         byte[] b = new byte[length];
         in.readFully(b);
         Charset[] enc = {
@@ -94,12 +119,17 @@ final class AudioTags {
     return null;
   }
 
+  private static void comment(FileMetadata metadata, String entry) {
+    int split = entry.indexOf('=');
+    if (split > 0 && split < 64) metadata.tag(entry.substring(0,split),entry.substring(split+1));
+  }
+
   private static int syncSize(int n) {
     if ((n & 0x80808080) != 0) return -1;
     return ((n >>> 24) << 21) | (((n >> 16) & 127) << 14) | (((n >> 8) & 127) << 7) | (n & 127);
   }
 
-  private static String flac(DataInputStream in, FileChannel channel) throws IOException {
+  private static String flac(DataInputStream in, FileChannel channel, FileMetadata metadata) throws IOException {
     for (int i = 0; i < 128; i++) {
       int header = in.readInt(), size = header & 0xffffff;
       long next = channel.position() + size;
@@ -117,7 +147,8 @@ final class AudioTags {
           if (n < 0 || n > b.remaining()) return null;
           if (n <= 65536) {
             String entry = new String(data, b.position(), n, StandardCharsets.UTF_8);
-            if (entry.regionMatches(true, 0, "LYRICS=", 0, 7)
+            if (metadata != null) comment(metadata,entry);
+            else if (entry.regionMatches(true, 0, "LYRICS=", 0, 7)
                 || entry.regionMatches(true, 0, "UNSYNCEDLYRICS=", 0, 15)) {
               String text = entry.substring(entry.indexOf('=') + 1).trim();
               if (!text.isEmpty()) return text;
@@ -132,7 +163,7 @@ final class AudioTags {
     return null;
   }
 
-  private static String oggLyrics(FileChannel channel) throws IOException {
+  private static String oggLyrics(FileChannel channel, FileMetadata metadata) throws IOException {
     channel.position(0);
     // Read up to first 64 KB to inspect the Vorbis/Opus comment header packet.
     int max = (int) Math.min(channel.size(), 65536L);
@@ -172,7 +203,8 @@ final class AudioTags {
           int n = cb.getInt();
           if (n < 0 || n > cb.remaining()) return null;
           String entry = new String(buf, cb.position(), n, StandardCharsets.UTF_8);
-          if (entry.regionMatches(true, 0, "LYRICS=", 0, 7)
+          if (metadata != null) comment(metadata,entry);
+          else if (entry.regionMatches(true, 0, "LYRICS=", 0, 7)
               || entry.regionMatches(true, 0, "UNSYNCEDLYRICS=", 0, 15)) {
             String text = entry.substring(entry.indexOf('=') + 1).trim();
             if (!text.isEmpty()) return text;

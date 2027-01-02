@@ -1115,13 +1115,14 @@ public class RunTest {
     Assert.assertNotNull(action(stage.root, "Copy path"));
     stage.back();
     Assert.assertSame(stage, m.dialog);
-    Assert.assertTrue(stage.details.getText().toString().contains("70 × 50"));
+    Assert.assertTrue(stage.title.getContentDescription().toString().contains("70 × 50"));
     stage.photo.scale(3, 200, 300);
     Assert.assertEquals(3f, stage.photo.zoom, .001f);
     stage.photo.scale(.25f, 200, 300);
     Assert.assertEquals(1f, stage.photo.zoom, .001f);
     stage.information();
-    idle();
+    waitFor(m, "Technical");
+    captureWindow(stage.root,"mediaDetails");
     Assert.assertEquals(View.VISIBLE, stage.info.getVisibility());
     stage.back();
     idle();
@@ -3504,6 +3505,97 @@ public class RunTest {
   }
 
   @Test
+  public void fileMetadataPhotoVideoAndPdf() throws Exception {
+    Main m = start();
+    File png = new File(m.root,"example.png");
+    try (FileOutputStream out = new FileOutputStream(png)) {
+      Bitmap.createBitmap(70,50,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG,100,out);
+    }
+    Assert.assertEquals("70 × 50 px",FileMetadata.read(png).technical.get("Dimensions"));
+    File video = new File(m.root,"test.mp4");
+    byte[] data = new byte[]{0,0,0,1,0,0,0,0,84,101,115,116};
+    for (String type : new String[]{"data","©cmt","ilst","meta","udta","moov"}) {
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      DataOutputStream box = new DataOutputStream(bytes);
+      box.writeInt(8 + data.length + (type.equals("meta") ? 4 : 0));
+      box.writeBytes(type);
+      if (type.equals("meta")) box.writeInt(0);
+      box.write(data);
+      data = bytes.toByteArray();
+    }
+    try (DataOutputStream out = new DataOutputStream(new FileOutputStream(video))) {
+      out.writeInt(12);
+      out.writeBytes("ftypisom");
+      out.write(data);
+    }
+    Assert.assertEquals("Test",FileMetadata.read(video).tags.get("Comment"));
+    File pdf = new File(m.root,"doc.pdf");
+    java.nio.file.Files.writeString(pdf.toPath(),"%PDF-1.4\n2 0 obj << /Author (Pat) /Title (Notes) >> endobj\ntrailer << /Info 2 0 R >>");
+    Assert.assertEquals("Pat",FileMetadata.read(pdf).tags.get("Author"));
+  }
+
+  @Test
+  public void fileMetadataAudioAndSheet() throws Exception {
+    Main m = start();
+    File f = new File(m.root,"Sample.mp3");
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    DataOutputStream tags = new DataOutputStream(bytes);
+    TagWriter.text(tags,"TIT2","Café",4);
+    TagWriter.text(tags,"TLAN","eng",4);
+    TagWriter.text(tags,"TDOR","2002",4);
+    TagWriter.text(tags,"TCON","Jazz",4);
+    TagWriter.frame(tags,"COMM",new byte[]{3,101,110,103,0,78,111,116,101},4);
+    try (DataOutputStream out = new DataOutputStream(new FileOutputStream(f))) {
+      out.writeBytes("ID3");
+      out.write(new byte[]{4,0,0});
+      out.writeInt(TagWriter.sync(bytes.size()));
+      bytes.writeTo(out);
+    }
+    FileMetadata data = FileMetadata.read(f);
+    Assert.assertEquals("Café",data.tags.get("Title"));
+    Assert.assertEquals("eng",data.tags.get("Language"));
+    Assert.assertEquals("Note",data.tags.get("Comment"));
+    Assert.assertEquals("2002",data.tags.get("Original date"));
+    Assert.assertEquals("Jazz",data.tags.get("Genre"));
+    SelectionDetails.show(m,java.util.Collections.singletonList(f));
+    waitFor(m,"Embedded metadata");
+    waitFor(m, "Close");
+    captureWindow(m.dialog.getWindow().getDecorView(),"metadataSheet");
+    click(m,"Embedded metadata");
+    idle();
+    click(m,"Embedded metadata");
+    idle();
+    Assert.assertNotNull(action(m.dialog.getWindow().getDecorView(),"Show in folder"));
+    m.close();
+    java.nio.file.Files.write(f.toPath(), new byte[]{73,68,51,4,0,0,127});
+    Assert.assertTrue(FileMetadata.read(f).tags.isEmpty());
+  }
+
+  @Test
+  public void fileMetadataDocumentsAndArchives() throws Exception {
+    Main m = start();
+    File f = new File(m.root,"test.docx");
+    try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(new FileOutputStream(f))) {
+      out.setComment("Release");
+      out.putNextEntry(new java.util.zip.ZipEntry("docProps/core.xml"));
+      out.write(("<core xmlns:dc='urn:dc'><dc:title>Trip</dc:title>"
+          + "<dc:creator>Author</dc:creator><dc:description>My notes</dc:description></core>").getBytes("UTF-8"));
+      out.closeEntry();
+    }
+    FileMetadata data = FileMetadata.read(f);
+    Assert.assertEquals("Release",data.tags.get("Comment"));
+    Assert.assertEquals("Trip",data.tags.get("Title"));
+    Assert.assertEquals("Author",data.tags.get("Author"));
+    Assert.assertEquals("My notes",data.tags.get("Description"));
+    Assert.assertEquals("1",data.technical.get("Entries"));
+    File plain = new File(m.root,"empty.unknown");
+    plain.createNewFile();
+    m.showFileDetails(plain);
+    waitFor(m,"Show in folder");
+    Assert.assertNull(action(m.dialog.getWindow().getDecorView(),"Embedded metadata"));
+  }
+
+  @Test
   public void audioTags() throws Exception {
     Main m = start();
     File track = new File(m.getCacheDir(), "sample.mp3");
@@ -4042,6 +4134,13 @@ public class RunTest {
       click(m, "Repeat");
       Assert.assertEquals(1, m.prefs.getInt("musicRepeat", -1));
       click(m, "Player options");
+      click(m, "File information");
+      waitFor(m,"File");
+      click(m,"Close");
+      idle();
+      Assert.assertSame(m.music.player.owner,m.dialog);
+      Assert.assertTrue(s.playing);
+      click(m,"Player options");
       click(m, "Lyrics alignment, Right");
       Assert.assertEquals(android.view.Gravity.RIGHT, m.prefs.getInt("lyricGravity", -1));
       click(m, "Edit track");

@@ -537,7 +537,7 @@ final class MusicPlayer {
               m.dialog = owner;
               if (MusicService.current == s) update();
               else m.close();
-            } else if (m.dialog != owner) owner.dismiss();
+            } else if (m.dialog != owner && m.dialog != sheet) owner.dismiss();
           });
       return content;
     }
@@ -576,6 +576,10 @@ final class MusicPlayer {
               editor.open();
             }
           });
+      choice(b, ic_info, "File information", () -> {
+        if (s.song != null && s.song.uri == null && s.song.file != null)
+          FileInformation.bind(m, m.add(panel("File information"), m.col()), s.song.file);
+      });
       choice(b, ic_schedule, "Sync lyrics", () -> new LyricSync(m, s).open());
       choice(b, ic_share, "Share", () -> m.external(s.song.file, true));
       if (Modules.installed(m, Modules.MEDIA)) {

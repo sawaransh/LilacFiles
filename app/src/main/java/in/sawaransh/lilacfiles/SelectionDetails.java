@@ -99,6 +99,10 @@ final class SelectionDetails extends SimpleFileVisitor<Path> {
 
   static void show(Main m, List<File> selected) {
     boolean single = selected.size() == 1;
+    if (single && selected.get(0).isFile()) {
+      FileInformation.show(m, selected.get(0));
+      return;
+    }
     LinearLayout box = m.sheet(single ? selected.get(0).getName() : "Selection details");
     Dialog owner = m.dialog;
     LinearLayout card = m.add(box, m.col());

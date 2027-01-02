@@ -3723,9 +3723,12 @@ public class Main extends Activity {
           () -> compress(one));
 
     hint(l, "Info");
-    option(l, ic_info, "Details", () -> showFileDetails(f));
     if (dialog instanceof MediaStage) {
       MediaStage stage = (MediaStage) dialog;
+      optionRow(l, ic_info, "Details", () -> {
+        stage.hideMenu();
+        stage.information();
+      });
       optionRow(
           l,
           ic_delete,
@@ -3734,7 +3737,10 @@ public class Main extends Activity {
             stage.hideMenu();
             stage.confirmDelete();
           });
-    } else if (!fromDock) option(l, ic_delete, "Move to bin", () -> remove(one, false));
+    } else {
+      option(l, ic_info, "Details", () -> showFileDetails(f));
+      if (!fromDock) option(l, ic_delete, "Move to bin", () -> remove(one, false));
+    }
   }
 
   void showFileDetails(File f) {
@@ -3742,50 +3748,7 @@ public class Main extends Activity {
       SelectionDetails.show(this, Collections.singletonList(f));
       return;
     }
-    LinearLayout info = sheet(f.getName());
-    Dialog owner = dialog;
-    TextView bodyText =
-        add(
-            info,
-            label(
-                Reader.mime(f)
-                    + "   ·   "
-                    + size(f.length())
-                    + "\n\n"
-                    + f.getPath()
-                    + "\n\nModified "
-                    + java.text.DateFormat.getDateTimeInstance()
-                        .format(new Date(f.lastModified())),
-                14,
-                sub,
-                false));
-    pad(bodyText, 9, 9);
-    bodyText.setLineSpacing(dp(3), 1);
-    option(info, ic_folder_open, "Show in folder", () -> openDir(f.getParentFile()));
-    if (Modules.installed(this, Modules.SEARCH)) {
-      images.submit(
-          () -> {
-            try {
-              FileTypeDetector.Result det = FileTypeDetector.detect(f);
-              ui.post(
-                  () -> {
-                    if (dialog != owner) return;
-                    String extra =
-                        "\n\nDetected header: "
-                            + det.label
-                            + (!det.extensionMatches
-                                ? " (extension ."
-                                    + Disk.ext(f)
-                                    + " does not match ."
-                                    + det.extension
-                                    + ")"
-                                : "");
-                    bodyText.setText(bodyText.getText() + extra);
-                  });
-            } catch (Exception ignored) {
-            }
-          });
-    }
+    FileInformation.show(this, f);
   }
 
   void toggleHideFile(File f) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.1.3](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.3) · 2027-01-02
+
+- File information now groups embedded tags, camera settings, technical details and file properties into collapsible sections. Long-press a value to copy it.
+- Inspect photos, videos and local tracks without leaving the viewer or interrupting playback.
+- See available titles, authors, artists, original dates, descriptions, comments, genres and languages. Fields vary by file and format.
+
 ## [3.1.2](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.2) · 2027-01-02
 
 - Recent files now shows only files you open in Lilac, most recent first. History starts empty after this update. Background downloads and app activity no longer fill the list.

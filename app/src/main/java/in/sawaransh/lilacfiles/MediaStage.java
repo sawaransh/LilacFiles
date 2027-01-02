@@ -15,7 +15,9 @@ final class MediaStage extends Dialog {
   final Main m;
   final FrameLayout root;
   final LinearLayout top, bottom, info;
-  final TextView title, details, notice;
+  final TextView title, notice;
+  final ScrollView infoScroll;
+  final LinearLayout infoBody;
   ImageView heart;
   final ImageView source;
   final File original;
@@ -79,10 +81,9 @@ final class MediaStage extends Dialog {
     LinearLayout h = m.add(info, m.row());
     m.put(h, m.one("File information", 19, m.fg, true), 0, WRAP, 1);
     m.button(h, ic_close, "Close information", this::back);
-    details = m.add(info, m.label("", 15, m.fg, false));
-    details.setLineSpacing(m.dp(4), 1);
-    details.setMaxLines(7);
-    details.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+    infoScroll = m.put(info, new ScrollView(m), MATCH, WRAP, 1);
+    infoBody = m.col();
+    infoScroll.addView(infoBody);
     m.gap(info, 14);
     LinearLayout actions = m.add(info, m.row());
     m.put(
@@ -517,17 +518,7 @@ final class MediaStage extends Dialog {
     title.setText(f.getName());
     title.setContentDescription(f.getName() + ", " + summary);
     updateHeart();
-    details.setText(
-        f.getName()
-            + "\n"
-            + format
-            + "  ·  "
-            + m.size(f.length())
-            + "\n"
-            + java.text.DateFormat.getDateTimeInstance()
-                .format(new java.util.Date(f.lastModified()))
-            + "\n"
-            + f.getParent());
+    if (info.getVisibility() == View.VISIBLE) bindInfo();
     hideNotice.run();
   }
 
@@ -538,8 +529,15 @@ final class MediaStage extends Dialog {
     notice.postDelayed(hideNotice, 950);
   }
 
+  private void bindInfo() {
+    FileInformation.bind(m, infoBody, file);
+    infoScroll.scrollTo(0, 0);
+  }
+
   void information() {
-    if (details.length() == 0) return;
+    if (file == null) return;
+    info.animate().cancel();
+    bindInfo();
     controls(false);
     info.setVisibility(View.VISIBLE);
     info.post(() -> Motion.enter(info, 0, info.getHeight()));
