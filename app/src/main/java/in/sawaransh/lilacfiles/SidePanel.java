@@ -173,11 +173,7 @@ final class SidePanel {
       TextView name =
           m.put(
               bar,
-              m.one(
-                  m.page == 0 && connected == null && !settings ? "Locations" : "Lilac Files",
-                  17,
-                  m.fg,
-                  true),
+              m.one("Lilac Files", 17, m.fg, true),
               0,
               WRAP,
               1);
@@ -364,23 +360,15 @@ final class SidePanel {
     currentScroll.post(() -> currentScroll.scrollTo(0, y));
     m.put(rail, new View(m), MATCH, 1, 0).setBackgroundColor(m.line);
     LinearLayout bottomBar = m.add(rail, m.row());
-    m.pad(bottomBar, 10, 8);
+    m.pad(bottomBar, expanded() ? 14 : 8, 10);
+    bottomBar.setGravity(expanded() ? (Gravity.END | Gravity.CENTER_VERTICAL) : Gravity.CENTER);
     Runnable openSettings = settings ? m.settingsUi::back : m::settings;
-    if (expanded()) {
-      LinearLayout settingsBtn = m.pill(ic_settings, "Settings", m.chip, m.onChip, openSettings);
-      settingsBtn.setContentDescription("Settings");
-      settingsBtn.setTooltipText("Settings");
-      bottomBar.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-      bottomBar.addView(settingsBtn, new LinearLayout.LayoutParams(WRAP, WRAP));
-    } else {
-      bottomBar.setGravity(Gravity.CENTER);
-      ImageView settingsBtn = m.put(bottomBar, m.icon(ic_settings, m.accent), 48, 48, 0);
-      m.pad(settingsBtn, 12, 12);
-      settingsBtn.setContentDescription("Settings");
-      settingsBtn.setTooltipText("Settings");
-      m.touch(settingsBtn, m.chip, 24, openSettings);
-      Motion.press(settingsBtn, .95f);
-    }
+    ImageView settingsBtn = m.put(bottomBar, m.icon(ic_settings, m.onChip), 48, 48, 0);
+    m.pad(settingsBtn, 12, 12);
+    settingsBtn.setContentDescription("Settings");
+    settingsBtn.setTooltipText("Settings");
+    m.touch(settingsBtn, m.chip, 24, openSettings);
+    Motion.press(settingsBtn, .94f);
   }
 
   void updateShortcut(Shortcut shortcut) {

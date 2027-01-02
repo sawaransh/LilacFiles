@@ -79,6 +79,7 @@ public class Main extends Activity {
   SharedPreferences prefs;
   RecentFiles history;
   int recentRequest;
+  boolean recentOpenedTab;
   File root, dir, importDir, albumDir;
   boolean showClutterAlbums;
   int page = 0, tab = 0, category, sort, epoch, prev, scrollAt, scrollY;
@@ -309,6 +310,7 @@ public class Main extends Activity {
     restoredAudioIntent = state != null;
     prefs = getSharedPreferences("lilac", 0);
     history = new RecentFiles(this);
+    recentOpenedTab = !history.isSmartDefault();
     listDetails = new ListDetails(this);
     root = Environment.getExternalStorageDirectory().getAbsoluteFile();
     // Standard emulated storage is already absolute and canonical. Resolve OEM aliases.
@@ -1465,6 +1467,7 @@ public class Main extends Activity {
         "All recent files",
         () -> {
           category = -1;
+          recentOpenedTab = !history.isSmartDefault();
           go(4);
         });
     buildSelectionBar();
@@ -1502,7 +1505,7 @@ public class Main extends Activity {
     boolean show = hidden;
     int limit = recentLimit;
     scan.execute(() -> {
-      List<HomeIndex.Entry> rows = history.read(roots, show, limit);
+      List<HomeIndex.Entry> rows = history.readHome(roots, show, limit);
       ui.post(() -> {
         if (request != recentRequest || isDestroyed() || page != 0 || selecting || homeRecent == null)
           return;
@@ -1520,7 +1523,18 @@ public class Main extends Activity {
         boolean firstRows = homeRecent.getChildCount() == 0;
         homeRecent.removeAllViews();
         if (rows.isEmpty())
-          pad(add(homeRecent, label("Files you open in Lilac will appear here.", 15, sub, false)), 18, 18);
+          pad(
+              add(
+                  homeRecent,
+                  label(
+                      history.isSmartDefault()
+                          ? "New downloads, screenshots and documents will appear here."
+                          : "Files you open in Lilac will appear here.",
+                      15,
+                      sub,
+                      false)),
+              18,
+              18);
         for (HomeIndex.Entry entry : rows) {
           FileCell cell = new FileCell(this, false, false);
           cell.recentEntry = entry;
@@ -1837,21 +1851,46 @@ public class Main extends Activity {
                   : SORT[sort] + (groupBy > 0 ? " · " + SearchControls.GROUPS[groupBy] : "");
       LinearLayout sortSlot = put(tools, row(), 0, WRAP, 1);
       gap(tools, 6);
-      LinearLayout sortButton =
-          put(
-              sortSlot,
-              pill(
-                  page == 3 ? ic_delete_forever : ic_sort,
-                  txt,
-                  chip,
-                  onChip,
-                  page == 3 ? this::emptyBin : this::sorting),
-              WRAP,
-              WRAP,
-              0);
-      sortButton.setBackground(new InsetDrawable(sortButton.getBackground(), 0, dp(4), 0, dp(4)));
-      pad(sortButton, 14, 8);
-      sortButton.setContentDescription(txt);
+      if (page == 4 && category < 0) {
+        LinearLayout seg = put(sortSlot, row(), WRAP, WRAP, 0);
+        seg.setBackground(shape(raised, 22));
+        pad(seg, 3, 3);
+        String[] modeLabels = {"Recent", "Opened"};
+        for (int i = 0; i < 2; i++) {
+          final boolean openedMode = i == 1;
+          boolean on = recentOpenedTab == openedMode;
+          TextView chipView = put(seg, one(modeLabels[i], 13, on ? onAccent : sub, true), WRAP, 36, 0);
+          chipView.setGravity(Gravity.CENTER);
+          pad(chipView, 14, 0);
+          touch(
+              chipView,
+              on ? accent : 0,
+              19,
+              () -> {
+                if (recentOpenedTab == openedMode) return;
+                recentOpenedTab = openedMode;
+                render();
+              });
+          Motion.press(chipView, .96f);
+          if (i == 0) gap(seg, 3);
+        }
+      } else {
+        LinearLayout sortButton =
+            put(
+                sortSlot,
+                pill(
+                    page == 3 ? ic_delete_forever : ic_sort,
+                    txt,
+                    chip,
+                    onChip,
+                    page == 3 ? this::emptyBin : this::sorting),
+                WRAP,
+                WRAP,
+                0);
+        sortButton.setBackground(new InsetDrawable(sortButton.getBackground(), 0, dp(4), 0, dp(4)));
+        pad(sortButton, 14, 8);
+        sortButton.setContentDescription(txt);
+      }
       LinearLayout views = actionGroup(tools);
       if (folderCategory()) addCategoryFolderToggle(views);
       if (page == 1 && !navx.pref("pullHidden", true)) {
@@ -2068,7 +2107,12 @@ public class Main extends Activity {
 
   void emptyList(int p, boolean truncated) {
     if (p == 4 && category < 0) {
-      message(ic_history, "No recent files", "Files you open in Lilac will appear here.");
+      message(
+          ic_history,
+          recentOpenedTab ? "No opened files yet" : "No recent files",
+          recentOpenedTab
+              ? "Files you open in Lilac will appear here."
+              : "New downloads, screenshots and documents will appear here.");
       return;
     }
     message(
@@ -2381,8 +2425,11 @@ public class Main extends Activity {
                 } else if (p == 3) {
                   data.addAll(binItems());
                 } else if (recentOnly) {
-                  for (HomeIndex.Entry item : history.read(recentRoots, show, Integer.MAX_VALUE))
-                    data.add(item.file);
+                  List<HomeIndex.Entry> items =
+                      recentOpenedTab
+                          ? history.read(recentRoots, show, Integer.MAX_VALUE)
+                          : history.readSmart(recentRoots, show, 150);
+                  for (HomeIndex.Entry item : items) data.add(item.file);
                 } else if (p == 4 && snapshot == null)
                   limited = walk(base, show, data, "", k, null, true);
                 if (Thread.currentThread().isInterrupted()) return;
@@ -3260,21 +3307,21 @@ public class Main extends Activity {
         put(drawerRoot, sc, MATCH, 0, 1);
         put(drawerRoot, new View(this), MATCH, 1, 0).setBackgroundColor(line);
         LinearLayout drawerFooter = add(drawerRoot, row());
-        drawerFooter.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        pad(drawerFooter, 16, 10);
-        LinearLayout settingsBtn =
-            pill(
-                ic_settings,
-                "Settings",
-                chip,
-                onChip,
-                () -> {
-                  close();
-                  settings();
-                });
+        drawerFooter.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        pad(drawerFooter, 16, 12);
+        ImageView settingsBtn = put(drawerFooter, icon(ic_settings, onChip), 48, 48, 0);
+        pad(settingsBtn, 12, 12);
         settingsBtn.setContentDescription("Settings");
         settingsBtn.setTooltipText("Settings");
-        drawerFooter.addView(settingsBtn, new LinearLayout.LayoutParams(WRAP, WRAP));
+        touch(
+            settingsBtn,
+            chip,
+            24,
+            () -> {
+              close();
+              settings();
+            });
+        Motion.press(settingsBtn, .94f);
       }
       scrim.addView(sheetSurface, lp);
       scrim.setOnApplyWindowInsetsListener(
@@ -3724,6 +3771,21 @@ public class Main extends Activity {
     }
 
     hint(l, "Organize");
+    if ((page == 0 || (page == 4 && category < 0))
+        && f.getParentFile() != null
+        && (page == 0 ? history.isSmartDefault() : !recentOpenedTab)) {
+      File parentFolder = f.getParentFile();
+      option(
+          l,
+          ic_visibility_off,
+          "Hide \"" + title(parentFolder) + "\" from Recent",
+          () -> {
+            history.excludeFolder(parentFolder);
+            toast("Hidden from Recent");
+            if (page == 0) refreshRecent();
+            else load();
+          });
+    }
     if (!fromDock || !Dock.contains(Dock.selectionOrder(this), Dock.STAR))
       option(l, ic_star, stars().contains(f.getPath()) ? "Remove star" : "Star", () -> star(one));
     option(

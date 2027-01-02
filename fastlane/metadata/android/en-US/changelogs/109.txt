@@ -1,0 +1,3 @@
+- Smart Recent files now surfaces new downloads, screenshots, documents, APKs, and received WhatsApp/Telegram media while filtering out stickers, .nomedia folders, Sent/Private clutter, and cache/temp files (#112, #113).
+- Added a Recent / Opened toggle on the Recent files screen and in Settings -> Home layout, plus one-tap "Hide folder from Recent".
+- Updated the sidebar header to "Lilac Files" and moved Settings to a balanced icon button at the bottom-right.

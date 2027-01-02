@@ -426,7 +426,7 @@ final class Navigator {
       m.accessInfo();
       return;
     }
-    LinearLayout b = m.sheet("Locations", true);
+    LinearLayout b = m.sheet("Lilac Files", true);
     FrameLayout.LayoutParams lp =
         (FrameLayout.LayoutParams) ((View) b.getParent().getParent()).getLayoutParams();
     lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;

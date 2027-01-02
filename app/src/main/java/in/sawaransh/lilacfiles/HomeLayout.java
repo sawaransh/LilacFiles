@@ -363,6 +363,28 @@ final class HomeLayout {
           });
     }
     if (id == RECENT) {
+      boolean smart = m.history.isSmartDefault();
+      ui.group("Recent files source");
+      ui.item(
+          smart ? ic_check_circle_fill : ic_radio_button_unchecked,
+          "Smart recent · Downloads, screenshots & received media",
+          1,
+          () -> {
+            m.history.setSmartDefault(true);
+            m.recentOpenedTab = false;
+            ui.refreshOnClose = true;
+            ui.show(page);
+          });
+      ui.item(
+          !smart ? ic_check_circle_fill : ic_radio_button_unchecked,
+          "Opened in Lilac · Only files opened in this app",
+          2,
+          () -> {
+            m.history.setSmartDefault(false);
+            m.recentOpenedTab = true;
+            ui.refreshOnClose = true;
+            ui.show(page);
+          });
       ui.group("Number of recent files");
       for (int i = 1; i <= 6; i++) {
         int n = i;
@@ -375,6 +397,37 @@ final class HomeLayout {
               ui.refreshOnClose = true;
               ui.show(page);
             });
+      }
+      List<String> excluded = m.history.excludedFolders();
+      if (!excluded.isEmpty()) {
+        ui.group("Hidden from Recent");
+        m.hint(ui.box, "Tap a folder to show its files in Smart recent again.");
+        int total = excluded.size() + (excluded.size() > 1 ? 1 : 0);
+        for (int i = 0; i < excluded.size(); i++) {
+          String path = excluded.get(i);
+          File folder = new File(path);
+          int pos = total == 1 ? 3 : i == 0 ? 1 : i == total - 1 ? 2 : 0;
+          ui.item(
+              ic_visibility,
+              m.title(folder),
+              pos,
+              () -> {
+                m.history.unexcludeFolder(path);
+                ui.refreshOnClose = true;
+                ui.show(page);
+              });
+        }
+        if (excluded.size() > 1) {
+          ui.item(
+              ic_refresh,
+              "Restore all hidden folders",
+              2,
+              () -> {
+                m.history.clearExcluded();
+                ui.refreshOnClose = true;
+                ui.show(page);
+              });
+        }
       }
       return;
     }

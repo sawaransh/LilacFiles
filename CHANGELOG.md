@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.1.8](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.8) · 2027-01-02
+
+- **Smart Recent files (#112, #113):** Recent files now surfaces new downloads, screenshots, documents, APKs, and received WhatsApp/Telegram media while automatically filtering out stickers, `.nomedia` folders, `Sent`/`Private` clutter, caches, and temp files.
+- **Recent / Opened toggle & folder hiding:** Switch between **Recent** and **Opened** directly on the Recent files screen (or choose the Home default in Settings → Home layout), and hide any noisy folder from Recent in one tap.
+- **Sidebar polish:** Replaced "Locations" with "Lilac Files" at the top of the sidebar and moved Settings to a balanced icon button at the bottom-right.
+
 ## [3.1.7](https://github.com/sawaransh/LilacFiles/releases/tag/v3.1.7) · 2027-01-02
 
 - Replaced the Invert selection icon with a distinct target icon (#110) so it is no longer confused with Refresh.
